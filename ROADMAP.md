@@ -21,6 +21,19 @@ The basic framework everything else builds on.
 - ✅ Keyboard shortcut: `N` = new task
 - ✅ Data layer split into `src/services/` so the storage can be swapped without touching the UI
 
+**Design & polish added along the way (4 Dec 2026)**
+- ✅ Renamed to **Your Tasky**; centered, animated login page with sliding Log in / Sign up tabs and password strength meter
+- ✅ "Aurora" theme (ink-indigo sidebar, lavender→peach canvas, violet→pink brand gradient)
+- ✅ Light/dark switch with circle-reveal animation
+- ✅ Tick logo hides/shows the sidebar (remembered after refresh)
+- ✅ Compact one-line toolbar on small screens; filters hide while searching
+- ✅ New-task form shows the live day & time; "Today" = start now, due 11:59 PM
+- ✅ Priority-coloured speed-line pattern on task cards; round edit/delete buttons on hover
+- ✅ Overdue tasks pulse slowly in light red, updating live every minute
+- ✅ Git repository with a commit per change
+
+**Ideas noted for later:** theme picker in settings · keyboard shortcut to hide sidebar · overdue browser notifications · categories/tags · dashboard
+
 > Limitation for now: accounts and tasks are saved in **this browser only** (localStorage). Phase 2 fixes that.
 
 ## 🔜 Phase 2 — Real accounts & cloud sync  *(~1–2 weeks)*
