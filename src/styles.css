@@ -1222,16 +1222,46 @@ textarea.input {
 
 .task-actions {
   display: flex;
-  gap: 2px;
+  gap: 6px;
   opacity: 0;
   transition: opacity 0.15s;
+}
+/* Edit / delete: small round buttons with a solid background, so they stand out over the line pattern. */
+.task-actions .icon-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: 0 2px 8px -2px rgba(30, 20, 70, 0.18);
+  transform: scale(0.6);
+  transition: transform 0.25s cubic-bezier(0.3, 1.5, 0.5, 1), background-color 0.15s, color 0.15s, border-color 0.15s;
+}
+.task-actions .icon-btn + .icon-btn {
+  transition-delay: 0.04s; /* the second button pops in a moment after the first */
 }
 .task:hover .task-actions,
 .task:focus-within .task-actions {
   opacity: 1;
 }
+.task:hover .task-actions .icon-btn,
+.task:focus-within .task-actions .icon-btn {
+  transform: scale(1);
+}
+.task-actions .icon-btn:hover {
+  color: var(--accent);
+  background: var(--surface);
+  border-color: var(--accent);
+  transform: scale(1.1);
+}
+.task-actions .icon-btn.danger:hover {
+  color: #fff;
+  background: var(--red);
+  border-color: var(--red);
+}
 @media (hover: none) {
   .task-actions { opacity: 1; }
+  .task-actions .icon-btn { transform: none; }
 }
 
 .empty {
