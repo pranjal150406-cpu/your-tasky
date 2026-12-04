@@ -5,78 +5,100 @@
   --radius: 10px;
   --radius-lg: 16px;
 
-  --bg: #f6f6f8;
-  --surface: #ffffff;
-  --surface-2: #f1f1f4;
-  --surface-hover: #f4f4f7;
-  --border: #e5e5ea;
-  --border-strong: #d4d4db;
-  --text: #18181b;
-  --text-muted: #6b6b76;
-  --text-subtle: #9a9aa5;
+  /* Brand palette */
+  --navy: #2e3860;
+  --wine: #733753;
+  --sage: #9ecbb7;
+  --mint: #d6fbea;
 
-  --accent: #6366f1;
-  --accent-hover: #4f46e5;
-  --accent-soft: rgba(99, 102, 241, 0.1);
+  --bg: #e9faf1;
+  --surface: #ffffff;
+  --surface-2: #edf6f1;
+  --surface-hover: #f5fbf8;
+  --border: #cfe3da;
+  --border-strong: #a9cdbd;
+  --text: #1e2440;
+  --text-muted: #56607f;
+  --text-subtle: #8a93ae;
+
+  --accent: var(--wine);
+  --accent-hover: #5c2b43;
+  --accent-soft: rgba(115, 55, 83, 0.1);
   --accent-contrast: #ffffff;
 
-  --red: #e5484d;
-  --red-soft: rgba(229, 72, 77, 0.1);
-  --amber: #d97706;
-  --amber-soft: rgba(217, 119, 6, 0.12);
-  --blue: #3b82f6;
-  --blue-soft: rgba(59, 130, 246, 0.1);
-  --green: #16a34a;
-  --green-soft: rgba(22, 163, 74, 0.1);
-  --gray-soft: rgba(113, 113, 122, 0.12);
+  --red: #d93f4c;
+  --red-soft: rgba(217, 63, 76, 0.1);
+  --amber: #c27006;
+  --amber-soft: rgba(194, 112, 6, 0.12);
+  --blue: #3b6fd8;
+  --blue-soft: rgba(59, 111, 216, 0.1);
+  --green: #2f8a63;
+  --green-soft: rgba(47, 138, 99, 0.12);
+  --gray-soft: rgba(86, 96, 127, 0.12);
 
-  /* Area colours: reddish sidebar, blue main body */
-  --sidebar-bg: #fdecee;
-  --sidebar-border: #f6d0d5;
-  --sidebar-hover: rgba(225, 29, 72, 0.08);
-  --main-bg: #e9f1fe;
+  /* Areas: navy sidebar, mint main body */
+  --sidebar-bg: var(--navy);
+  --main-bg: var(--mint);
 
-  --shadow-sm: 0 1px 2px rgba(16, 16, 24, 0.05);
-  --shadow: 0 4px 16px rgba(16, 16, 24, 0.06);
-  --shadow-lg: 0 24px 60px rgba(16, 16, 24, 0.18);
+  --shadow-sm: 0 1px 2px rgba(30, 36, 64, 0.06);
+  --shadow: 0 4px 16px rgba(30, 36, 64, 0.08);
+  --shadow-lg: 0 24px 60px rgba(30, 36, 64, 0.22);
   color-scheme: light;
 }
 
 [data-theme='dark'] {
-  --bg: #0e0e11;
-  --surface: #16161a;
-  --surface-2: #1e1e23;
-  --surface-hover: #1c1c21;
-  --border: #27272d;
-  --border-strong: #34343c;
-  --text: #ececf1;
-  --text-muted: #a0a0ab;
-  --text-subtle: #6e6e79;
+  --bg: #10152a;
+  --surface: #1b2340;
+  --surface-2: #232c4d;
+  --surface-hover: #212a49;
+  --border: #2e3858;
+  --border-strong: #3d4870;
+  --text: #e8eef9;
+  --text-muted: #a3adc8;
+  --text-subtle: #6e7899;
 
-  --accent: #818cf8;
-  --accent-hover: #a5b4fc;
-  --accent-soft: rgba(129, 140, 248, 0.14);
-  --accent-contrast: #0e0e11;
+  --accent: var(--sage);
+  --accent-hover: #b8dccb;
+  --accent-soft: rgba(158, 203, 183, 0.14);
+  --accent-contrast: #1b2340;
 
-  --red: #f2555a;
-  --red-soft: rgba(242, 85, 90, 0.14);
-  --amber: #f5a524;
-  --amber-soft: rgba(245, 165, 36, 0.14);
-  --blue: #60a5fa;
-  --blue-soft: rgba(96, 165, 250, 0.14);
-  --green: #3ecf6e;
-  --green-soft: rgba(62, 207, 110, 0.13);
-  --gray-soft: rgba(160, 160, 171, 0.14);
+  --red: #f2606c;
+  --red-soft: rgba(242, 96, 108, 0.15);
+  --amber: #f0aa3c;
+  --amber-soft: rgba(240, 170, 60, 0.14);
+  --blue: #74a1f5;
+  --blue-soft: rgba(116, 161, 245, 0.15);
+  --green: #9ecbb7;
+  --green-soft: rgba(158, 203, 183, 0.15);
+  --gray-soft: rgba(163, 173, 200, 0.14);
 
-  --sidebar-bg: #1e1215;
-  --sidebar-border: #3a2328;
-  --sidebar-hover: rgba(244, 63, 94, 0.1);
-  --main-bg: #0b1322;
+  --sidebar-bg: #1a2140;
+  --main-bg: #121a30;
 
   --shadow-sm: none;
   --shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
   --shadow-lg: 0 24px 60px rgba(0, 0, 0, 0.55);
   color-scheme: dark;
+}
+
+/* The sidebar is always dark navy, so everything inside it uses light-on-navy colours. */
+.sidebar {
+  --text: #f3f6ff;
+  --text-muted: #b8c0dc;
+  --text-subtle: #8a93b5;
+  --surface: rgba(255, 255, 255, 0.08);
+  --surface-2: rgba(255, 255, 255, 0.1);
+  --border: rgba(255, 255, 255, 0.14);
+  --sidebar-border: rgba(255, 255, 255, 0.1);
+  --sidebar-hover: rgba(255, 255, 255, 0.07);
+  --accent: var(--mint);
+  --accent-soft: rgba(158, 203, 183, 0.2);
+  --accent-contrast: var(--navy);
+  --red: #ff9aa2;
+  --red-soft: rgba(255, 154, 162, 0.16);
+  --amber: #ffc46b;
+  --amber-soft: rgba(255, 196, 107, 0.16);
+  color: var(--text);
 }
 
 /* ───────── Base ───────── */
@@ -336,9 +358,9 @@ textarea.input {
   opacity: 0.35;
   animation: float 18s ease-in-out infinite;
 }
-.b1 { width: 440px; height: 440px; background: #6366f1; top: -140px; left: -120px; }
-.b2 { width: 380px; height: 380px; background: #a855f7; bottom: -140px; right: -100px; animation-delay: -6s; }
-.b3 { width: 260px; height: 260px; background: #ec4899; top: 45%; left: 62%; opacity: 0.2; animation-delay: -12s; }
+.b1 { width: 440px; height: 440px; background: var(--navy); top: -140px; left: -120px; }
+.b2 { width: 380px; height: 380px; background: var(--wine); bottom: -140px; right: -100px; animation-delay: -6s; }
+.b3 { width: 260px; height: 260px; background: var(--sage); top: 45%; left: 62%; opacity: 0.45; animation-delay: -12s; }
 [data-theme='dark'] .blob { opacity: 0.28; }
 [data-theme='dark'] .b3 { opacity: 0.15; }
 @keyframes float {
@@ -379,10 +401,13 @@ textarea.input {
   line-height: 1.1;
 }
 .brand-text {
-  background: linear-gradient(135deg, var(--accent) 10%, #a855f7 55%, #ec4899 100%);
+  background: linear-gradient(135deg, var(--navy) 10%, var(--wine) 90%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
+}
+[data-theme='dark'] .brand-text {
+  background-image: linear-gradient(135deg, var(--sage) 10%, var(--mint) 90%);
 }
 .brand-mark {
   display: grid;
@@ -391,8 +416,8 @@ textarea.input {
   height: 48px;
   border-radius: 14px;
   color: #fff;
-  background: linear-gradient(135deg, #6366f1, #a855f7);
-  box-shadow: 0 10px 24px -8px rgba(99, 102, 241, 0.7);
+  background: linear-gradient(135deg, var(--navy), var(--wine));
+  box-shadow: 0 10px 24px -8px rgba(115, 55, 83, 0.7);
   transition: transform 0.3s cubic-bezier(0.3, 1.6, 0.5, 1);
 }
 .brand-title:hover .brand-mark {
@@ -720,7 +745,7 @@ textarea.input {
   width: 34px;
   height: 34px;
   border-radius: 50%;
-  background: linear-gradient(140deg, #6366f1, #a855f7);
+  background: linear-gradient(140deg, var(--wine), var(--sage));
   color: #fff;
   font-size: 13px;
   font-weight: 700;
