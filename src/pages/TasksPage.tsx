@@ -92,7 +92,20 @@ export default function TasksPage({ user }: { user: User }) {
   const filtersActive = search || statusFilter !== 'any' || priorityFilter !== 'any';
 
   return (
-    <div className="app-shell">
+    <div className={`app-shell ${!isMobile && sidebarCollapsed ? 'sidebar-collapsed' : ''}`}>
+      {/* Desktop: a tick pinned exactly where the sidebar's tick sits, so it stays put as the sidebar slides away. */}
+      {!isMobile && (
+        <button
+          className={`logo-mark sidebar-reveal ${sidebarCollapsed ? 'show' : ''}`}
+          onClick={() => setSidebarCollapsed(false)}
+          aria-label="Show sidebar"
+          title="Show sidebar"
+          tabIndex={sidebarCollapsed ? 0 : -1}
+        >
+          <Check size={16} strokeWidth={3} className="icon-default" />
+          <ChevronsRight size={17} strokeWidth={2.5} className="icon-hover" />
+        </button>
+      )}
       <Sidebar
         user={user}
         view={view}
@@ -107,22 +120,10 @@ export default function TasksPage({ user }: { user: User }) {
 
       <main className="main">
         <header className="page-header">
-          {isMobile ? (
+          {isMobile && (
             <button className="icon-btn" onClick={() => setSidebarOpen(true)} aria-label="Open menu">
               <Menu size={20} />
             </button>
-          ) : (
-            sidebarCollapsed && (
-              <button
-                className="logo-mark sidebar-reveal"
-                onClick={() => setSidebarCollapsed(false)}
-                aria-label="Show sidebar"
-                title="Show sidebar"
-              >
-                <Check size={16} strokeWidth={3} className="icon-default" />
-                <ChevronsRight size={17} strokeWidth={2.5} className="icon-hover" />
-              </button>
-            )
           )}
           <div className="page-heading">
             <p className="eyebrow">{greeting()}, {firstName} · {today}</p>
