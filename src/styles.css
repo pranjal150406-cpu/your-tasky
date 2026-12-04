@@ -30,6 +30,12 @@
   --green-soft: rgba(22, 163, 74, 0.1);
   --gray-soft: rgba(113, 113, 122, 0.12);
 
+  /* Area colours: reddish sidebar, blue main body */
+  --sidebar-bg: #fdecee;
+  --sidebar-border: #f6d0d5;
+  --sidebar-hover: rgba(225, 29, 72, 0.08);
+  --main-bg: #e9f1fe;
+
   --shadow-sm: 0 1px 2px rgba(16, 16, 24, 0.05);
   --shadow: 0 4px 16px rgba(16, 16, 24, 0.06);
   --shadow-lg: 0 24px 60px rgba(16, 16, 24, 0.18);
@@ -61,6 +67,11 @@
   --green: #3ecf6e;
   --green-soft: rgba(62, 207, 110, 0.13);
   --gray-soft: rgba(160, 160, 171, 0.14);
+
+  --sidebar-bg: #1e1215;
+  --sidebar-border: #3a2328;
+  --sidebar-hover: rgba(244, 63, 94, 0.1);
+  --main-bg: #0b1322;
 
   --shadow-sm: none;
   --shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
@@ -577,6 +588,8 @@ textarea.input {
 .app-shell {
   display: flex;
   min-height: 100%;
+  background: var(--main-bg);
+  transition: background-color 0.2s ease;
 }
 
 .sidebar {
@@ -589,8 +602,9 @@ textarea.input {
   height: 100vh;
   flex-shrink: 0;
   padding: 20px 14px;
-  background: var(--surface);
-  border-right: 1px solid var(--border);
+  background: var(--sidebar-bg);
+  border-right: 1px solid var(--sidebar-border);
+  transition: background-color 0.2s ease;
 }
 .sidebar-header {
   display: flex;
@@ -654,7 +668,7 @@ textarea.input {
   transition: background-color 0.15s, color 0.15s;
 }
 .nav-item:hover {
-  background: var(--surface-2);
+  background: var(--sidebar-hover);
   color: var(--text);
 }
 .nav-item.active {
@@ -689,7 +703,7 @@ textarea.input {
   align-items: center;
   gap: 8px;
   padding-top: 16px;
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--sidebar-border);
 }
 .user-chip {
   flex: 1;
