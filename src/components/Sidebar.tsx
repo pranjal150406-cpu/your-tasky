@@ -16,13 +16,18 @@ interface Props {
   user: User;
   view: View;
   counts: Record<View, number>;
+  /** Phone: the slide-in drawer is open. */
   open: boolean;
+  /** Desktop: the sidebar has been tucked away to the left. */
+  collapsed?: boolean;
   onSelect: (view: View) => void;
   onClose: () => void;
+  /** Called when the tick logo is pressed. */
+  onHide?: () => void;
   onSignOut: () => void;
 }
 
-export default function Sidebar({ user, view, counts, open, onSelect, onClose, onSignOut }: Props) {
+export default function Sidebar({ user, view, counts, open, collapsed = false, onSelect, onClose, onHide, onSignOut }: Props) {
   const initials = user.name
     .split(/\s+/)
     .map((p) => p[0])
@@ -33,9 +38,9 @@ export default function Sidebar({ user, view, counts, open, onSelect, onClose, o
   return (
     <>
       <div className={`sidebar-backdrop ${open ? 'show' : ''}`} onClick={onClose} />
-      <aside className={`sidebar ${open ? 'open' : ''}`}>
+      <aside className={`sidebar ${open ? 'open' : ''} ${collapsed ? 'collapsed' : ''}`} inert={collapsed}>
         <div className="sidebar-header">
-          <Logo />
+          <Logo onMarkClick={onHide} />
           <ThemeToggle />
         </div>
 

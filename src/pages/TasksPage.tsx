@@ -1,14 +1,18 @@
-import { ArrowUpDown, ClipboardList, Flag, ListFilter, Menu, Plus, Search, X } from 'lucide-react';
+import { ArrowUpDown, Check, ChevronsRight, ClipboardList, Flag, ListFilter, Menu, Plus, Search, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import Sidebar, { VIEWS } from '../components/Sidebar';
 import TaskItem from '../components/TaskItem';
 import TaskModal from '../components/TaskModal';
 import { PRIORITIES, PRIORITY_LABELS, STATUSES, STATUS_LABELS } from '../constants';
 import { useAuth } from '../context/AuthContext';
+import { useMediaQuery } from '../hooks/useMediaQuery';
 import { useTasks } from '../hooks/useTasks';
 import type { Priority, Task, TaskStatus, User } from '../types';
 import { greeting } from '../utils/dates';
 import { matchesView, sortTasks, type SortKey, type View } from '../utils/taskFilters';
+
+const MOBILE_QUERY = '(max-width: 860px)';
+const COLLAPSED_KEY = 'tm.sidebarCollapsed';
 
 const EMPTY_MESSAGES: Record<View, string> = {
   all: 'No tasks yet. Add your first one to get started.',
@@ -28,8 +32,17 @@ export default function TasksPage({ user }: { user: User }) {
   const [priorityFilter, setPriorityFilter] = useState<Priority | 'any'>('any');
   const [sort, setSort] = useState<SortKey>('due');
   const [modalTask, setModalTask] = useState<Task | 'new' | null>(null);
-  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(false); // phone drawer
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => localStorage.getItem(COLLAPSED_KEY) === '1'); // desktop
   const [searchFocused, setSearchFocused] = useState(false);
+  const isMobile = useMediaQuery(MOBILE_QUERY);
+
+  useEffect(() => {
+    localStorage.setItem(COLLAPSED_KEY, sidebarCollapsed ? '1' : '0');
+  }, [sidebarCollapsed]);
+
+  // Pressing the tick: close the drawer on phones, tuck the sidebar away on desktop.
+  const hideSidebar = () => (isMobile ? setSidebarOpen(false) : setSidebarCollapsed(true));
 
   const counts = useMemo(() => {
     const now = new Date();
@@ -85,16 +98,32 @@ export default function TasksPage({ user }: { user: User }) {
         view={view}
         counts={counts}
         open={sidebarOpen}
+        collapsed={!isMobile && sidebarCollapsed}
         onSelect={setView}
         onClose={() => setSidebarOpen(false)}
+        onHide={hideSidebar}
         onSignOut={() => void signOut()}
       />
 
       <main className="main">
         <header className="page-header">
-          <button className="icon-btn mobile-only" onClick={() => setSidebarOpen(true)} aria-label="Open menu">
-            <Menu size={20} />
-          </button>
+          {isMobile ? (
+            <button className="icon-btn" onClick={() => setSidebarOpen(true)} aria-label="Open menu">
+              <Menu size={20} />
+            </button>
+          ) : (
+            sidebarCollapsed && (
+              <button
+                className="logo-mark sidebar-reveal"
+                onClick={() => setSidebarCollapsed(false)}
+                aria-label="Show sidebar"
+                title="Show sidebar"
+              >
+                <Check size={16} strokeWidth={3} className="icon-default" />
+                <ChevronsRight size={17} strokeWidth={2.5} className="icon-hover" />
+              </button>
+            )
+          )}
           <div className="page-heading">
             <p className="eyebrow">{greeting()}, {firstName} · {today}</p>
             <h1>{currentView.label}</h1>

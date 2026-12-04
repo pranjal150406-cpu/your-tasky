@@ -650,6 +650,62 @@ textarea.input {
   padding-left: 8px;
 }
 
+/* Desktop: pressing the tick slides the sidebar out to the left. */
+@media (min-width: 861px) {
+  .sidebar {
+    transition: margin-left 0.35s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.25s ease, transform 0.35s cubic-bezier(0.4, 0, 0.2, 1);
+  }
+  .sidebar.collapsed {
+    margin-left: -260px;
+    opacity: 0;
+    transform: translateX(-30px);
+  }
+}
+
+/* The tick buttons: show a check normally, and arrows on hover to hint at the action. */
+.logo-toggle,
+.sidebar-reveal {
+  border: none;
+  cursor: pointer;
+  transition: transform 0.2s cubic-bezier(0.3, 1.5, 0.5, 1), box-shadow 0.2s;
+}
+.logo-toggle:hover,
+.sidebar-reveal:hover {
+  transform: scale(1.1);
+}
+.logo-toggle:active,
+.sidebar-reveal:active {
+  transform: scale(0.92);
+}
+.logo-toggle .icon-hover,
+.sidebar-reveal .icon-hover {
+  display: none;
+}
+.logo-toggle:is(:hover, :focus-visible) .icon-default,
+.sidebar-reveal:is(:hover, :focus-visible) .icon-default {
+  display: none;
+}
+.logo-toggle:is(:hover, :focus-visible) .icon-hover,
+.sidebar-reveal:is(:hover, :focus-visible) .icon-hover {
+  display: block;
+}
+.sidebar-reveal {
+  flex-shrink: 0;
+  align-self: flex-start;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  margin-top: 2px;
+  animation: reveal-pop 0.35s cubic-bezier(0.3, 1.5, 0.5, 1) 0.15s both;
+}
+@keyframes reveal-pop {
+  from { opacity: 0; transform: scale(0.4) rotate(-90deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sidebar { transition: none !important; }
+  .sidebar-reveal { animation: none; }
+}
+
 /* Light/dark switch (sidebar + login page) */
 .theme-toggle {
   display: grid;
@@ -804,9 +860,6 @@ textarea.input {
   font-size: 28px;
   letter-spacing: -0.02em;
   line-height: 1.2;
-}
-.mobile-only {
-  display: none;
 }
 
 .toolbar {
@@ -1287,9 +1340,6 @@ kbd {
   .sidebar-backdrop.show {
     opacity: 1;
     pointer-events: auto;
-  }
-  .mobile-only {
-    display: inline-grid;
   }
   .main {
     padding: 20px 16px 40px;
