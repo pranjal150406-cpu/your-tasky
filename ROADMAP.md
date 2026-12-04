@@ -1,0 +1,75 @@
+# Your Tasky — Roadmap
+
+The plan for building a full task manager: **website first, mobile app after**.
+Time estimates are rough and assume part-time work. Features you ask for along the way get slotted into the right phase.
+
+Legend: ✅ done · 🔜 next · ⬜ planned
+
+---
+
+## ✅ Phase 1 — Foundation (web MVP)  *(current)*
+The basic framework everything else builds on.
+
+- ✅ Project setup: React + Vite + TypeScript
+- ✅ Login / Sign up screens with validation, show/hide password
+- ✅ Tasks: create, edit, delete, mark done
+- ✅ Task timeline fields: **added (given) date**, **start date**, **due (end) date**, **completed date**, last updated
+- ✅ Priority (Low / Medium / High) and Status (To do / In progress / Done)
+- ✅ Smart views: All, Today, Upcoming, Overdue, Completed (with counts)
+- ✅ Search, filter by status/priority, sort by due date / priority / newest
+- ✅ Light & dark mode, responsive layout (desktop + phone browser)
+- ✅ Keyboard shortcut: `N` = new task
+- ✅ Data layer split into `src/services/` so the storage can be swapped without touching the UI
+
+> Limitation for now: accounts and tasks are saved in **this browser only** (localStorage). Phase 2 fixes that.
+
+## 🔜 Phase 2 — Real accounts & cloud sync  *(~1–2 weeks)*
+- Choose backend: **Supabase** (recommended: Postgres + auth, free tier) or Firebase or a custom Node API
+- Real sign up / log in, email verification, **forgot password**
+- "Continue with Google" sign-in
+- Tasks stored in the cloud → same tasks on every device
+- Row-level security (each user only sees their own data)
+- Profile & settings page (name, password change, delete account)
+
+## ⬜ Phase 3 — Organizing tasks  *(~1–2 weeks)*
+- Projects / lists (e.g. Work, Personal, Study)
+- Tags / labels with colors
+- Subtasks & checklists inside a task
+- Recurring tasks (daily, weekly, custom)
+- Notes and attachments (files/links)
+
+## ⬜ Phase 4 — Productivity views  *(~2 weeks)*
+- Dashboard: today's progress, completed this week, overdue count, streaks
+- Calendar view (month / week)
+- Kanban board (drag tasks between To do / In progress / Done)
+- Timeline view (start → due bars, Gantt-style)
+- Drag-and-drop reordering
+
+## ⬜ Phase 5 — Reminders & notifications  *(~1 week)*
+- Reminder time per task
+- Browser push notifications
+- Email reminders / daily summary ("Your day at a glance")
+
+## ⬜ Phase 6 — Quality & polish  *(~1 week)*
+- Automated tests (Vitest for logic, Playwright for flows)
+- Accessibility pass (keyboard, screen readers, contrast)
+- Installable PWA + offline support
+- Undo for delete / complete, toasts
+- Onboarding for new users
+
+## ⬜ Phase 7 — Launch the website  *(~2–3 days)*
+- Deploy (Vercel or Netlify) + custom domain
+- Error monitoring and basic analytics
+- Privacy policy & terms
+
+## ⬜ Phase 8 — Mobile app  *(~3–4 weeks)*
+- **React Native + Expo** (reuses our TypeScript types, services and logic)
+- Same account and data as the website (via the Phase 2 backend)
+- Native push notifications, home-screen widget, quick-add
+- Publish to Google Play and the App Store
+
+## ⬜ Phase 9 — Later ideas
+- Share lists / assign tasks to other people (collaboration)
+- Natural-language quick add ("Call mom tomorrow 6pm #personal !high")
+- AI helper: break big tasks into steps, plan my day
+- Google Calendar sync, time tracking / Pomodoro timer

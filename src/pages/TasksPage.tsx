@@ -1,0 +1,209 @@
+import { ArrowUpDown, ClipboardList, Flag, ListFilter, Menu, Plus, Search, X } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import Sidebar, { VIEWS } from '../components/Sidebar';
+import TaskItem from '../components/TaskItem';
+import TaskModal from '../components/TaskModal';
+import { PRIORITIES, PRIORITY_LABELS, STATUSES, STATUS_LABELS } from '../constants';
+import { useAuth } from '../context/AuthContext';
+import { useTasks } from '../hooks/useTasks';
+import type { Priority, Task, TaskStatus, User } from '../types';
+import { greeting } from '../utils/dates';
+import { matchesView, sortTasks, type SortKey, type View } from '../utils/taskFilters';
+
+const EMPTY_MESSAGES: Record<View, string> = {
+  all: 'No tasks yet. Add your first one to get started.',
+  today: 'Nothing scheduled for today. Enjoy the calm, or plan something.',
+  upcoming: 'No upcoming tasks with a due date.',
+  overdue: 'You’re all caught up. Nothing is overdue.',
+  completed: 'Tasks you finish will show up here.',
+};
+
+export default function TasksPage({ user }: { user: User }) {
+  const { signOut } = useAuth();
+  const { tasks, loading, createTask, updateTask, deleteTask } = useTasks(user.id);
+
+  const [view, setView] = useState<View>('all');
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<TaskStatus | 'any'>('any');
+  const [priorityFilter, setPriorityFilter] = useState<Priority | 'any'>('any');
+  const [sort, setSort] = useState<SortKey>('due');
+  const [modalTask, setModalTask] = useState<Task | 'new' | null>(null);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [searchFocused, setSearchFocused] = useState(false);
+
+  const counts = useMemo(() => {
+    const now = new Date();
+    return Object.fromEntries(
+      VIEWS.map((v) => [v.id, tasks.filter((t) => matchesView(t, v.id, now)).length]),
+    ) as Record<View, number>;
+  }, [tasks]);
+
+  const visibleTasks = useMemo(() => {
+    const now = new Date();
+    const q = search.trim().toLowerCase();
+    const filtered = tasks.filter(
+      (t) =>
+        matchesView(t, view, now) &&
+        (statusFilter === 'any' || t.status === statusFilter) &&
+        (priorityFilter === 'any' || t.priority === priorityFilter) &&
+        (!q || t.title.toLowerCase().includes(q) || t.description.toLowerCase().includes(q)),
+    );
+    return sortTasks(filtered, sort);
+  }, [tasks, view, search, statusFilter, priorityFilter, sort]);
+
+  // Press "N" anywhere (outside a text field) to add a task.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement;
+      const typing = el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable;
+      if (!typing && !modalTask && e.key.toLowerCase() === 'n' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        setModalTask('new');
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [modalTask]);
+
+  const handleDelete = async (task: Task) => {
+    if (window.confirm(`Delete “${task.title}”? This can’t be undone.`)) {
+      await deleteTask(task.id);
+      setModalTask(null);
+    }
+  };
+
+  const currentView = VIEWS.find((v) => v.id === view)!;
+  const activeCount = tasks.filter((t) => t.status !== 'done').length;
+  const firstName = user.name.split(' ')[0];
+  const today = new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
+  const filtersActive = search || statusFilter !== 'any' || priorityFilter !== 'any';
+
+  return (
+    <div className="app-shell">
+      <Sidebar
+        user={user}
+        view={view}
+        counts={counts}
+        open={sidebarOpen}
+        onSelect={setView}
+        onClose={() => setSidebarOpen(false)}
+        onSignOut={() => void signOut()}
+      />
+
+      <main className="main">
+        <header className="page-header">
+          <button className="icon-btn mobile-only" onClick={() => setSidebarOpen(true)} aria-label="Open menu">
+            <Menu size={20} />
+          </button>
+          <div className="page-heading">
+            <p className="eyebrow">{greeting()}, {firstName} · {today}</p>
+            <h1>{currentView.label}</h1>
+            <p className="muted">
+              {activeCount === 0 ? 'No open tasks' : `${activeCount} open task${activeCount === 1 ? '' : 's'}`}
+            </p>
+          </div>
+          <button className="btn btn-primary" onClick={() => setModalTask('new')} title="New task (N)">
+            <Plus size={18} />
+            <span>New task</span>
+          </button>
+        </header>
+
+        {/* On small screens the filters shrink to icons, and hide while you search. */}
+        <div className={`toolbar ${searchFocused ? 'searching' : ''}`}>
+          <div className="search">
+            <Search size={16} />
+            <input
+              placeholder="Search tasks"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              onFocus={() => setSearchFocused(true)}
+              onBlur={() => setSearchFocused(false)}
+            />
+            {search && (
+              <button
+                type="button"
+                className="search-clear"
+                onMouseDown={(e) => e.preventDefault() /* keep focus in the search box */}
+                onClick={() => setSearch('')}
+                aria-label="Clear search"
+              >
+                <X size={14} />
+              </button>
+            )}
+          </div>
+          <div className="toolbar-group">
+            <label className={`filter ${statusFilter !== 'any' ? 'active' : ''}`} title="Filter by status">
+              <ListFilter size={18} className="filter-icon" />
+              <select
+                className="select"
+                aria-label="Filter by status"
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value as TaskStatus | 'any')}
+              >
+                <option value="any">Any status</option>
+                {STATUSES.map((s) => <option key={s} value={s}>{STATUS_LABELS[s]}</option>)}
+              </select>
+            </label>
+            <label className={`filter ${priorityFilter !== 'any' ? 'active' : ''}`} title="Filter by priority">
+              <Flag size={18} className="filter-icon" />
+              <select
+                className="select"
+                aria-label="Filter by priority"
+                value={priorityFilter}
+                onChange={(e) => setPriorityFilter(e.target.value as Priority | 'any')}
+              >
+                <option value="any">Any priority</option>
+                {PRIORITIES.map((p) => <option key={p} value={p}>{PRIORITY_LABELS[p]}</option>)}
+              </select>
+            </label>
+            <label className={`filter ${sort !== 'due' ? 'active' : ''}`} title="Sort tasks">
+              <ArrowUpDown size={18} className="filter-icon" />
+              <select className="select" aria-label="Sort tasks" value={sort} onChange={(e) => setSort(e.target.value as SortKey)}>
+                <option value="due">Sort: Due date</option>
+                <option value="priority">Sort: Priority</option>
+                <option value="created">Sort: Newest</option>
+              </select>
+            </label>
+          </div>
+        </div>
+
+        {loading ? (
+          <div className="center"><div className="spinner" /></div>
+        ) : visibleTasks.length === 0 ? (
+          <div className="empty">
+            <ClipboardList size={40} strokeWidth={1.5} />
+            <p>{filtersActive ? 'No tasks match your filters.' : EMPTY_MESSAGES[view]}</p>
+            {!filtersActive && view !== 'completed' && (
+              <button className="btn btn-ghost" onClick={() => setModalTask('new')}>
+                <Plus size={16} /> Add a task
+              </button>
+            )}
+          </div>
+        ) : (
+          <ul className="task-list">
+            {visibleTasks.map((task) => (
+              <TaskItem
+                key={task.id}
+                task={task}
+                onToggle={() => void updateTask(task.id, { status: task.status === 'done' ? 'todo' : 'done' })}
+                onEdit={() => setModalTask(task)}
+                onDelete={() => void handleDelete(task)}
+              />
+            ))}
+          </ul>
+        )}
+
+        <p className="hint">Tip: press <kbd>N</kbd> to add a task</p>
+      </main>
+
+      {modalTask && (
+        <TaskModal
+          task={modalTask === 'new' ? null : modalTask}
+          onClose={() => setModalTask(null)}
+          onSave={(input) => (modalTask === 'new' ? createTask(input) : updateTask(modalTask.id, input))}
+          onDelete={modalTask === 'new' ? undefined : () => void handleDelete(modalTask)}
+        />
+      )}
+    </div>
+  );
+}
