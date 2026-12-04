@@ -762,6 +762,20 @@ textarea.input {
 @keyframes theme-spin {
   from { transform: rotate(-120deg) scale(0.4); opacity: 0; }
 }
+
+/* Theme switch: the new theme grows as a circle from the button (driven from ThemeToggle.tsx).
+   Turn off the browser's default cross-fade so only the circle animates. */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+/* While switching, pause colour fades so the circle's edge stays crisp. */
+.theme-switching *,
+.theme-switching *::before,
+.theme-switching *::after {
+  transition: none !important;
+}
 .sidebar-backdrop {
   display: none;
 }
@@ -1242,6 +1256,22 @@ kbd {
 }
 .modal-header h2 {
   font-size: 16px;
+}
+/* New-task heading: today's day and the live time. */
+.modal-clock {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.modal-clock svg {
+  color: var(--accent);
+}
+.modal-clock-time {
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
 }
 .modal-body {
   display: flex;

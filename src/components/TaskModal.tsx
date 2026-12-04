@@ -1,6 +1,7 @@
-import { X } from 'lucide-react';
+import { Clock, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { PRIORITIES, PRIORITY_LABELS, STATUSES, STATUS_LABELS } from '../constants';
+import { useNow } from '../hooks/useNow';
 import type { Priority, Task, TaskInput, TaskStatus } from '../types';
 import { atHour, formatDateTime, fromInputValue, toInputValue } from '../utils/dates';
 
@@ -12,15 +13,17 @@ interface Props {
   onDelete?: () => void;
 }
 
-function quickDue(option: 'today' | 'tomorrow' | 'week'): string {
-  let d: Date;
-  if (option === 'today') {
-    d = atHour(0, 18);
-    if (d <= new Date()) d = atHour(0, 23);
-  } else {
-    d = atHour(option === 'tomorrow' ? 1 : 7, 9);
-  }
-  return toInputValue(d.toISOString());
+function quickDue(option: 'tomorrow' | 'week'): string {
+  return toInputValue(atHour(option === 'tomorrow' ? 1 : 7, 9).toISOString());
+}
+
+/** "Today": starts right now and ends at 12 midnight tonight (shown as 11:59 PM). */
+function todayRange(): { start: string; due: string } {
+  const now = new Date();
+  now.setSeconds(0, 0);
+  const endOfDay = atHour(0, 23);
+  endOfDay.setMinutes(59);
+  return { start: toInputValue(now.toISOString()), due: toInputValue(endOfDay.toISOString()) };
 }
 
 export default function TaskModal({ task, onClose, onSave, onDelete }: Props) {
@@ -34,6 +37,7 @@ export default function TaskModal({ task, onClose, onSave, onDelete }: Props) {
   const [titleError, setTitleError] = useState(false);
   const [saving, setSaving] = useState(false);
   const titleRef = useRef<HTMLInputElement>(null);
+  const now = useNow();
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
@@ -81,7 +85,17 @@ export default function TaskModal({ task, onClose, onSave, onDelete }: Props) {
         }}
       >
         <header className="modal-header">
-          <h2 id="task-modal-title">{task ? 'Edit task' : 'New task'}</h2>
+          {task ? (
+            <h2 id="task-modal-title">Edit task</h2>
+          ) : (
+            <h2 id="task-modal-title" className="modal-clock" aria-label="New task">
+              <Clock size={17} />
+              <span>{now.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'short' })}</span>
+              <span className="modal-clock-time">
+                {now.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}
+              </span>
+            </h2>
+          )}
           <button type="button" className="icon-btn" onClick={onClose} aria-label="Close">
             <X size={18} />
           </button>
@@ -163,7 +177,18 @@ export default function TaskModal({ task, onClose, onSave, onDelete }: Props) {
               <span className="label">Due date</span>
               <input type="datetime-local" className="input" value={due} onChange={(e) => setDue(e.target.value)} />
               <div className="chips">
-                <button type="button" className="chip" onClick={() => setDue(quickDue('today'))}>Today</button>
+                <button
+                  type="button"
+                  className="chip"
+                  title="Start now, due at 12 midnight tonight"
+                  onClick={() => {
+                    const { start: s, due: d } = todayRange();
+                    setStart(s);
+                    setDue(d);
+                  }}
+                >
+                  Today
+                </button>
                 <button type="button" className="chip" onClick={() => setDue(quickDue('tomorrow'))}>Tomorrow</button>
                 <button type="button" className="chip" onClick={() => setDue(quickDue('week'))}>Next week</button>
                 {due && <button type="button" className="chip" onClick={() => setDue('')}>Clear</button>}
