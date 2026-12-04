@@ -6,99 +6,136 @@
   --radius-lg: 16px;
 
   /* Brand palette */
-  --navy: #2e3860;
-  --wine: #733753;
-  --sage: #9ecbb7;
-  --mint: #d6fbea;
+  --yellow: #ffe200;
+  --pink: #ff0060;
+  --turquoise: #6ae5d6;
 
-  --bg: #e9faf1;
+  --bg: #fff9d6;
   --surface: #ffffff;
-  --surface-2: #edf6f1;
-  --surface-hover: #f5fbf8;
-  --border: #cfe3da;
-  --border-strong: #a9cdbd;
-  --text: #1e2440;
-  --text-muted: #56607f;
-  --text-subtle: #8a93ae;
+  --surface-2: #f7f3e3;
+  --surface-hover: #fbf9ef;
+  --border: #e6dfbf;
+  --border-strong: #cdc39a;
+  --text: #1c1c28;
+  --text-muted: #5b5a6e;
+  --text-subtle: #8c8a9c;
 
-  --accent: var(--wine);
-  --accent-hover: #5c2b43;
-  --accent-soft: rgba(115, 55, 83, 0.1);
+  --accent: var(--pink);
+  --accent-hover: #d9004f;
+  --accent-soft: rgba(255, 0, 96, 0.1);
   --accent-contrast: #ffffff;
 
-  --red: #d93f4c;
-  --red-soft: rgba(217, 63, 76, 0.1);
-  --amber: #c27006;
-  --amber-soft: rgba(194, 112, 6, 0.12);
-  --blue: #3b6fd8;
-  --blue-soft: rgba(59, 111, 216, 0.1);
-  --green: #2f8a63;
-  --green-soft: rgba(47, 138, 99, 0.12);
-  --gray-soft: rgba(86, 96, 127, 0.12);
+  --red: #d7263d;
+  --red-soft: rgba(215, 38, 61, 0.12);
+  --amber: #b26100;
+  --amber-soft: rgba(178, 97, 0, 0.12);
+  --blue: #2f5fd0;
+  --blue-soft: rgba(47, 95, 208, 0.12);
+  --green: #12805c;
+  --green-soft: rgba(18, 128, 92, 0.13);
+  --gray-soft: rgba(28, 28, 40, 0.09);
 
-  /* Areas: navy sidebar, mint main body */
-  --sidebar-bg: var(--navy);
-  --main-bg: var(--mint);
+  /* Areas: pink sidebar, yellow main body, turquoise boxes */
+  --sidebar-bg: var(--pink);
+  --main-bg: var(--yellow);
+  --box-bg: var(--turquoise);
+  --box-border: #3fcbbb;
+  --box-border-strong: #1e9e90;
+  --box-text-muted: #1b4f4a;
+  --box-text-subtle: #2c6a63;
+  --main-text-muted: #514600;
+  --main-text-subtle: #6e6110;
 
-  --shadow-sm: 0 1px 2px rgba(30, 36, 64, 0.06);
-  --shadow: 0 4px 16px rgba(30, 36, 64, 0.08);
-  --shadow-lg: 0 24px 60px rgba(30, 36, 64, 0.22);
+  --shadow-sm: 0 1px 2px rgba(28, 28, 40, 0.08);
+  --shadow: 0 4px 16px rgba(28, 28, 40, 0.12);
+  --shadow-lg: 0 24px 60px rgba(28, 28, 40, 0.25);
   color-scheme: light;
 }
 
 [data-theme='dark'] {
-  --bg: #10152a;
-  --surface: #1b2340;
-  --surface-2: #232c4d;
-  --surface-hover: #212a49;
-  --border: #2e3858;
-  --border-strong: #3d4870;
-  --text: #e8eef9;
-  --text-muted: #a3adc8;
-  --text-subtle: #6e7899;
+  --bg: #141416;
+  --surface: #1f1f24;
+  --surface-2: #2a2a31;
+  --surface-hover: #26262c;
+  --border: #34343d;
+  --border-strong: #464650;
+  --text: #f1f1f5;
+  --text-muted: #b0b0bd;
+  --text-subtle: #7a7a88;
 
-  --accent: var(--sage);
-  --accent-hover: #b8dccb;
-  --accent-soft: rgba(158, 203, 183, 0.14);
-  --accent-contrast: #1b2340;
+  --accent: var(--turquoise);
+  --accent-hover: #93efe4;
+  --accent-soft: rgba(106, 229, 214, 0.14);
+  --accent-contrast: #10201e;
 
-  --red: #f2606c;
-  --red-soft: rgba(242, 96, 108, 0.15);
-  --amber: #f0aa3c;
-  --amber-soft: rgba(240, 170, 60, 0.14);
-  --blue: #74a1f5;
-  --blue-soft: rgba(116, 161, 245, 0.15);
-  --green: #9ecbb7;
-  --green-soft: rgba(158, 203, 183, 0.15);
-  --gray-soft: rgba(163, 173, 200, 0.14);
+  --red: #ff5c7a;
+  --red-soft: rgba(255, 92, 122, 0.15);
+  --amber: #ffd23f;
+  --amber-soft: rgba(255, 210, 63, 0.14);
+  --blue: #7aa7ff;
+  --blue-soft: rgba(122, 167, 255, 0.15);
+  --green: #6ae5d6;
+  --green-soft: rgba(106, 229, 214, 0.14);
+  --gray-soft: rgba(176, 176, 189, 0.14);
 
-  --sidebar-bg: #1a2140;
-  --main-bg: #121a30;
+  /* Deeper versions of the same three colours */
+  --sidebar-bg: #4d0a26;
+  --main-bg: #1d1a05;
+  --box-bg: #0f3935;
+  --box-border: #1f6a62;
+  --box-border-strong: #2f8f85;
+  --box-text-muted: #a5e3db;
+  --box-text-subtle: #6fb8ae;
+  --main-text-muted: #d9cf8a;
+  --main-text-subtle: #a59c5c;
 
   --shadow-sm: none;
-  --shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
-  --shadow-lg: 0 24px 60px rgba(0, 0, 0, 0.55);
+  --shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+  --shadow-lg: 0 24px 60px rgba(0, 0, 0, 0.6);
   color-scheme: dark;
 }
 
-/* The sidebar is always dark navy, so everything inside it uses light-on-navy colours. */
+/* Sidebar: white-on-pink colours for everything inside it. */
 .sidebar {
-  --text: #f3f6ff;
-  --text-muted: #b8c0dc;
-  --text-subtle: #8a93b5;
-  --surface: rgba(255, 255, 255, 0.08);
-  --surface-2: rgba(255, 255, 255, 0.1);
-  --border: rgba(255, 255, 255, 0.14);
-  --sidebar-border: rgba(255, 255, 255, 0.1);
-  --sidebar-hover: rgba(255, 255, 255, 0.07);
-  --accent: var(--mint);
-  --accent-soft: rgba(158, 203, 183, 0.2);
-  --accent-contrast: var(--navy);
-  --red: #ff9aa2;
-  --red-soft: rgba(255, 154, 162, 0.16);
-  --amber: #ffc46b;
-  --amber-soft: rgba(255, 196, 107, 0.16);
+  --text: #ffffff;
+  --text-muted: rgba(255, 255, 255, 0.88);
+  --text-subtle: rgba(255, 255, 255, 0.7);
+  --surface: rgba(255, 255, 255, 0.16);
+  --surface-2: rgba(255, 255, 255, 0.2);
+  --border: rgba(255, 255, 255, 0.35);
+  --sidebar-border: rgba(255, 255, 255, 0.25);
+  --sidebar-hover: rgba(255, 255, 255, 0.15);
+  --accent: #ffffff;
+  --accent-soft: rgba(255, 255, 255, 0.24);
+  --accent-contrast: var(--pink);
+  --red: var(--yellow);
+  --red-soft: rgba(0, 0, 0, 0.2);
+  --amber: var(--yellow);
+  --amber-soft: rgba(0, 0, 0, 0.18);
   color: var(--text);
+}
+.sidebar .nav-item {
+  font-weight: 600;
+}
+
+/* Main body: darker secondary text so it reads well on yellow. */
+.main {
+  --text-muted: var(--main-text-muted);
+  --text-subtle: var(--main-text-subtle);
+}
+
+/* Turquoise boxes: search bar, filters, task cards, empty state. */
+.main .search,
+.main .select,
+.main .filter,
+.main .task,
+.main .empty {
+  --surface: var(--box-bg);
+  --surface-hover: var(--box-bg);
+  --border: var(--box-border);
+  --border-strong: var(--box-border-strong);
+  --text-muted: var(--box-text-muted);
+  --text-subtle: var(--box-text-subtle);
 }
 
 /* ───────── Base ───────── */
@@ -358,9 +395,9 @@ textarea.input {
   opacity: 0.35;
   animation: float 18s ease-in-out infinite;
 }
-.b1 { width: 440px; height: 440px; background: var(--navy); top: -140px; left: -120px; }
-.b2 { width: 380px; height: 380px; background: var(--wine); bottom: -140px; right: -100px; animation-delay: -6s; }
-.b3 { width: 260px; height: 260px; background: var(--sage); top: 45%; left: 62%; opacity: 0.45; animation-delay: -12s; }
+.b1 { width: 440px; height: 440px; background: var(--pink); top: -140px; left: -120px; }
+.b2 { width: 380px; height: 380px; background: var(--turquoise); bottom: -140px; right: -100px; animation-delay: -6s; }
+.b3 { width: 260px; height: 260px; background: var(--yellow); top: 45%; left: 62%; opacity: 0.55; animation-delay: -12s; }
 [data-theme='dark'] .blob { opacity: 0.28; }
 [data-theme='dark'] .b3 { opacity: 0.15; }
 @keyframes float {
@@ -401,13 +438,13 @@ textarea.input {
   line-height: 1.1;
 }
 .brand-text {
-  background: linear-gradient(135deg, var(--navy) 10%, var(--wine) 90%);
+  background: linear-gradient(135deg, var(--pink) 15%, #e0006f 45%, #13a191 95%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
 }
 [data-theme='dark'] .brand-text {
-  background-image: linear-gradient(135deg, var(--sage) 10%, var(--mint) 90%);
+  background-image: linear-gradient(135deg, var(--turquoise) 10%, var(--yellow) 90%);
 }
 .brand-mark {
   display: grid;
@@ -416,8 +453,8 @@ textarea.input {
   height: 48px;
   border-radius: 14px;
   color: #fff;
-  background: linear-gradient(135deg, var(--navy), var(--wine));
-  box-shadow: 0 10px 24px -8px rgba(115, 55, 83, 0.7);
+  background: linear-gradient(135deg, var(--pink), #ff4d3d);
+  box-shadow: 0 10px 24px -8px rgba(255, 0, 96, 0.6);
   transition: transform 0.3s cubic-bezier(0.3, 1.6, 0.5, 1);
 }
 .brand-title:hover .brand-mark {
@@ -745,8 +782,8 @@ textarea.input {
   width: 34px;
   height: 34px;
   border-radius: 50%;
-  background: linear-gradient(140deg, var(--wine), var(--sage));
-  color: #fff;
+  background: linear-gradient(140deg, var(--yellow), var(--turquoise));
+  color: #1c1c28;
   font-size: 13px;
   font-weight: 700;
 }
@@ -968,8 +1005,10 @@ textarea.input {
   border-color: var(--border-strong);
   box-shadow: var(--shadow);
 }
-.task.is-done {
-  opacity: 0.65;
+/* Fade only the content of finished tasks, so the card keeps its colour. */
+.task.is-done .task-body,
+.task.is-done .check {
+  opacity: 0.6;
 }
 .task.is-done::before {
   background: transparent;
@@ -1079,6 +1118,7 @@ textarea.input {
 }
 
 .empty {
+  background: var(--surface);
   display: flex;
   flex-direction: column;
   align-items: center;
