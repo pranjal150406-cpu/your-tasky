@@ -6,6 +6,7 @@ import TaskModal from '../components/TaskModal';
 import { PRIORITIES, PRIORITY_LABELS, STATUSES, STATUS_LABELS } from '../constants';
 import { useAuth } from '../context/AuthContext';
 import { useMediaQuery } from '../hooks/useMediaQuery';
+import { useNow } from '../hooks/useNow';
 import { useTasks } from '../hooks/useTasks';
 import type { Priority, Task, TaskStatus, User } from '../types';
 import { greeting } from '../utils/dates';
@@ -44,15 +45,16 @@ export default function TasksPage({ user }: { user: User }) {
   // Pressing the tick: close the drawer on phones, tuck the sidebar away on desktop.
   const hideSidebar = () => (isMobile ? setSidebarOpen(false) : setSidebarCollapsed(true));
 
+  // Ticks every minute, so tasks turn overdue (and counts update) without a refresh.
+  const now = useNow();
+
   const counts = useMemo(() => {
-    const now = new Date();
     return Object.fromEntries(
       VIEWS.map((v) => [v.id, tasks.filter((t) => matchesView(t, v.id, now)).length]),
     ) as Record<View, number>;
-  }, [tasks]);
+  }, [tasks, now]);
 
   const visibleTasks = useMemo(() => {
-    const now = new Date();
     const q = search.trim().toLowerCase();
     const filtered = tasks.filter(
       (t) =>
@@ -62,7 +64,7 @@ export default function TasksPage({ user }: { user: User }) {
         (!q || t.title.toLowerCase().includes(q) || t.description.toLowerCase().includes(q)),
     );
     return sortTasks(filtered, sort);
-  }, [tasks, view, search, statusFilter, priorityFilter, sort]);
+  }, [tasks, view, search, statusFilter, priorityFilter, sort, now]);
 
   // Press "N" anywhere (outside a text field) to add a task.
   useEffect(() => {
@@ -214,6 +216,7 @@ export default function TasksPage({ user }: { user: User }) {
             {visibleTasks.map((task) => (
               <TaskItem
                 key={task.id}
+                now={now}
                 task={task}
                 onToggle={() => void updateTask(task.id, { status: task.status === 'done' ? 'todo' : 'done' })}
                 onEdit={() => setModalTask(task)}

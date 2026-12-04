@@ -1130,6 +1130,39 @@ textarea.input {
 .task.is-done::before {
   background: transparent;
 }
+
+/* Overdue tasks slowly "breathe" in light red. */
+.task.is-overdue {
+  --overdue-bg: #ffe9ee;
+  --overdue-border: #f5b1c0;
+  --overdue-glow: rgba(226, 58, 91, 0.14);
+  animation: fade-in 0.2s ease, overdue-pulse 2.8s ease-in-out infinite;
+}
+[data-theme='dark'] .task.is-overdue {
+  --overdue-bg: #3a1a28;
+  --overdue-border: #7d2f48;
+  --overdue-glow: rgba(255, 111, 138, 0.16);
+}
+@keyframes overdue-pulse {
+  0%, 100% {
+    background-color: var(--surface);
+    border-color: var(--border);
+    box-shadow: var(--shadow-sm);
+  }
+  50% {
+    background-color: var(--overdue-bg);
+    border-color: var(--overdue-border);
+    box-shadow: 0 0 0 4px var(--overdue-glow);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  /* No blinking: just a steady light red tint. */
+  .task.is-overdue {
+    animation: none;
+    background-color: var(--overdue-bg);
+    border-color: var(--overdue-border);
+  }
+}
 @keyframes fade-in {
   from { opacity: 0; transform: translateY(4px); }
 }

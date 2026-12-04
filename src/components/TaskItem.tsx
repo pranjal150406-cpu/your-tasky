@@ -6,17 +6,19 @@ import { isOverdue } from '../utils/taskFilters';
 
 interface Props {
   task: Task;
+  /** Current time (refreshed every minute), so a task turns overdue live. */
+  now?: Date;
   onToggle: () => void;
   onEdit: () => void;
   onDelete: () => void;
 }
 
-export default function TaskItem({ task, onToggle, onEdit, onDelete }: Props) {
+export default function TaskItem({ task, now, onToggle, onEdit, onDelete }: Props) {
   const done = task.status === 'done';
-  const overdue = isOverdue(task);
+  const overdue = isOverdue(task, now);
 
   return (
-    <li className={`task ${done ? 'is-done' : ''} priority-edge-${task.priority}`}>
+    <li className={`task ${done ? 'is-done' : ''} ${overdue ? 'is-overdue' : ''} priority-edge-${task.priority}`}>
       <button
         className={`check ${done ? 'checked' : ''}`}
         onClick={onToggle}
