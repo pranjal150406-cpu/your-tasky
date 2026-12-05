@@ -16,7 +16,7 @@ npm run build    # production build into dist/
 src/
   types.ts            Task & User data models
   constants.ts        App name, labels for status/priority
-  services/           Data layer (auth + tasks). Swap these for a real backend later.
+  services/           Data layer (auth + tasks): Supabase when keys are set, else this browser
   context/            Auth and theme (light/dark) state
   hooks/useTasks.ts   Loads and changes the current user's tasks
   utils/              Date formatting, view filters and sorting
@@ -25,4 +25,18 @@ src/
   styles.css          Design tokens + all styles
 ```
 
-> For now, accounts and tasks are stored in the browser (localStorage) on this device only.
+## Cloud accounts (Supabase)
+
+Without any setup, accounts and tasks are saved in this browser only. To turn on real accounts and cloud sync:
+
+1. Create a free project at [supabase.com](https://supabase.com) (Dashboard → **New project**).
+2. In the project, open **SQL Editor → New query**, paste everything from [supabase/schema.sql](supabase/schema.sql) and press **Run**. This creates the `tasks` table and the rules that keep each user's tasks private.
+3. Open **Authentication → URL Configuration** and set **Site URL** to `http://localhost:5173` (add your real website address later when it goes live). This is where the "confirm your email" link sends people.
+4. Copy `.env.example` to a new file called `.env.local` and fill in:
+   - `VITE_SUPABASE_URL`: the Project URL (**Project Settings → Data API**)
+   - `VITE_SUPABASE_PUBLISHABLE_KEY`: the publishable key (**Project Settings → API Keys**)
+5. Restart `npm run dev`. The login page now says your tasks are saved in the cloud.
+
+`.env.local` is ignored by git. The publishable key is designed to be public in the browser; never put the **secret** (service role) key in this app.
+
+> Accounts made in browser-only mode are not moved to the cloud: sign up again once Supabase is connected.

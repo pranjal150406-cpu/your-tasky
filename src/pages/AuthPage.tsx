@@ -1,10 +1,11 @@
-import { Check, Eye, EyeOff } from 'lucide-react';
+import { Check, Eye, EyeOff, MailCheck } from 'lucide-react';
 import { useEffect, useState, type MouseEvent } from 'react';
 import { Link } from 'react-router-dom';
 import ThemeToggle from '../components/ThemeToggle';
 import { APP_NAME } from '../constants';
 import { useAuth } from '../context/AuthContext';
 import { AuthError, type AuthErrorCode } from '../services/auth';
+import { isCloud } from '../services/supabase';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const STRENGTH_LABELS = ['Too weak', 'Weak', 'Fair', 'Good', 'Strong'];
@@ -28,10 +29,13 @@ export default function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
   const [errorCode, setErrorCode] = useState<AuthErrorCode | null>(null);
   const [errorKey, setErrorKey] = useState(0); // changes on every failure so the shake replays
   const [submitting, setSubmitting] = useState(false);
+  /** Set after sign-up when the account must be confirmed from the email we sent. */
+  const [sentTo, setSentTo] = useState('');
 
   useEffect(() => {
     setError('');
     setErrorCode(null);
+    setSentTo('');
   }, [mode]);
 
   const fail = (message: string, code: AuthErrorCode | null = null) => {
@@ -48,10 +52,15 @@ export default function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
     if (isSignup && password !== confirm) return fail('Passwords don’t match.');
 
     setError('');
+    setSentTo('');
     setSubmitting(true);
     try {
-      if (isSignup) await signUp(name, email, password);
-      else await signIn(email, password);
+      if (isSignup) {
+        if ((await signUp(name, email, password)) === 'check_email') {
+          setSentTo(email.trim());
+          setSubmitting(false);
+        }
+      } else await signIn(email, password);
     } catch (err) {
       fail(err instanceof Error ? err.message : 'Something went wrong.', err instanceof AuthError ? err.code : null);
       setSubmitting(false);
@@ -180,6 +189,16 @@ export default function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
             </div>
           </div>
 
+          {sentTo && (
+            <p className="form-notice" role="status">
+              <MailCheck size={18} />
+              <span>
+                Almost done! We sent a link to <strong>{sentTo}</strong>. Open it to confirm your email, then{' '}
+                <Link to="/login">log in</Link>.
+              </span>
+            </p>
+          )}
+
           {error && (
             <p key={errorKey} className="form-error shake" role="alert">
               {error}
@@ -203,7 +222,11 @@ export default function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
             {submitting ? 'Please wait…' : isSignup ? 'Create account' : 'Log in'}
           </button>
 
-          <p className="auth-note">For now, accounts and tasks are saved only in this browser on this device.</p>
+          <p className="auth-note">
+            {isCloud
+              ? 'Your tasks are saved securely in the cloud and sync across your devices.'
+              : 'For now, accounts and tasks are saved only in this browser on this device.'}
+          </p>
         </form>
       </div>
     </div>

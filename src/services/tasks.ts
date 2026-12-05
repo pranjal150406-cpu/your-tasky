@@ -1,16 +1,28 @@
-// Task storage. Async on purpose so a real API can be dropped in later.
-import type { Task, TaskInput } from '../types';
+// Task storage. Two versions behind one interface:
+// - cloud: the `tasks` table in Supabase (see supabase/schema.sql)
+// - local: this browser's localStorage (the fallback when no keys are set)
+import type { Priority, Task, TaskInput, TaskStatus } from '../types';
 import { newId, read, write } from './storage';
+import { supabase } from './supabase';
+
+interface TaskService {
+  list(userId: string): Promise<Task[]>;
+  create(userId: string, input: TaskInput): Promise<Task>;
+  update(id: string, changes: Partial<TaskInput>): Promise<Task>;
+  remove(id: string): Promise<void>;
+}
+
+// ---------------------------------------------------------------- local ----
 
 const TASKS_KEY = 'tasks';
 const readAll = () => read<Task[]>(TASKS_KEY, []);
 
-export const taskService = {
-  async list(userId: string): Promise<Task[]> {
+const localTasks: TaskService = {
+  async list(userId) {
     return readAll().filter((t) => t.userId === userId);
   },
 
-  async create(userId: string, input: TaskInput): Promise<Task> {
+  async create(userId, input) {
     const now = new Date().toISOString();
     const task: Task = {
       ...input,
@@ -24,7 +36,7 @@ export const taskService = {
     return task;
   },
 
-  async update(id: string, changes: Partial<TaskInput>): Promise<Task> {
+  async update(id, changes) {
     const tasks = readAll();
     const index = tasks.findIndex((t) => t.id === id);
     if (index === -1) throw new Error('Task not found.');
@@ -40,10 +52,97 @@ export const taskService = {
     return next;
   },
 
-  async remove(id: string): Promise<void> {
+  async remove(id) {
     write(
       TASKS_KEY,
       readAll().filter((t) => t.id !== id),
     );
   },
 };
+
+// ---------------------------------------------------------------- cloud ----
+
+/** A row of the `tasks` table (Postgres uses snake_case). */
+interface TaskRow {
+  id: string;
+  user_id: string;
+  title: string;
+  description: string;
+  status: TaskStatus;
+  priority: Priority;
+  start_date: string | null;
+  due_date: string | null;
+  completed_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+// Postgres sends "2026-12-05T06:00:00+00:00"; the app compares dates as ISO strings, so normalise.
+const iso = (v: string | null) => (v ? new Date(v).toISOString() : null);
+
+function fromRow(r: TaskRow): Task {
+  return {
+    id: r.id,
+    userId: r.user_id,
+    title: r.title,
+    description: r.description,
+    status: r.status,
+    priority: r.priority,
+    startDate: iso(r.start_date),
+    dueDate: iso(r.due_date),
+    completedAt: iso(r.completed_at),
+    createdAt: iso(r.created_at)!,
+    updatedAt: iso(r.updated_at)!,
+  };
+}
+
+function toRow(input: Partial<TaskInput>): Partial<TaskRow> {
+  const row: Partial<TaskRow> = {};
+  if (input.title !== undefined) row.title = input.title;
+  if (input.description !== undefined) row.description = input.description;
+  if (input.status !== undefined) row.status = input.status;
+  if (input.priority !== undefined) row.priority = input.priority;
+  if (input.startDate !== undefined) row.start_date = input.startDate;
+  if (input.dueDate !== undefined) row.due_date = input.dueDate;
+  return row;
+}
+
+function fail(error: { message: string }): never {
+  throw new Error(
+    /fetch/i.test(error.message)
+      ? 'Can’t reach the server. Check your internet connection and try again.'
+      : `Couldn’t save to the cloud: ${error.message}`,
+  );
+}
+
+// completed_at and updated_at are set by a database trigger, so every device agrees on them.
+function cloudTasks(client: NonNullable<typeof supabase>): TaskService {
+  return {
+    async list() {
+      // Row-level security already limits this to the logged-in user's tasks.
+      const { data, error } = await client.from('tasks').select('*').order('created_at');
+      if (error) fail(error);
+      return (data as TaskRow[]).map(fromRow);
+    },
+
+    async create(_userId, input) {
+      // user_id defaults to the logged-in user in the database.
+      const { data, error } = await client.from('tasks').insert(toRow(input)).select().single();
+      if (error) fail(error);
+      return fromRow(data as TaskRow);
+    },
+
+    async update(id, changes) {
+      const { data, error } = await client.from('tasks').update(toRow(changes)).eq('id', id).select().single();
+      if (error) fail(error);
+      return fromRow(data as TaskRow);
+    },
+
+    async remove(id) {
+      const { error } = await client.from('tasks').delete().eq('id', id);
+      if (error) fail(error);
+    },
+  };
+}
+
+export const taskService: TaskService = supabase ? cloudTasks(supabase) : localTasks;

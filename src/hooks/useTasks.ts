@@ -5,16 +5,31 @@ import type { Task, TaskInput } from '../types';
 export function useTasks(userId: string) {
   const [tasks, setTasks] = useState<Task[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
 
   useEffect(() => {
     let active = true;
-    taskService.list(userId).then((list) => {
-      if (!active) return;
-      setTasks(list);
-      setLoading(false);
-    });
+    const load = () =>
+      taskService.list(userId).then(
+        (list) => {
+          if (!active) return;
+          setTasks(list);
+          setError('');
+          setLoading(false);
+        },
+        (err: unknown) => {
+          if (!active) return;
+          setError(err instanceof Error ? err.message : 'Couldn’t load your tasks.');
+          setLoading(false);
+        },
+      );
+    load();
+    // Coming back to the tab re-fetches, so changes made on another device show up.
+    const onVisible = () => document.visibilityState === 'visible' && load();
+    document.addEventListener('visibilitychange', onVisible);
     return () => {
       active = false;
+      document.removeEventListener('visibilitychange', onVisible);
     };
   }, [userId]);
 
@@ -36,5 +51,5 @@ export function useTasks(userId: string) {
     setTasks((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
-  return { tasks, loading, createTask, updateTask, deleteTask };
+  return { tasks, loading, error, setError, createTask, updateTask, deleteTask };
 }

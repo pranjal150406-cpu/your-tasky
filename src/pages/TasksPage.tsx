@@ -25,7 +25,10 @@ const EMPTY_MESSAGES: Record<View, string> = {
 
 export default function TasksPage({ user }: { user: User }) {
   const { signOut } = useAuth();
-  const { tasks, loading, createTask, updateTask, deleteTask } = useTasks(user.id);
+  const { tasks, loading, error, setError, createTask, updateTask, deleteTask } = useTasks(user.id);
+  // Shows a failed toggle/delete (e.g. offline) in the banner instead of failing silently.
+  const report = (p: Promise<unknown>) =>
+    p.catch((err: unknown) => setError(err instanceof Error ? err.message : 'Something went wrong.'));
 
   const [view, setView] = useState<View>('all');
   const [search, setSearch] = useState('');
@@ -218,7 +221,7 @@ export default function TasksPage({ user }: { user: User }) {
             <button
               type="button"
               className="btn btn-danger-ghost bulk-delete"
-              onClick={() => void handleDeleteCompleted()}
+              onClick={() => void report(handleDeleteCompleted())}
               disabled={!tasks.some((task) => task.status === 'done')}
               title="Delete all completed tasks"
               aria-label="Delete all completed tasks"
@@ -227,6 +230,15 @@ export default function TasksPage({ user }: { user: User }) {
             </button>
           )}
         </div>
+
+        {error && (
+          <div className="form-error page-error" role="alert">
+            <span>{error}</span>
+            <button type="button" className="icon-btn" onClick={() => setError('')} aria-label="Dismiss">
+              <X size={16} />
+            </button>
+          </div>
+        )}
 
         {loading ? (
           <div className="center"><div className="spinner" /></div>
@@ -247,9 +259,9 @@ export default function TasksPage({ user }: { user: User }) {
                 key={task.id}
                 now={now}
                 task={task}
-                onToggle={() => void updateTask(task.id, { status: task.status === 'done' ? 'todo' : 'done' })}
+                onToggle={() => void report(updateTask(task.id, { status: task.status === 'done' ? 'todo' : 'done' }))}
                 onEdit={() => setModalTask(task)}
-                onDelete={() => void handleDelete(task)}
+                onDelete={() => void report(handleDelete(task))}
               />
             ))}
           </ul>
@@ -263,7 +275,7 @@ export default function TasksPage({ user }: { user: User }) {
           task={modalTask === 'new' ? null : modalTask}
           onClose={() => setModalTask(null)}
           onSave={(input) => (modalTask === 'new' ? createTask(input) : updateTask(modalTask.id, input))}
-          onDelete={modalTask === 'new' ? undefined : () => void handleDelete(modalTask)}
+          onDelete={modalTask === 'new' ? undefined : () => void report(handleDelete(modalTask))}
         />
       )}
     </div>

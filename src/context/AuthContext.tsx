@@ -6,7 +6,8 @@ interface AuthContextValue {
   user: User | null;
   loading: boolean;
   signIn: (email: string, password: string) => Promise<void>;
-  signUp: (name: string, email: string, password: string) => Promise<void>;
+  /** 'check_email' means the account was made but the user must click the link we emailed. */
+  signUp: (name: string, email: string, password: string) => Promise<'signed_in' | 'check_email'>;
   signOut: () => Promise<void>;
 }
 
@@ -21,6 +22,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setUser(u);
       setLoading(false);
     });
+    // Picks up logins from the email link and log-outs in other tabs.
+    // Keeps the same object when nothing changed, so token refreshes don't re-render the app.
+    return authService.onChange((u) =>
+      setUser((prev) => (prev?.id === u?.id && prev?.name === u?.name ? prev : u)),
+    );
   }, []);
 
   const value = useMemo<AuthContextValue>(
@@ -28,7 +34,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       user,
       loading,
       signIn: async (email, password) => setUser(await authService.signIn(email, password)),
-      signUp: async (name, email, password) => setUser(await authService.signUp(name, email, password)),
+      signUp: async (name, email, password) => {
+        const u = await authService.signUp(name, email, password);
+        if (!u) return 'check_email';
+        setUser(u);
+        return 'signed_in';
+      },
       signOut: async () => {
         await authService.signOut();
         setUser(null);

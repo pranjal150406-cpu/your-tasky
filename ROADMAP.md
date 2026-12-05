@@ -36,13 +36,18 @@ The basic framework everything else builds on.
 
 > Limitation for now: accounts and tasks are saved in **this browser only** (localStorage). Phase 2 fixes that.
 
-## 🔜 Phase 2 — Real accounts & cloud sync  *(~1–2 weeks)*
-- Choose backend: **Supabase** (recommended: Postgres + auth, free tier) or Firebase or a custom Node API
-- Real sign up / log in, email verification, **forgot password**
-- "Continue with Google" sign-in
-- Tasks stored in the cloud → same tasks on every device
-- Row-level security (each user only sees their own data)
-- Profile & settings page (name, password change, delete account)
+## 🔜 Phase 2 — Real accounts & cloud sync  *(~1–2 weeks, started 5 Dec 2026)*
+- ✅ Backend chosen: **Supabase** (Postgres + auth, free tier)
+- ✅ Real sign up / log in with email verification ("check your email" message)
+- ✅ Tasks stored in the cloud → same tasks on every device (refreshes when you come back to the tab)
+- ✅ Row-level security (each user only sees their own data) — `supabase/schema.sql`
+- ✅ Falls back to browser-only mode until the Supabase keys are added
+- 🔜 Connect your Supabase project (see README) and test it for real
+- ⬜ **Forgot password** / reset by email
+- ⬜ "Continue with Google" sign-in
+- ⬜ Move tasks from browser-only mode into the cloud account
+- ⬜ Profile & settings page (name, password change, delete account)
+- ⬜ Live updates between open devices (Supabase Realtime)
 
 ## ⬜ Phase 3 — Organizing tasks  *(~1–2 weeks)*
 - Projects / lists (e.g. Work, Personal, Study)

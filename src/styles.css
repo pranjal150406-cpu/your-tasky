@@ -327,6 +327,26 @@ textarea.input {
   border-radius: var(--radius-sm);
   font-size: 13px;
 }
+.form-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  color: var(--green);
+  background: var(--green-soft);
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  line-height: 1.45;
+  animation: fade-in 0.25s ease;
+}
+.form-notice svg {
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+.form-notice a {
+  color: inherit;
+  font-weight: 600;
+}
 
 /* ───────── Logo ───────── */
 .logo {
@@ -1565,4 +1585,15 @@ kbd {
 @media (prefers-reduced-motion: reduce) {
   .theme-toggle-icon { animation: none; }
   .toolbar-group { transition: none; }
+}
+
+.page-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.page-error .icon-btn {
+  color: inherit;
 }

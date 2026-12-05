@@ -1,8 +1,33 @@
-// Local (on-device) authentication for the first version.
-// NOTE: this is not real security — accounts live in this browser only.
-// Phase 2 of the roadmap replaces this file with a real auth provider.
+// Authentication. Two versions behind one interface:
+// - cloud: real accounts with Supabase (used when the keys are set in .env.local)
+// - local: accounts saved in this browser only (not real security; the fallback)
+import type { User as SupabaseUser } from '@supabase/supabase-js';
 import type { User } from '../types';
 import { newId, read, remove, write } from './storage';
+import { supabase } from './supabase';
+
+export type AuthErrorCode = 'no_account' | 'wrong_password' | 'email_taken' | 'email_not_confirmed';
+
+export class AuthError extends Error {
+  constructor(
+    message: string,
+    public code: AuthErrorCode | null = null,
+  ) {
+    super(message);
+  }
+}
+
+interface AuthService {
+  /** Resolves to the new user, or null when they must confirm their email first. */
+  signUp(name: string, email: string, password: string): Promise<User | null>;
+  signIn(email: string, password: string): Promise<User>;
+  signOut(): Promise<void>;
+  getCurrentUser(): Promise<User | null>;
+  /** Calls back when the user logs in or out elsewhere (e.g. email link, other tab). Returns an unsubscribe. */
+  onChange(callback: (user: User | null) => void): () => void;
+}
+
+// ---------------------------------------------------------------- local ----
 
 interface StoredUser extends User {
   passwordHash: string;
@@ -11,17 +36,6 @@ interface StoredUser extends User {
 
 const USERS_KEY = 'users';
 const SESSION_KEY = 'session';
-
-export type AuthErrorCode = 'no_account' | 'wrong_password' | 'email_taken';
-
-export class AuthError extends Error {
-  constructor(
-    message: string,
-    public code: AuthErrorCode,
-  ) {
-    super(message);
-  }
-}
 
 async function hashPassword(password: string, salt: string): Promise<string> {
   const data = new TextEncoder().encode(salt + password);
@@ -35,8 +49,8 @@ function toPublicUser({ id, name, email, createdAt }: StoredUser): User {
   return { id, name, email, createdAt };
 }
 
-export const authService = {
-  async signUp(name: string, email: string, password: string): Promise<User> {
+const localAuth: AuthService = {
+  async signUp(name, email, password) {
     const users = read<StoredUser[]>(USERS_KEY, []);
     const normalizedEmail = email.trim().toLowerCase();
     if (users.some((u) => u.email === normalizedEmail)) {
@@ -56,11 +70,10 @@ export const authService = {
     return toPublicUser(user);
   },
 
-  async signIn(email: string, password: string): Promise<User> {
+  async signIn(email, password) {
     const users = read<StoredUser[]>(USERS_KEY, []);
     const user = users.find((u) => u.email === email.trim().toLowerCase());
     // Local-only accounts, so telling the user which part is wrong is safe and helpful.
-    // (A real backend should keep these messages vague.)
     if (!user) {
       throw new AuthError('No account found with this email on this device.', 'no_account');
     }
@@ -71,14 +84,96 @@ export const authService = {
     return toPublicUser(user);
   },
 
-  async signOut(): Promise<void> {
+  async signOut() {
     remove(SESSION_KEY);
   },
 
-  async getCurrentUser(): Promise<User | null> {
+  async getCurrentUser() {
     const session = read<{ userId: string } | null>(SESSION_KEY, null);
     if (!session) return null;
     const user = read<StoredUser[]>(USERS_KEY, []).find((u) => u.id === session.userId);
     return user ? toPublicUser(user) : null;
   },
+
+  onChange() {
+    return () => {};
+  },
 };
+
+// ---------------------------------------------------------------- cloud ----
+
+function fromSupabaseUser(u: SupabaseUser): User {
+  const email = u.email ?? '';
+  return {
+    id: u.id,
+    name: (u.user_metadata?.name as string | undefined)?.trim() || email.split('@')[0],
+    email,
+    createdAt: u.created_at,
+  };
+}
+
+/** Turns Supabase's error codes into friendly messages. */
+function friendlyError(err: { code?: string; message: string; name?: string }): AuthError {
+  switch (err.code) {
+    case 'invalid_credentials':
+      // Supabase deliberately doesn't say whether the email or the password was wrong.
+      return new AuthError('Email or password is incorrect.', 'wrong_password');
+    case 'email_not_confirmed':
+      return new AuthError('Please confirm your email first: open the link we sent you, then log in.', 'email_not_confirmed');
+    case 'user_already_exists':
+    case 'email_exists':
+      return new AuthError('An account with this email already exists.', 'email_taken');
+    case 'weak_password':
+      return new AuthError('That password is too easy to guess. Try a longer one with numbers or symbols.');
+    case 'over_email_send_rate_limit':
+    case 'over_request_rate_limit':
+      return new AuthError('Too many attempts. Please wait a minute and try again.');
+  }
+  if (err.name === 'AuthRetryableFetchError') {
+    return new AuthError('Can’t reach the server. Check your internet connection and try again.');
+  }
+  return new AuthError(err.message || 'Something went wrong.');
+}
+
+function cloudAuth(client: NonNullable<typeof supabase>): AuthService {
+  return {
+    async signUp(name, email, password) {
+      const { data, error } = await client.auth.signUp({
+        email: email.trim(),
+        password,
+        options: { data: { name: name.trim() }, emailRedirectTo: window.location.origin },
+      });
+      if (error) throw friendlyError(error);
+      // With email confirmation on, an already-registered email comes back with no identities.
+      if (data.user && data.user.identities?.length === 0) {
+        throw new AuthError('An account with this email already exists.', 'email_taken');
+      }
+      return data.session && data.user ? fromSupabaseUser(data.user) : null;
+    },
+
+    async signIn(email, password) {
+      const { data, error } = await client.auth.signInWithPassword({ email: email.trim(), password });
+      if (error) throw friendlyError(error);
+      return fromSupabaseUser(data.user);
+    },
+
+    async signOut() {
+      await client.auth.signOut();
+    },
+
+    async getCurrentUser() {
+      const { data } = await client.auth.getSession();
+      return data.session ? fromSupabaseUser(data.session.user) : null;
+    },
+
+    onChange(callback) {
+      const { data } = client.auth.onAuthStateChange((_event, session) => {
+        // Called from inside Supabase's lock: defer so our own calls don't deadlock.
+        setTimeout(() => callback(session ? fromSupabaseUser(session.user) : null), 0);
+      });
+      return () => data.subscription.unsubscribe();
+    },
+  };
+}
+
+export const authService: AuthService = supabase ? cloudAuth(supabase) : localAuth;
