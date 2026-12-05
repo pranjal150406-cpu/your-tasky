@@ -1207,19 +1207,6 @@ textarea.input {
   font-size: 15px;
   word-break: break-word;
 }
-.task-completion-state {
-  position: relative;
-  z-index: 1;
-  flex-shrink: 0;
-  padding: 3px 9px;
-  border-radius: 999px;
-  border: 1px solid var(--red);
-  background: var(--red-soft);
-  color: var(--red);
-  font-size: 11px;
-  font-weight: 600;
-  line-height: 1.5;
-}
 .is-done .task-title {
   text-decoration: line-through;
   color: var(--text-muted);

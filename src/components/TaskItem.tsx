@@ -63,7 +63,6 @@ export default function TaskItem({ task, now, onToggle, onEdit, onDelete }: Prop
             </span>
           )}
           <span className="meta subtle">Added {formatDate(task.createdAt)}</span>
-          {!done && <span className="task-completion-state">Incomplete</span>}
         </div>
       </div>
 
