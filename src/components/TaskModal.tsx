@@ -196,14 +196,23 @@ export default function TaskModal({ task, onClose, onSave, onDelete }: Props) {
               <button
                 type="button"
                 className="chip chip-clear"
+                title={task ? 'Clear the start and due dates' : 'Clear the whole form'}
                 onClick={() => {
+                  setStart('');
+                  setDue('');
+                  // Editing: only the dates go, so a saved title can't vanish by accident.
+                  if (task) return;
                   setTitle('');
                   setDescription('');
                   setTitleError(false);
-                  setStart('');
-                  setDue('');
+                  setStatus('todo');
+                  setPriority('medium');
                 }}
-                disabled={!title && !description && !start && !due}
+                disabled={
+                  task
+                    ? !start && !due
+                    : !title && !description && !start && !due && status === 'todo' && priority === 'medium'
+                }
               >
                 Clear
               </button>
