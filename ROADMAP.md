@@ -42,7 +42,7 @@ The basic framework everything else builds on.
 - ✅ Tasks stored in the cloud → same tasks on every device (refreshes when you come back to the tab)
 - ✅ Row-level security (each user only sees their own data) — `supabase/schema.sql`
 - ✅ Falls back to browser-only mode until the Supabase keys are added
-- 🔜 Connect your Supabase project (see README) and test it for real
+- ✅ Supabase project connected and tested: sign up + email confirmation, cloud tasks, two-account privacy test (14/14 passed)
 - ⬜ **Forgot password** / reset by email
 - ⬜ "Continue with Google" sign-in
 - ⬜ Move tasks from browser-only mode into the cloud account
