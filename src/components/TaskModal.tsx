@@ -169,31 +169,45 @@ export default function TaskModal({ task, onClose, onSave, onDelete }: Props) {
             </div>
 
             <label className="field">
-              <span className="label">Start date</span>
+              <span className="label">Start date <span className="optional">(optional)</span></span>
               <input type="datetime-local" className="input" value={start} onChange={(e) => setStart(e.target.value)} />
             </label>
 
             <label className="field">
-              <span className="label">Due date</span>
+              <span className="label">Due date <span className="optional">(optional)</span></span>
               <input type="datetime-local" className="input" value={due} onChange={(e) => setDue(e.target.value)} />
-              <div className="chips">
-                <button
-                  type="button"
-                  className="chip"
-                  title="Start now, due at 12 midnight tonight"
-                  onClick={() => {
-                    const { start: s, due: d } = todayRange();
-                    setStart(s);
-                    setDue(d);
-                  }}
-                >
-                  Today
-                </button>
-                <button type="button" className="chip" onClick={() => setDue(quickDue('tomorrow'))}>Tomorrow</button>
-                <button type="button" className="chip" onClick={() => setDue(quickDue('week'))}>Next week</button>
-                {due && <button type="button" className="chip" onClick={() => setDue('')}>Clear</button>}
-              </div>
             </label>
+
+            <div className="chips">
+              <button
+                type="button"
+                className="chip"
+                title="Start now, due at 12 midnight tonight"
+                onClick={() => {
+                  const { start: s, due: d } = todayRange();
+                  setStart(s);
+                  setDue(d);
+                }}
+              >
+                Today
+              </button>
+              <button type="button" className="chip" onClick={() => setDue(quickDue('tomorrow'))}>Tomorrow</button>
+              <button type="button" className="chip" onClick={() => setDue(quickDue('week'))}>Next week</button>
+              <button
+                type="button"
+                className="chip chip-clear"
+                onClick={() => {
+                  setTitle('');
+                  setDescription('');
+                  setTitleError(false);
+                  setStart('');
+                  setDue('');
+                }}
+                disabled={!title && !description && !start && !due}
+              >
+                Clear
+              </button>
+            </div>
           </div>
 
           {task && (

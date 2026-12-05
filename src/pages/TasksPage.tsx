@@ -1,4 +1,4 @@
-import { ArrowUpDown, Check, ChevronsRight, ClipboardList, Flag, ListFilter, Menu, Plus, Search, X } from 'lucide-react';
+import { ArrowUpDown, Check, ChevronsRight, ClipboardList, Flag, ListFilter, Menu, Plus, Search, Trash2, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import Sidebar, { VIEWS } from '../components/Sidebar';
 import TaskItem from '../components/TaskItem';
@@ -54,17 +54,19 @@ export default function TasksPage({ user }: { user: User }) {
     ) as Record<View, number>;
   }, [tasks, now]);
 
+  const showStatusFilter = view !== 'completed' && view !== 'upcoming' && view !== 'overdue';
+
   const visibleTasks = useMemo(() => {
     const q = search.trim().toLowerCase();
     const filtered = tasks.filter(
       (t) =>
         matchesView(t, view, now) &&
-        (statusFilter === 'any' || t.status === statusFilter) &&
+        (!showStatusFilter || statusFilter === 'any' || t.status === statusFilter) &&
         (priorityFilter === 'any' || t.priority === priorityFilter) &&
         (!q || t.title.toLowerCase().includes(q) || t.description.toLowerCase().includes(q)),
     );
     return sortTasks(filtered, sort);
-  }, [tasks, view, search, statusFilter, priorityFilter, sort, now]);
+  }, [tasks, view, search, statusFilter, showStatusFilter, priorityFilter, sort, now]);
 
   // Press "N" anywhere (outside a text field) to add a task.
   useEffect(() => {
@@ -87,11 +89,20 @@ export default function TasksPage({ user }: { user: User }) {
     }
   };
 
+  const handleDeleteCompleted = async () => {
+    const completedTasks = tasks.filter((task) => task.status === 'done');
+    if (!completedTasks.length) return;
+    if (!window.confirm(`Delete all ${completedTasks.length} completed task${completedTasks.length === 1 ? '' : 's'}? This can't be undone.`)) {
+      return;
+    }
+    for (const task of completedTasks) await deleteTask(task.id);
+  };
+
   const currentView = VIEWS.find((v) => v.id === view)!;
   const activeCount = tasks.filter((t) => t.status !== 'done').length;
   const firstName = user.name.split(' ')[0];
   const today = new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
-  const filtersActive = search || statusFilter !== 'any' || priorityFilter !== 'any';
+  const filtersActive = search || (showStatusFilter && statusFilter !== 'any') || priorityFilter !== 'any';
 
   return (
     <div className={`app-shell ${!isMobile && sidebarCollapsed ? 'sidebar-collapsed' : ''}`}>
@@ -129,7 +140,11 @@ export default function TasksPage({ user }: { user: User }) {
           )}
           <div className="page-heading">
             <p className="eyebrow">{greeting()}, {firstName} · {today}</p>
-            <h1>{currentView.label}</h1>
+            <h1>
+              {view === 'all'
+                ? `${counts.today} task${counts.today === 1 ? '' : 's'} left today`
+                : currentView.label}
+            </h1>
             <p className="muted">
               {activeCount === 0 ? 'No open tasks' : `${activeCount} open task${activeCount === 1 ? '' : 's'}`}
             </p>
@@ -164,18 +179,20 @@ export default function TasksPage({ user }: { user: User }) {
             )}
           </div>
           <div className="toolbar-group">
-            <label className={`filter ${statusFilter !== 'any' ? 'active' : ''}`} title="Filter by status">
-              <ListFilter size={18} className="filter-icon" />
-              <select
-                className="select"
-                aria-label="Filter by status"
-                value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value as TaskStatus | 'any')}
-              >
-                <option value="any">Any status</option>
-                {STATUSES.map((s) => <option key={s} value={s}>{STATUS_LABELS[s]}</option>)}
-              </select>
-            </label>
+            {showStatusFilter && (
+              <label className={`filter ${statusFilter !== 'any' ? 'active' : ''}`} title="Filter by status">
+                <ListFilter size={18} className="filter-icon" />
+                <select
+                  className="select"
+                  aria-label="Filter by status"
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value as TaskStatus | 'any')}
+                >
+                  <option value="any">Any status</option>
+                  {STATUSES.map((s) => <option key={s} value={s}>{STATUS_LABELS[s]}</option>)}
+                </select>
+              </label>
+            )}
             <label className={`filter ${priorityFilter !== 'any' ? 'active' : ''}`} title="Filter by priority">
               <Flag size={18} className="filter-icon" />
               <select
@@ -197,6 +214,18 @@ export default function TasksPage({ user }: { user: User }) {
               </select>
             </label>
           </div>
+          {view === 'completed' && (
+            <button
+              type="button"
+              className="btn btn-danger-ghost bulk-delete"
+              onClick={() => void handleDeleteCompleted()}
+              disabled={!tasks.some((task) => task.status === 'done')}
+              title="Delete all completed tasks"
+              aria-label="Delete all completed tasks"
+            >
+              <Trash2 size={16} />
+            </button>
+          )}
         </div>
 
         {loading ? (
