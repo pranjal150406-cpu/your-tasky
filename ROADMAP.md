@@ -76,7 +76,9 @@ The basic framework everything else builds on.
 - Onboarding for new users
 
 ## ⬜ Phase 7 — Launch the website  *(~2–3 days)*
-- Deploy (Vercel or Netlify) + custom domain
+- ✅ Deploy on Vercel — live at https://your-tasky.vercel.app (auto-deploys on every push to `main`; done early, 2026-12-07)
+- Custom domain
+- Turn "Confirm email" back on with custom SMTP (Brevo / Gmail / Resend) — skipped for now
 - Error monitoring and basic analytics
 - Privacy policy & terms
 
