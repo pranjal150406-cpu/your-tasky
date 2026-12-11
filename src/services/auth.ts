@@ -155,7 +155,7 @@ function cloudAuth(client: NonNullable<typeof supabase>): AuthService {
       const { data, error } = await client.auth.signUp({
         email: email.trim(),
         password,
-        options: { data: { name: name.trim() }, emailRedirectTo: window.location.origin },
+        options: { data: { name: name.trim() }, emailRedirectTo: `${window.location.origin}/` },
       });
       if (error) throw friendlyError(error);
       // With email confirmation on, an already-registered email comes back with no identities.
