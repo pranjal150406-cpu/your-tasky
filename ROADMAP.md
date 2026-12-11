@@ -80,7 +80,11 @@ The basic framework everything else builds on.
 - Custom domain
 - Turn "Confirm email" back on with custom SMTP (Brevo / Gmail / Resend) — skipped for now
 - Error monitoring and basic analytics
-- Privacy policy & terms
+- Privacy policy & terms (then publish the Google sign-in app so anyone can use it, not just test users)
+- **Admin panel** at `/admin`, only for the owner: user & task counts, sign-ups over time, list of users, delete/help an account
+  - Locked by the database itself (admin role + security rules), not just a hidden page
+  - Account actions run in a small server function, so the Supabase service key never ships in the website
+  - Until then, the Supabase dashboard is the admin panel
 
 ## ⬜ Phase 8 — Mobile app  *(~3–4 weeks)*
 - **React Native + Expo** (reuses our TypeScript types, services and logic)
