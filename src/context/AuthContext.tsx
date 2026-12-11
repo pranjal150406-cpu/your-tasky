@@ -9,6 +9,8 @@ interface AuthContextValue {
   /** 'check_email' means the account was made but the user must click the link we emailed. */
   signUp: (name: string, email: string, password: string) => Promise<'signed_in' | 'check_email'>;
   signOut: () => Promise<void>;
+  sendPasswordReset: (email: string) => Promise<void>;
+  updatePassword: (password: string) => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -44,6 +46,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         await authService.signOut();
         setUser(null);
       },
+      sendPasswordReset: (email) => authService.sendPasswordReset(email),
+      updatePassword: (password) => authService.updatePassword(password),
     }),
     [user, loading],
   );

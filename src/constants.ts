@@ -2,6 +2,9 @@ import type { Priority, TaskStatus } from './types';
 
 export const APP_NAME = 'Your Tasky';
 
+/** Simple "looks like an email" check: something@something.something */
+export const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 export const STATUS_LABELS: Record<TaskStatus, string> = {
   todo: 'To do',
   in_progress: 'In progress',

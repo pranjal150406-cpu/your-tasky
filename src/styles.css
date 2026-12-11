@@ -231,6 +231,9 @@ button {
 .btn-danger-ghost:hover {
   background: var(--red-soft);
 }
+a.btn:hover {
+  text-decoration: none;
+}
 .btn-block {
   width: 100%;
   height: 42px;
@@ -621,6 +624,36 @@ textarea.input {
   border-right-color: transparent;
   border-radius: 50%;
   animation: spin 0.7s linear infinite;
+}
+
+.label-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+.label-link {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent);
+  text-decoration: none;
+}
+.label-link:hover {
+  text-decoration: underline;
+}
+
+.auth-back {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-decoration: none;
+}
+.auth-back:hover {
+  color: var(--text);
+  text-decoration: none;
 }
 
 .auth-note {

@@ -23,6 +23,10 @@ interface AuthService {
   signIn(email: string, password: string): Promise<User>;
   signOut(): Promise<void>;
   getCurrentUser(): Promise<User | null>;
+  /** Emails a link that opens /reset-password. Succeeds even when no account has that email. */
+  sendPasswordReset(email: string): Promise<void>;
+  /** Sets a new password for the logged-in user (e.g. after opening the reset link). */
+  updatePassword(password: string): Promise<void>;
   /** Calls back when the user logs in or out elsewhere (e.g. email link, other tab). Returns an unsubscribe. */
   onChange(callback: (user: User | null) => void): () => void;
 }
@@ -95,6 +99,14 @@ const localAuth: AuthService = {
     return user ? toPublicUser(user) : null;
   },
 
+  async sendPasswordReset() {
+    throw new AuthError('Password reset needs cloud accounts. Browser-only accounts can’t receive emails.');
+  },
+
+  async updatePassword() {
+    throw new AuthError('Password reset needs cloud accounts. Browser-only accounts can’t receive emails.');
+  },
+
   onChange() {
     return () => {};
   },
@@ -123,6 +135,8 @@ function friendlyError(err: { code?: string; message: string; name?: string }): 
     case 'user_already_exists':
     case 'email_exists':
       return new AuthError('An account with this email already exists.', 'email_taken');
+    case 'same_password':
+      return new AuthError('Your new password must be different from your old one.');
     case 'weak_password':
       return new AuthError('That password is too easy to guess. Try a longer one with numbers or symbols.');
     case 'over_email_send_rate_limit':
@@ -164,6 +178,18 @@ function cloudAuth(client: NonNullable<typeof supabase>): AuthService {
     async getCurrentUser() {
       const { data } = await client.auth.getSession();
       return data.session ? fromSupabaseUser(data.session.user) : null;
+    },
+
+    async sendPasswordReset(email) {
+      const { error } = await client.auth.resetPasswordForEmail(email.trim(), {
+        redirectTo: `${window.location.origin}/reset-password`,
+      });
+      if (error) throw friendlyError(error);
+    },
+
+    async updatePassword(password) {
+      const { error } = await client.auth.updateUser({ password });
+      if (error) throw friendlyError(error);
     },
 
     onChange(callback) {
