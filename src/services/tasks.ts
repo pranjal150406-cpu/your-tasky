@@ -2,6 +2,7 @@
 // - cloud: the `tasks` table in Supabase (see supabase/schema.sql)
 // - local: this browser's localStorage (the fallback when no keys are set)
 import type { Priority, Task, TaskInput, TaskStatus } from '../types';
+import { signOutDeletedAccount } from './auth';
 import { newId, read, write } from './storage';
 import { supabase } from './supabase';
 
@@ -107,7 +108,12 @@ function toRow(input: Partial<TaskInput>): Partial<TaskRow> {
   return row;
 }
 
-function fail(error: { message: string }): never {
+function fail(error: { message: string; code?: string }): never {
+  // 23503 = the task points at a user that no longer exists: the account was deleted while still logged in here.
+  if (error.code === '23503' && supabase) {
+    void signOutDeletedAccount(supabase);
+    throw new Error('This account no longer exists, so you’ve been logged out.');
+  }
   throw new Error(
     /fetch/i.test(error.message)
       ? 'Can’t reach the server. Check your internet connection and try again.'

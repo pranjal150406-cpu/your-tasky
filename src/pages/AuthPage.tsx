@@ -5,7 +5,7 @@ import AuthLayout from '../components/AuthLayout';
 import PasswordStrength from '../components/PasswordStrength';
 import { EMAIL_RE } from '../constants';
 import { useAuth } from '../context/AuthContext';
-import { AuthError, type AuthErrorCode } from '../services/auth';
+import { AuthError, clearSignedOutReason, getSignedOutReason, type AuthErrorCode } from '../services/auth';
 import { isCloud } from '../services/supabase';
 
 export default function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
@@ -18,11 +18,15 @@ export default function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
   const [confirm, setConfirm] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
+  /** Shown when the app logged the user out by itself (e.g. their account was deleted). */
+  const [signedOutReason, setSignedOutReason] = useState(getSignedOutReason);
   const [errorCode, setErrorCode] = useState<AuthErrorCode | null>(null);
   const [errorKey, setErrorKey] = useState(0); // changes on every failure so the shake replays
   const [submitting, setSubmitting] = useState(false);
   /** Set after sign-up when the account must be confirmed from the email we sent. */
   const [sentTo, setSentTo] = useState('');
+
+  useEffect(() => clearSignedOutReason(), []); // show it once: gone after a reload
 
   useEffect(() => {
     setError('');
@@ -45,6 +49,7 @@ export default function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
 
     setError('');
     setSentTo('');
+    setSignedOutReason('');
     setSubmitting(true);
     try {
       if (isSignup) {
@@ -159,6 +164,12 @@ export default function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
             Almost done! We sent a link to <strong>{sentTo}</strong>. Open it to confirm your email, then{' '}
             <Link to="/login">log in</Link>.
           </span>
+        </p>
+      )}
+
+      {signedOutReason && !error && (
+        <p className="form-error" role="alert">
+          {signedOutReason}
         </p>
       )}
 

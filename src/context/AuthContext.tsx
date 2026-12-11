@@ -26,9 +26,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
     // Picks up logins from the email link and log-outs in other tabs.
     // Keeps the same object when nothing changed, so token refreshes don't re-render the app.
-    return authService.onChange((u) =>
+    // Re-check when the user comes back to the tab, in case the account was deleted meanwhile.
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void authService.getCurrentUser();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    const unsubscribe = authService.onChange((u) =>
       setUser((prev) => (prev?.id === u?.id && prev?.name === u?.name ? prev : u)),
     );
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible);
+      unsubscribe();
+    };
   }, []);
 
   const value = useMemo<AuthContextValue>(

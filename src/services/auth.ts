@@ -149,6 +149,23 @@ function friendlyError(err: { code?: string; message: string; name?: string }): 
   return new AuthError(err.message || 'Something went wrong.');
 }
 
+const SIGNED_OUT_REASON_KEY = 'signedOutReason';
+
+/** Logs out on this device only and leaves a note for the log-in page to explain why. */
+export async function signOutDeletedAccount(client: NonNullable<typeof supabase>): Promise<void> {
+  sessionStorage.setItem(SIGNED_OUT_REASON_KEY, 'This account no longer exists, so you’ve been logged out.');
+  await client.auth.signOut({ scope: 'local' });
+}
+
+/** Why the user was logged out automatically, if they were ('' otherwise). */
+export function getSignedOutReason(): string {
+  return sessionStorage.getItem(SIGNED_OUT_REASON_KEY) ?? '';
+}
+
+export function clearSignedOutReason(): void {
+  sessionStorage.removeItem(SIGNED_OUT_REASON_KEY);
+}
+
 function cloudAuth(client: NonNullable<typeof supabase>): AuthService {
   return {
     async signUp(name, email, password) {
@@ -177,7 +194,15 @@ function cloudAuth(client: NonNullable<typeof supabase>): AuthService {
 
     async getCurrentUser() {
       const { data } = await client.auth.getSession();
-      return data.session ? fromSupabaseUser(data.session.user) : null;
+      if (!data.session) return null;
+      // The saved login can outlive the account (e.g. it was deleted on the server), so ask the server too.
+      const { error } = await client.auth.getUser();
+      if (error?.code === 'user_not_found' || error?.code === 'session_not_found') {
+        await signOutDeletedAccount(client);
+        return null;
+      }
+      // Any other error (e.g. offline): keep the saved login so the app still opens.
+      return fromSupabaseUser(data.session.user);
     },
 
     async sendPasswordReset(email) {
