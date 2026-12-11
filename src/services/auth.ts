@@ -21,6 +21,8 @@ interface AuthService {
   /** Resolves to the new user, or null when they must confirm their email first. */
   signUp(name: string, email: string, password: string): Promise<User | null>;
   signIn(email: string, password: string): Promise<User>;
+  /** Leaves the app for Google's sign-in page; Supabase brings the user back logged in. */
+  signInWithGoogle(): Promise<void>;
   signOut(): Promise<void>;
   getCurrentUser(): Promise<User | null>;
   /** Emails a link that opens /reset-password. Succeeds even when no account has that email. */
@@ -86,6 +88,10 @@ const localAuth: AuthService = {
     }
     write(SESSION_KEY, { userId: user.id });
     return toPublicUser(user);
+  },
+
+  async signInWithGoogle() {
+    throw new AuthError('Google sign-in needs cloud accounts.');
   },
 
   async signOut() {
@@ -186,6 +192,14 @@ function cloudAuth(client: NonNullable<typeof supabase>): AuthService {
       const { data, error } = await client.auth.signInWithPassword({ email: email.trim(), password });
       if (error) throw friendlyError(error);
       return fromSupabaseUser(data.user);
+    },
+
+    async signInWithGoogle() {
+      const { error } = await client.auth.signInWithOAuth({
+        provider: 'google',
+        options: { redirectTo: `${window.location.origin}/` },
+      });
+      if (error) throw friendlyError(error);
     },
 
     async signOut() {

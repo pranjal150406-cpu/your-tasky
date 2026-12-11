@@ -8,6 +8,7 @@ interface AuthContextValue {
   signIn: (email: string, password: string) => Promise<void>;
   /** 'check_email' means the account was made but the user must click the link we emailed. */
   signUp: (name: string, email: string, password: string) => Promise<'signed_in' | 'check_email'>;
+  signInWithGoogle: () => Promise<void>;
   signOut: () => Promise<void>;
   sendPasswordReset: (email: string) => Promise<void>;
   updatePassword: (password: string) => Promise<void>;
@@ -51,6 +52,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setUser(u);
         return 'signed_in';
       },
+      signInWithGoogle: () => authService.signInWithGoogle(),
       signOut: async () => {
         await authService.signOut();
         setUser(null);

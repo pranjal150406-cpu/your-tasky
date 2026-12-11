@@ -2,14 +2,15 @@ import { Eye, EyeOff, MailCheck } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import AuthLayout from '../components/AuthLayout';
+import GoogleIcon from '../components/GoogleIcon';
 import PasswordStrength from '../components/PasswordStrength';
 import { EMAIL_RE } from '../constants';
 import { useAuth } from '../context/AuthContext';
 import { AuthError, clearSignedOutReason, getSignedOutReason, type AuthErrorCode } from '../services/auth';
-import { isCloud } from '../services/supabase';
+import { isCloud, isGoogleSignInEnabled } from '../services/supabase';
 
 export default function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
-  const { signIn, signUp } = useAuth();
+  const { signIn, signUp, signInWithGoogle } = useAuth();
   const isSignup = mode === 'signup';
 
   const [name, setName] = useState('');
@@ -25,6 +26,17 @@ export default function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
   const [submitting, setSubmitting] = useState(false);
   /** Set after sign-up when the account must be confirmed from the email we sent. */
   const [sentTo, setSentTo] = useState('');
+  /** The Google button only shows once Google sign-in is switched on in Supabase. */
+  const [googleEnabled, setGoogleEnabled] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    void isGoogleSignInEnabled().then((on) => active && setGoogleEnabled(on));
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => clearSignedOutReason(), []); // show it once: gone after a reload
 
@@ -39,6 +51,18 @@ export default function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
     setErrorCode(code);
     setErrorKey((k) => k + 1);
   };
+
+  async function continueWithGoogle() {
+    setError('');
+    setSignedOutReason('');
+    setGoogleLoading(true);
+    try {
+      await signInWithGoogle(); // on success the browser leaves for Google, so nothing more to do
+    } catch (err) {
+      fail(err instanceof Error ? err.message : 'Something went wrong.');
+      setGoogleLoading(false);
+    }
+  }
 
   async function submit() {
     if (isSignup && !name.trim()) return fail('Please enter your name.');
@@ -88,6 +112,23 @@ export default function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
         <h2>{isSignup ? 'Create your account' : 'Welcome back'}</h2>
         <p className="muted">{isSignup ? 'Start organizing your day in seconds.' : 'Log in to see your tasks.'}</p>
       </div>
+
+      {googleEnabled && (
+        <>
+          <button
+            type="button"
+            className="btn btn-block btn-google"
+            onClick={() => void continueWithGoogle()}
+            disabled={googleLoading || submitting}
+          >
+            {googleLoading ? <span className="btn-spinner" /> : <GoogleIcon />}
+            Continue with Google
+          </button>
+          <div className="auth-divider">
+            <span>or {isSignup ? 'sign up' : 'log in'} with email</span>
+          </div>
+        </>
+      )}
 
       <div className={`collapsible ${isSignup ? 'open' : ''}`} inert={!isSignup}>
         <div>
