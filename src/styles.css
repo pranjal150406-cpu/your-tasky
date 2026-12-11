@@ -689,8 +689,9 @@ textarea.input {
   gap: 24px;
   width: 260px;
   height: 100vh;
+  height: 100dvh; /* phones: only the visible area, so the browser's toolbars don't hide the footer */
   flex-shrink: 0;
-  padding: 20px 14px;
+  padding: 20px 14px calc(20px + env(safe-area-inset-bottom));
   background: var(--sidebar-bg);
   border-right: 1px solid var(--sidebar-border);
   transition: background-color 0.2s ease;
@@ -1409,6 +1410,7 @@ kbd {
   width: 100%;
   max-width: 560px;
   max-height: calc(100vh - 32px);
+  max-height: calc(100dvh - 32px);
   display: flex;
   flex-direction: column;
   background: var(--surface);
