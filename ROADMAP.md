@@ -43,8 +43,8 @@ The basic framework everything else builds on.
 - ✅ Row-level security (each user only sees their own data) — `supabase/schema.sql`
 - ✅ Falls back to browser-only mode until the Supabase keys are added
 - ✅ Supabase project connected and tested: sign up + email confirmation, cloud tasks, two-account privacy test (14/14 passed)
-- ⬜ **Forgot password** / reset by email
-- ⬜ "Continue with Google" sign-in
+- 🟡 **Forgot password** / reset by email (built; full email test pending: Supabase free email allows ~2 per hour)
+- ✅ "Continue with Google" sign-in (Google app in Testing mode: add friends as test users until we publish it)
 - ⬜ Move tasks from browser-only mode into the cloud account
 - ⬜ Profile & settings page (name, password change, delete account)
 - ⬜ Live updates between open devices (Supabase Realtime)
