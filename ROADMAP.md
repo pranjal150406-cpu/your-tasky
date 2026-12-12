@@ -45,6 +45,7 @@ The basic framework everything else builds on.
 - ✅ Supabase project connected and tested: sign up + email confirmation, cloud tasks, two-account privacy test (14/14 passed)
 - 🟡 **Forgot password** / reset by email (built; full email test pending: Supabase free email allows ~2 per hour)
 - ✅ "Continue with Google" sign-in (Google app in Testing mode: add friends as test users until we publish it)
+- ✅ Log in / sign up polish (12 Dec 2026): each box checks itself as you type (green tick, "passwords match", hints), Caps Lock warning, Google button shown straight away with an account picker, clear messages when Google is cancelled or an email link has expired, "Check your inbox" screen with an Open Gmail button, no zoom-in on phones
 - ⬜ Move tasks from browser-only mode into the cloud account
 - ⬜ Profile & settings page (name, password change, delete account)
 - ⬜ Live updates between open devices (Supabase Realtime)

@@ -381,6 +381,8 @@ textarea.input {
   place-items: center;
   padding: 48px 20px;
   overflow: hidden;
+  /* clip, unlike hidden, can't be scrolled by the browser when a box gets focus (it shoved the card up). */
+  overflow: clip;
 }
 .auth-bg {
   position: absolute;
@@ -545,13 +547,14 @@ textarea.input {
   to { overflow: visible; }
 }
 
-.password-wrap {
+/* A box with an icon or button inside its right edge (eye toggle, green tick). */
+.input-wrap {
   position: relative;
 }
-.password-wrap .input {
+.input-wrap .input {
   padding-right: 40px;
 }
-.password-toggle {
+.input-action {
   position: absolute;
   right: 6px;
   top: 50%;
@@ -562,10 +565,76 @@ textarea.input {
   height: 30px;
   color: var(--text-subtle);
   border-radius: var(--radius-sm);
+  transition: color 0.15s, background-color 0.15s;
 }
-.password-toggle:hover {
+.input-action:hover {
   color: var(--text);
+  background: var(--surface-2);
 }
+.icon-swap {
+  display: grid;
+  animation: icon-swap 0.25s cubic-bezier(0.3, 1.4, 0.5, 1);
+}
+@keyframes icon-swap {
+  from { opacity: 0; transform: rotate(-70deg) scale(0.5); }
+}
+
+/* Green tick that pops in once the email looks right. */
+.input-status {
+  position: absolute;
+  right: 12px;
+  top: 50%;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  color: #fff;
+  background: var(--green);
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(-50%) scale(0.3);
+  transition: opacity 0.15s, transform 0.3s cubic-bezier(0.3, 1.8, 0.5, 1);
+}
+.input-status svg {
+  width: 12px;
+  height: 12px;
+}
+.input-status.show {
+  opacity: 1;
+  transform: translateY(-50%) scale(1);
+}
+
+/* Field labels light up while you type in them. */
+.auth-card .label {
+  transition: color 0.2s;
+}
+.auth-card .field:focus-within .label {
+  color: var(--accent);
+}
+.auth-card .input[aria-invalid='true'] {
+  border-color: var(--red);
+}
+.auth-card .input[aria-invalid='true']:focus {
+  box-shadow: 0 0 0 3px var(--red-soft);
+}
+
+/* Small message under a field: error / ok / heads-up. */
+.field-msg {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding-top: 1px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+.field-msg svg {
+  flex-shrink: 0;
+}
+.field-msg.error { color: var(--red); }
+.field-msg.ok { color: var(--green); }
+.field-msg.warn { color: var(--amber); }
 
 .strength {
   display: flex;
@@ -600,6 +669,11 @@ textarea.input {
 .score-3 .strength-label { color: var(--teal); }
 .score-4 .on { background: var(--green); }
 .score-4 .strength-label { color: var(--green); }
+.strength-tip {
+  padding-top: 4px;
+  font-size: 12px;
+  color: var(--text-subtle);
+}
 
 .shake {
   animation: shake 0.4s ease;
@@ -616,6 +690,15 @@ textarea.input {
 .auth-submit:hover:not(:disabled) {
   transform: translateY(-1px);
   box-shadow: 0 12px 26px -8px var(--brand-glow);
+}
+.auth-card .btn:active:not(:disabled) {
+  transform: scale(0.98);
+}
+.btn-arrow {
+  transition: transform 0.2s ease;
+}
+.btn:hover:not(:disabled) .btn-arrow {
+  transform: translateX(3px);
 }
 .btn-spinner {
   width: 16px;
@@ -636,6 +719,104 @@ textarea.input {
 .btn-google:hover:not(:disabled) {
   background: var(--surface-2);
   border-color: var(--text-subtle);
+  transform: translateY(-1px);
+  box-shadow: var(--shadow);
+}
+.btn-google svg {
+  transition: transform 0.3s cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+.btn-google:hover:not(:disabled) svg {
+  transform: rotate(-12deg) scale(1.1);
+}
+
+/* Neutral note at the top of the form (e.g. "Google sign-in was cancelled"). */
+.form-info {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  color: var(--text);
+  background: var(--accent-soft);
+  border: 1px solid color-mix(in srgb, var(--accent) 25%, transparent);
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  line-height: 1.45;
+  animation: fade-in 0.25s ease;
+}
+.form-info svg {
+  flex-shrink: 0;
+  margin-top: 1px;
+  color: var(--accent);
+}
+
+/* Big round icon + heading for "check your inbox", "password updated", "link expired". */
+.auth-success {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+  animation: fade-in 0.3s ease;
+}
+.auth-success h2 {
+  margin-top: 6px;
+  font-size: 22px;
+  letter-spacing: -0.02em;
+}
+.success-icon {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  color: #fff;
+  background: var(--brand-gradient);
+  box-shadow: 0 12px 28px -10px var(--brand-glow);
+  animation: pop-in 0.5s cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+.success-icon::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 2px solid var(--accent);
+  animation: ring-out 1.2s 0.2s ease-out;
+  opacity: 0;
+}
+.success-icon.muted-icon {
+  color: var(--text-muted);
+  background: var(--surface-2);
+  box-shadow: none;
+}
+.success-icon.muted-icon::after {
+  display: none;
+}
+@keyframes pop-in {
+  from { transform: scale(0.4); opacity: 0; }
+}
+@keyframes ring-out {
+  from { transform: scale(1); opacity: 0.7; }
+  to { transform: scale(1.7); opacity: 0; }
+}
+
+.auth-hint {
+  text-align: center;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--text-muted);
+}
+.link-btn {
+  padding: 0;
+  font-weight: 600;
+  color: var(--accent);
+}
+.link-btn:hover:not(:disabled) {
+  text-decoration: underline;
+}
+.link-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
 }
 
 .auth-divider {
@@ -695,9 +876,14 @@ textarea.input {
   .auth-card { padding: 22px; }
 }
 
+/* Phones zoom into any text box smaller than 16px when you tap it; this stops that. */
+@media (pointer: coarse) {
+  .auth-card .input { font-size: 16px; }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .blob, .auth-center, .auth-heading, .shake { animation: none; }
-  .collapsible, .auth-tab-indicator { transition: none; }
+  .blob, .auth-center, .auth-heading, .shake, .icon-swap, .auth-success, .success-icon, .success-icon::after { animation: none; }
+  .collapsible, .auth-tab-indicator, .input-status, .btn-arrow, .btn-google svg { transition: none; }
 }
 
 /* ───────── App shell ───────── */

@@ -5,6 +5,8 @@ import type { User } from '../types';
 interface AuthContextValue {
   user: User | null;
   loading: boolean;
+  /** True after the user opened a password-reset link, until they save a new password. */
+  passwordRecovery: boolean;
   signIn: (email: string, password: string) => Promise<void>;
   /** 'check_email' means the account was made but the user must click the link we emailed. */
   signUp: (name: string, email: string, password: string) => Promise<'signed_in' | 'check_email'>;
@@ -19,6 +21,7 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
+  const [passwordRecovery, setPasswordRecovery] = useState(false);
 
   useEffect(() => {
     authService.getCurrentUser().then((u) => {
@@ -32,9 +35,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (document.visibilityState === 'visible') void authService.getCurrentUser();
     };
     document.addEventListener('visibilitychange', onVisible);
-    const unsubscribe = authService.onChange((u) =>
-      setUser((prev) => (prev?.id === u?.id && prev?.name === u?.name ? prev : u)),
-    );
+    const unsubscribe = authService.onChange((u, recovery) => {
+      setUser((prev) => (prev?.id === u?.id && prev?.name === u?.name ? prev : u));
+      if (recovery) setPasswordRecovery(true);
+    });
     return () => {
       document.removeEventListener('visibilitychange', onVisible);
       unsubscribe();
@@ -45,6 +49,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     () => ({
       user,
       loading,
+      passwordRecovery,
       signIn: async (email, password) => setUser(await authService.signIn(email, password)),
       signUp: async (name, email, password) => {
         const u = await authService.signUp(name, email, password);
@@ -58,9 +63,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setUser(null);
       },
       sendPasswordReset: (email) => authService.sendPasswordReset(email),
-      updatePassword: (password) => authService.updatePassword(password),
+      updatePassword: async (password) => {
+        await authService.updatePassword(password);
+        setPasswordRecovery(false);
+      },
     }),
-    [user, loading],
+    [user, loading, passwordRecovery],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

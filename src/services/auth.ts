@@ -29,8 +29,11 @@ interface AuthService {
   sendPasswordReset(email: string): Promise<void>;
   /** Sets a new password for the logged-in user (e.g. after opening the reset link). */
   updatePassword(password: string): Promise<void>;
-  /** Calls back when the user logs in or out elsewhere (e.g. email link, other tab). Returns an unsubscribe. */
-  onChange(callback: (user: User | null) => void): () => void;
+  /**
+   * Calls back when the user logs in or out elsewhere (e.g. email link, other tab). Returns an unsubscribe.
+   * `passwordRecovery` is true when they just opened a password-reset link.
+   */
+  onChange(callback: (user: User | null, passwordRecovery: boolean) => void): () => void;
 }
 
 // ---------------------------------------------------------------- local ----
@@ -145,9 +148,21 @@ function friendlyError(err: { code?: string; message: string; name?: string }): 
       return new AuthError('Your new password must be different from your old one.');
     case 'weak_password':
       return new AuthError('That password is too easy to guess. Try a longer one with numbers or symbols.');
-    case 'over_email_send_rate_limit':
+    case 'over_email_send_rate_limit': {
+      // Either "wait N seconds" (one email per minute per address) or the project's hourly email limit.
+      const seconds = /(\d+) seconds?/.exec(err.message)?.[1];
+      return new AuthError(
+        seconds
+          ? `Please wait ${seconds} seconds before asking for another email.`
+          : 'We’ve sent too many emails in the last hour. Please try again a bit later.',
+      );
+    }
     case 'over_request_rate_limit':
       return new AuthError('Too many attempts. Please wait a minute and try again.');
+    case 'email_address_invalid':
+      return new AuthError('That email address can’t be used. Please check it and try again.');
+    case 'signup_disabled':
+      return new AuthError('New sign-ups are turned off right now.');
   }
   if (err.name === 'AuthRetryableFetchError') {
     return new AuthError('Can’t reach the server. Check your internet connection and try again.');
@@ -197,7 +212,8 @@ function cloudAuth(client: NonNullable<typeof supabase>): AuthService {
     async signInWithGoogle() {
       const { error } = await client.auth.signInWithOAuth({
         provider: 'google',
-        options: { redirectTo: `${window.location.origin}/` },
+        // select_account: always let people pick which Google account to use.
+        options: { redirectTo: `${window.location.origin}/`, queryParams: { prompt: 'select_account' } },
       });
       if (error) throw friendlyError(error);
     },
@@ -232,9 +248,9 @@ function cloudAuth(client: NonNullable<typeof supabase>): AuthService {
     },
 
     onChange(callback) {
-      const { data } = client.auth.onAuthStateChange((_event, session) => {
+      const { data } = client.auth.onAuthStateChange((event, session) => {
         // Called from inside Supabase's lock: defer so our own calls don't deadlock.
-        setTimeout(() => callback(session ? fromSupabaseUser(session.user) : null), 0);
+        setTimeout(() => callback(session ? fromSupabaseUser(session.user) : null, event === 'PASSWORD_RECOVERY'), 0);
       });
       return () => data.subscription.unsubscribe();
     },

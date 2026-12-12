@@ -1,9 +1,13 @@
-import { CircleCheck, Eye, EyeOff } from 'lucide-react';
-import { useState } from 'react';
+import { ArrowRight, CircleCheck, KeyRound } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import AuthLayout from '../components/AuthLayout';
+import FieldMessage from '../components/FieldMessage';
+import PasswordInput from '../components/PasswordInput';
 import PasswordStrength from '../components/PasswordStrength';
 import { useAuth } from '../context/AuthContext';
+import { clearRedirectError, getRedirectError } from '../services/supabase';
+import { hasFinePointer, shake } from '../utils/dom';
 
 /**
  * Step 2 of resetting a password: the page the emailed link opens.
@@ -12,47 +16,74 @@ import { useAuth } from '../context/AuthContext';
 export default function ResetPasswordPage() {
   const { user, updatePassword } = useAuth();
   const navigate = useNavigate();
+  /** Set when the link itself failed (expired or already used). */
+  const [linkError] = useState(getRedirectError);
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
+  const [touched, setTouched] = useState({ password: false, confirm: false });
+  const [submitted, setSubmitted] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [errorKey, setErrorKey] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const [done, setDone] = useState(false);
+  const passwordRef = useRef<HTMLInputElement>(null);
+  const confirmRef = useRef<HTMLInputElement>(null);
 
-  const fail = (message: string) => {
-    setError(message);
-    setErrorKey((k) => k + 1);
-  };
+  useEffect(() => {
+    clearRedirectError();
+    if (hasFinePointer()) passwordRef.current?.focus();
+  }, []);
+
+  const passwordError = !password
+    ? 'Please choose a new password.'
+    : password.length < 8
+      ? `Use at least 8 characters (${8 - password.length} more).`
+      : '';
+  const confirmError = confirm === password ? '' : confirm ? 'Passwords don’t match yet.' : 'Please repeat your new password.';
+  const shownPasswordError = submitted || touched.password ? passwordError : '';
+  const shownConfirmError = submitted || touched.confirm ? confirmError : '';
 
   async function submit() {
-    if (password.length < 8) return fail('Password must be at least 8 characters.');
-    if (password !== confirm) return fail('Passwords don’t match.');
+    setSubmitted(true);
+    const wrong = [passwordError && passwordRef.current, confirmError && confirmRef.current].filter(
+      (el): el is HTMLInputElement => Boolean(el),
+    );
+    if (wrong.length) {
+      wrong.forEach(shake);
+      wrong[0].focus();
+      return;
+    }
     setError('');
     setSubmitting(true);
     try {
       await updatePassword(password);
       setDone(true);
     } catch (err) {
-      fail(err instanceof Error ? err.message : 'Something went wrong.');
+      setError(err instanceof Error ? err.message : 'Something went wrong.');
+      setErrorKey((k) => k + 1);
     }
     setSubmitting(false);
   }
 
-  // No session: the link was old, already used, or the page was opened directly.
-  if (!user) {
+  // No session, or the link failed: it was old, already used, or the page was opened directly.
+  if (!user || linkError) {
     return (
       <AuthLayout>
         <div className="auth-card">
-          <div className="auth-heading">
+          <div className="auth-success">
+            <span className="success-icon muted-icon">
+              <KeyRound size={26} />
+            </span>
             <h2>This link has expired</h2>
             <p className="muted">Reset links work once and only for a short time. Ask for a new one and try again.</p>
           </div>
           <Link to="/forgot-password" className="btn btn-primary btn-block auth-submit">
             Send a new link
+            <ArrowRight size={16} className="btn-arrow" />
           </Link>
-          <Link to="/login" className="auth-back">
-            Back to log in
+          <Link to={user ? '/' : '/login'} className="auth-back">
+            {user ? 'Back to my tasks' : 'Back to log in'}
           </Link>
         </div>
       </AuthLayout>
@@ -63,14 +94,16 @@ export default function ResetPasswordPage() {
     return (
       <AuthLayout>
         <div className="auth-card">
-          <p className="form-notice" role="status">
-            <CircleCheck size={18} />
-            <span>
-              <strong>Password updated!</strong> Use your new password the next time you log in.
+          <div className="auth-success">
+            <span className="success-icon">
+              <CircleCheck size={28} />
             </span>
-          </p>
+            <h2>Password updated!</h2>
+            <p className="muted">Use your new password the next time you log in.</p>
+          </div>
           <button type="button" className="btn btn-primary btn-block auth-submit" onClick={() => navigate('/', { replace: true })}>
             Go to my tasks
+            <ArrowRight size={16} className="btn-arrow" />
           </button>
         </div>
       </AuthLayout>
@@ -84,7 +117,7 @@ export default function ResetPasswordPage() {
         noValidate
         onSubmit={(e) => {
           e.preventDefault();
-          void submit();
+          if (!submitting) void submit();
         }}
       >
         <div className="auth-heading">
@@ -99,40 +132,43 @@ export default function ResetPasswordPage() {
 
         <div className="field">
           <label className="label" htmlFor="new-password">New password</label>
-          <div className="password-wrap">
-            <input
-              id="new-password"
-              className="input"
-              type={showPassword ? 'text' : 'password'}
-              autoComplete="new-password"
-              autoFocus
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="At least 8 characters"
-            />
-            <button
-              type="button"
-              className="password-toggle"
-              onClick={() => setShowPassword((s) => !s)}
-              aria-label={showPassword ? 'Hide password' : 'Show password'}
-            >
-              {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
-            </button>
-          </div>
+          <PasswordInput
+            id="new-password"
+            inputRef={passwordRef}
+            visible={showPassword}
+            onToggleVisible={() => setShowPassword((s) => !s)}
+            autoComplete="new-password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            onBlur={() => password && setTouched((t) => ({ ...t, password: true }))}
+            placeholder="At least 8 characters"
+            aria-invalid={Boolean(shownPasswordError)}
+            aria-describedby="new-password-msg"
+          />
+          <FieldMessage id="new-password-msg" message={shownPasswordError} />
           <PasswordStrength password={password} />
         </div>
 
-        <label className="field">
-          <span className="label">Confirm new password</span>
-          <input
-            className="input"
-            type={showPassword ? 'text' : 'password'}
+        <div className="field">
+          <label className="label" htmlFor="confirm-new-password">Confirm new password</label>
+          <PasswordInput
+            id="confirm-new-password"
+            inputRef={confirmRef}
+            visible={showPassword}
             autoComplete="new-password"
             value={confirm}
             onChange={(e) => setConfirm(e.target.value)}
+            onBlur={() => confirm && setTouched((t) => ({ ...t, confirm: true }))}
             placeholder="Repeat your new password"
+            aria-invalid={Boolean(shownConfirmError)}
+            aria-describedby="confirm-new-password-msg"
           />
-        </label>
+          <FieldMessage
+            id="confirm-new-password-msg"
+            message={shownConfirmError || (confirm && !confirmError ? 'Passwords match' : '')}
+            tone={shownConfirmError ? 'error' : 'ok'}
+          />
+        </div>
 
         {error && (
           <p key={errorKey} className="form-error shake" role="alert">
@@ -141,8 +177,17 @@ export default function ResetPasswordPage() {
         )}
 
         <button type="submit" className="btn btn-primary btn-block auth-submit" disabled={submitting}>
-          {submitting && <span className="btn-spinner" />}
-          {submitting ? 'Saving…' : 'Save new password'}
+          {submitting ? (
+            <>
+              <span className="btn-spinner" />
+              Saving…
+            </>
+          ) : (
+            <>
+              Save new password
+              <ArrowRight size={16} className="btn-arrow" />
+            </>
+          )}
         </button>
       </form>
     </AuthLayout>

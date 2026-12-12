@@ -14,20 +14,40 @@ export const supabase = url && key ? createClient(url, key) : null;
 export const isCloud = supabase !== null;
 
 /**
- * Asks Supabase whether "Continue with Google" is switched on in the dashboard,
- * so the button only shows once it works.
+ * When a sign-in from outside the app fails, Supabase says why in the address bar:
+ * "?error=access_denied" when someone cancels Google sign-in, "#error_code=otp_expired"
+ * for an old or already-used email link. Read it once on load, turn it into plain words,
+ * and tidy the address bar so a reload doesn't show it again.
  */
-export function isGoogleSignInEnabled(): Promise<boolean> {
-  googleEnabled ??= (async () => {
-    if (!url || !key) return false;
-    try {
-      const res = await fetch(`${url}/auth/v1/settings`, { headers: { apikey: key } });
-      const settings = (await res.json()) as { external?: { google?: boolean } };
-      return settings.external?.google === true;
-    } catch {
-      return false;
-    }
-  })();
-  return googleEnabled;
+function takeRedirectError(): string {
+  const search = new URLSearchParams(window.location.search);
+  const hash = new URLSearchParams(window.location.hash.slice(1));
+  const get = (name: string) => search.get(name) || hash.get(name) || '';
+  const error = get('error');
+  const code = get('error_code');
+  const description = get('error_description');
+  if (!error && !code && !description) return '';
+
+  for (const name of ['error', 'error_code', 'error_description']) search.delete(name);
+  const query = search.toString();
+  window.history.replaceState(window.history.state, '', window.location.pathname + (query ? `?${query}` : ''));
+
+  if (code === 'otp_expired' || /email link/i.test(description)) {
+    return 'That email link has expired or was already used. Please ask for a new one.';
+  }
+  if (error === 'access_denied' || code === 'access_denied' || /denied|cancel/i.test(description)) {
+    return 'Google sign-in was cancelled, so you’re not logged in.';
+  }
+  return `Sign-in didn’t finish: ${description || error || code}.`;
 }
-let googleEnabled: Promise<boolean> | null = null; // asked once per visit
+
+let redirectError = takeRedirectError();
+
+/** Why a Google sign-in or email link just failed ('' if it didn't). */
+export function getRedirectError(): string {
+  return redirectError;
+}
+
+export function clearRedirectError(): void {
+  redirectError = '';
+}

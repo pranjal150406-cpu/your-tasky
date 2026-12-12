@@ -1,4 +1,5 @@
-import { Navigate, Route, Routes } from 'react-router-dom';
+import { useEffect } from 'react';
+import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from './context/AuthContext';
 import AuthPage from './pages/AuthPage';
 import ForgotPasswordPage from './pages/ForgotPasswordPage';
@@ -6,7 +7,15 @@ import ResetPasswordPage from './pages/ResetPasswordPage';
 import TasksPage from './pages/TasksPage';
 
 export default function App() {
-  const { user, loading } = useAuth();
+  const { user, loading, passwordRecovery } = useAuth();
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
+
+  // A reset link always lands on /reset-password, but if Supabase ever sends it to the home page
+  // instead (e.g. the address isn't on its allowed list), still take the user to "choose a new password".
+  useEffect(() => {
+    if (passwordRecovery && pathname !== '/reset-password') navigate('/reset-password', { replace: true });
+  }, [passwordRecovery]); // only when it turns on, so the user can still leave the page afterwards
 
   if (loading) {
     return (
