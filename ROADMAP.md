@@ -43,7 +43,7 @@ The basic framework everything else builds on.
 - ✅ Row-level security (each user only sees their own data) — `supabase/schema.sql`
 - ✅ Falls back to browser-only mode until the Supabase keys are added
 - ✅ Supabase project connected and tested: sign up + email confirmation, cloud tasks, two-account privacy test (14/14 passed)
-- 🟡 **Forgot password** / reset by email (built; full email test pending: Supabase free email allows ~2 per hour)
+- ✅ **Forgot password** / reset by email (tested 15 Dec 2026: email sent through Gmail, link opened on a phone, password changed)
 - ✅ "Continue with Google" sign-in (Google app in Testing mode: add friends as test users until we publish it)
 - ✅ Log in / sign up polish (12 Dec 2026): each box checks itself as you type (green tick, "passwords match", hints), Caps Lock warning, Google button shown straight away with an account picker, clear messages when Google is cancelled or an email link has expired, "Check your inbox" screen with an Open Gmail button, no zoom-in on phones
 - ⬜ Move tasks from browser-only mode into the cloud account
@@ -79,7 +79,8 @@ The basic framework everything else builds on.
 ## ⬜ Phase 7 — Launch the website  *(~2–3 days)*
 - ✅ Deploy on Vercel — live at https://your-tasky.vercel.app (auto-deploys on every push to `main`; done early, 2026-12-07)
 - Custom domain
-- Turn "Confirm email" back on with custom SMTP (Brevo / Gmail / Resend) — skipped for now
+- ✅ Custom email sending set up with Gmail (15 Dec 2026); move to Brevo / Resend before a real public launch (Gmail is meant for personal mail, ~500 emails a day)
+- Turn "Confirm email" back on
 - Error monitoring and basic analytics
 - Privacy policy & terms (then publish the Google sign-in app so anyone can use it, not just test users)
 - **Admin panel** at `/admin`, only for the owner: user & task counts, sign-ups over time, list of users, delete/help an account
