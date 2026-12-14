@@ -3,11 +3,11 @@
 The plan for building a full task manager: **website first, mobile app after**.
 Time estimates are rough and assume part-time work. Features you ask for along the way get slotted into the right phase.
 
-Legend: ✅ done · 🔜 next · ⬜ planned
+Legend: ✅ done · 🔜 next · 🟡 partly done / being tested · ⬜ planned
 
 ---
 
-## ✅ Phase 1 — Foundation (web MVP)  *(current)*
+## ✅ Phase 1 — Foundation (web MVP)
 The basic framework everything else builds on.
 
 - ✅ Project setup: React + Vite + TypeScript
@@ -36,7 +36,7 @@ The basic framework everything else builds on.
 
 > Limitation for now: accounts and tasks are saved in **this browser only** (localStorage). Phase 2 fixes that.
 
-## 🔜 Phase 2 — Real accounts & cloud sync  *(~1–2 weeks, started 5 Dec 2026)*
+## 🟡 Phase 2 — Real accounts & cloud sync  *(started 5 Dec 2026, mostly done)*
 - ✅ Backend chosen: **Supabase** (Postgres + auth, free tier)
 - ✅ Real sign up / log in with email verification ("check your email" message)
 - ✅ Tasks stored in the cloud → same tasks on every device (refreshes when you come back to the tab)
@@ -49,36 +49,67 @@ The basic framework everything else builds on.
 - ✅ **Continue as guest** (14 Dec 2026): one click, no email. A guest's tasks are saved in the cloud; a banner offers "Save account" (add name, email, password) and keeps every task. Guests are warned before logging out. Tested on the live site with Supabase "Allow anonymous sign-ins" on
   - Before a public launch: turn on CAPTCHA for sign-ins so bots can't create piles of guest accounts
 - ⬜ Move tasks from browser-only mode into the cloud account
-- ⬜ Profile & settings page (name, password change, delete account)
-- ⬜ Live updates between open devices (Supabase Realtime)
+- ⬜ Profile & settings page (name, password change, delete account). The name part comes first, in Team mode step 1
+- ⬜ Live updates between open devices (Supabase Realtime). Team mode needs this, so it gets built there
 
-## ⬜ Phase 3 — Organizing tasks  *(~1–2 weeks)*
+## 🔜 Phase 3 — Team mode  *(started 14 Dec 2026, ~4–6 weeks part-time)*
+Give tasks to friends, they do them, you check them. Planned together on 14 Dec 2026.
+
+**How it works**
+- **Two modes**: a switch at the top of the sidebar, **Personal** (your own tasks, exactly as now) and **Team**. A fancy switch animation comes later.
+- **Teams**: anyone can create a team and becomes its **owner**. You can be in several teams (your own, and friends' ones).
+- **Invite link**: the owner shares a link (e.g. on WhatsApp). Whoever opens it joins as a **member**, with an account, with Google, or as a guest (guests are asked for a name first, so the owner knows who they are). The owner can switch the link off, make a new one, or remove a member.
+- **Only the owner gives tasks**, each one to a member.
+- **A task's life**: To do → In progress → **Submitted** ("I've finished, please check") → **Done**
+  - The member moves it through To do / In progress / Submitted, adds files and chats. They can't change the title, details or due date, or delete it.
+  - **Only the owner can mark it Done**, or send it back to In progress.
+  - No due date: it stays open until the owner marks it Done.
+  - Due date passed and not Done: it shows **Overdue**.
+- **Files**: PDFs, images and Word files (up to 10 MB each) on a task, both the owner's instructions and the member's finished work. Preview in the browser; only the people on that task can open them.
+- **Chat**: a **task chat** (owner + the member doing it) and **personal chats** between any two people in the same team. Messages appear live, no refresh.
+- **Notifications**: 🔔 bell with an unread count; later, emails for the important ones.
+
+**Build steps** (each one is usable on its own)
+1. ⬜ Personal / Team switch + **profiles** (names that teammates can see)
+2. ⬜ Teams: create a team, invite link, join page, members list, remove a member
+3. ⬜ Giving tasks: owner gives a task to a member, "Given to me" and "Tasks I gave" views, Submitted / Done rules, Overdue, live updates
+4. ⬜ Files on tasks: upload, preview, download
+5. ⬜ Task chat (live)
+6. ⬜ Personal chats between team members
+7. ⬜ Notifications: bell + unread counts, then emails
+8. ⬜ Chat extras: "typing…", online dot, "Seen", emoji reactions, edit / delete a message
+
+**To discuss later**: file version history (keep v1 and v2 when work is uploaded again) · the fancy mode-switch animation · bigger team features (dashboard, workload view, …) only if a real need shows up while building
+
+**Behind the scenes**: new database tables `profiles`, `teams`, `team_members`, `task_files`, `messages`, `notifications`. Team tasks reuse the existing `tasks` table (plus a team and an assignee), so task cards, filters and views work in both modes. Every rule above (only the owner marks Done, people only see their own teams) is enforced by the database itself (RLS + triggers), not just by hiding buttons. Files live in a private Supabase Storage bucket; live chat uses Supabase Realtime.
+
+## ⬜ Phase 4 — Organizing tasks  *(~1–2 weeks)*
 - Projects / lists (e.g. Work, Personal, Study)
 - Tags / labels with colors
 - Subtasks & checklists inside a task
 - Recurring tasks (daily, weekly, custom)
-- Notes and attachments (files/links)
+- Notes and attachments (files/links), reusing the file uploads from Team mode
 
-## ⬜ Phase 4 — Productivity views  *(~2 weeks)*
+## ⬜ Phase 5 — Productivity views  *(~2 weeks)*
 - Dashboard: today's progress, completed this week, overdue count, streaks
 - Calendar view (month / week)
 - Kanban board (drag tasks between To do / In progress / Done)
 - Timeline view (start → due bars, Gantt-style)
 - Drag-and-drop reordering
 
-## ⬜ Phase 5 — Reminders & notifications  *(~1 week)*
+## ⬜ Phase 6 — Reminders & notifications  *(~1 week)*
 - Reminder time per task
 - Browser push notifications
 - Email reminders / daily summary ("Your day at a glance")
 
-## ⬜ Phase 6 — Quality & polish  *(~1 week)*
+## ⬜ Phase 7 — Quality & polish  *(~1 week)*
 - Automated tests (Vitest for logic, Playwright for flows)
 - Accessibility pass (keyboard, screen readers, contrast)
 - Installable PWA + offline support
 - Undo for delete / complete, toasts
 - Onboarding for new users
 
-## ⬜ Phase 7 — Launch the website  *(~2–3 days)*
+## ⬜ Phase 8 — Launch the website  *(~2–3 days)*
 - ✅ Deploy on Vercel — live at https://your-tasky.vercel.app (auto-deploys on every push to `main`; done early, 2026-12-07)
 - Custom domain
 - ✅ Custom email sending set up with Gmail (15 Dec 2026); move to Brevo / Resend before a real public launch (Gmail is meant for personal mail, ~500 emails a day)
@@ -90,14 +121,13 @@ The basic framework everything else builds on.
   - Account actions run in a small server function, so the Supabase service key never ships in the website
   - Until then, the Supabase dashboard is the admin panel
 
-## ⬜ Phase 8 — Mobile app  *(~3–4 weeks)*
+## ⬜ Phase 9 — Mobile app  *(~3–4 weeks)*
 - **React Native + Expo** (reuses our TypeScript types, services and logic)
 - Same account and data as the website (via the Phase 2 backend)
 - Native push notifications, home-screen widget, quick-add
 - Publish to Google Play and the App Store
 
-## ⬜ Phase 9 — Later ideas
-- Share lists / assign tasks to other people (collaboration)
+## ⬜ Phase 10 — Later ideas
 - Natural-language quick add ("Call mom tomorrow 6pm #personal !high")
 - AI helper: break big tasks into steps, plan my day
 - Google Calendar sync, time tracking / Pomodoro timer
