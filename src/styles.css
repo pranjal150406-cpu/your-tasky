@@ -1845,3 +1845,51 @@ kbd {
 .page-error .icon-btn {
   color: inherit;
 }
+
+/* Guest accounts: a reminder to add an email so the tasks aren't lost. */
+.guest-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 14px;
+  padding: 10px 12px 10px 14px;
+  border-radius: var(--radius);
+  background: var(--accent-soft);
+  border: 1px solid color-mix(in srgb, var(--accent) 25%, transparent);
+  font-size: 13px;
+  line-height: 1.45;
+  animation: fade-in 0.25s ease;
+}
+.guest-banner p {
+  flex: 1;
+  margin: 0;
+}
+.guest-banner-icon {
+  flex-shrink: 0;
+  color: var(--accent);
+}
+.guest-banner .btn {
+  flex-shrink: 0;
+  height: 34px;
+  padding: 0 12px;
+}
+@media (max-width: 560px) {
+  .guest-banner {
+    flex-wrap: wrap;
+  }
+  .guest-banner p {
+    flex-basis: calc(100% - 30px);
+  }
+  .guest-banner .btn {
+    width: 100%;
+  }
+}
+
+.modal-narrow {
+  max-width: 440px;
+}
+.save-intro {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+}

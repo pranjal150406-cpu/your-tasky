@@ -46,6 +46,7 @@ The basic framework everything else builds on.
 - ✅ **Forgot password** / reset by email (tested 15 Dec 2026: email sent through Gmail, link opened on a phone, password changed)
 - ✅ "Continue with Google" sign-in (Google app in Testing mode: add friends as test users until we publish it)
 - ✅ Log in / sign up polish (12 Dec 2026): each box checks itself as you type (green tick, "passwords match", hints), Caps Lock warning, Google button shown straight away with an account picker, clear messages when Google is cancelled or an email link has expired, "Check your inbox" screen with an Open Gmail button, no zoom-in on phones
+- 🟡 **Continue as guest** (14 Dec 2026): one click, no email. A guest's tasks are saved in the cloud; a banner offers "Save account" (add name, email, password) and keeps every task. Guests are warned before logging out. Built and tested; needs "Allow anonymous sign-ins" switched on in Supabase
 - ⬜ Move tasks from browser-only mode into the cloud account
 - ⬜ Profile & settings page (name, password change, delete account)
 - ⬜ Live updates between open devices (Supabase Realtime)

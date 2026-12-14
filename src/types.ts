@@ -6,6 +6,8 @@ export interface User {
   name: string;
   email: string;
   createdAt: string;
+  /** A guest: signed in with one click, no email or password yet. */
+  isGuest: boolean;
 }
 
 export interface Task {

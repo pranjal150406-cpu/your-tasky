@@ -1,4 +1,4 @@
-import { ArrowRight, Check, Info, MailCheck } from 'lucide-react';
+import { ArrowRight, Check, Info, MailCheck, UserRound } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import AuthLayout from '../components/AuthLayout';
@@ -30,7 +30,7 @@ function fieldErrors(v: Values, isSignup: boolean): Values {
 }
 
 export default function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
-  const { signIn, signUp, signInWithGoogle } = useAuth();
+  const { signIn, signUp, signInWithGoogle, signInAsGuest } = useAuth();
   const isSignup = mode === 'signup';
   const fields: Field[] = isSignup ? ['name', 'email', 'password', 'confirm'] : ['email', 'password'];
 
@@ -47,6 +47,7 @@ export default function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
   const [notice, setNotice] = useState(() => getSignedOutReason() || getRedirectError());
   const [submitting, setSubmitting] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
+  const [guestLoading, setGuestLoading] = useState(false);
   /** Set after sign-up when the account must be confirmed from the email we sent. */
   const [sentTo, setSentTo] = useState('');
 
@@ -59,7 +60,7 @@ export default function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
 
   const errors = fieldErrors(values, isSignup);
   const shownError = (f: Field) => (submitted || touched[f] ? errors[f] : '');
-  const busy = submitting || googleLoading;
+  const busy = submitting || googleLoading || guestLoading;
 
   useEffect(() => {
     // Show these once: gone after a reload.
@@ -102,6 +103,18 @@ export default function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
     } catch (err) {
       fail(err instanceof Error ? err.message : 'Something went wrong.');
       setGoogleLoading(false);
+    }
+  }
+
+  async function continueAsGuest() {
+    setError('');
+    setNotice('');
+    setGuestLoading(true);
+    try {
+      await signInAsGuest(); // on success the app opens the tasks page
+    } catch (err) {
+      fail(err instanceof Error ? err.message : 'Something went wrong.');
+      setGuestLoading(false);
     }
   }
 
@@ -176,6 +189,10 @@ export default function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
             <button type="button" className="btn btn-block btn-google" onClick={() => void continueWithGoogle()} disabled={busy}>
               {googleLoading ? <span className="btn-spinner" /> : <GoogleIcon />}
               {googleLoading ? 'Opening Google…' : 'Continue with Google'}
+            </button>
+            <button type="button" className="btn btn-block btn-google btn-guest" onClick={() => void continueAsGuest()} disabled={busy}>
+              {guestLoading ? <span className="btn-spinner" /> : <UserRound size={18} />}
+              {guestLoading ? 'Opening Your Tasky…' : 'Continue as guest'}
             </button>
             <div className="auth-divider">
               <span>or {isSignup ? 'sign up' : 'log in'} with email</span>

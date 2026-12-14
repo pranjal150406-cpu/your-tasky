@@ -66,7 +66,7 @@ export default function Sidebar({ user, view, counts, open, collapsed = false, o
             <span className="avatar">{initials || '?'}</span>
             <div className="user-info">
               <span className="user-name">{user.name}</span>
-              <span className="user-email">{user.email}</span>
+              <span className="user-email">{user.isGuest ? 'Guest account' : user.email}</span>
             </div>
           </div>
           <button className="icon-btn" onClick={onSignOut} title="Sign out" aria-label="Sign out">

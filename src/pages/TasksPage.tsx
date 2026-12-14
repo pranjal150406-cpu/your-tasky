@@ -1,5 +1,6 @@
-import { ArrowUpDown, Check, ChevronsRight, ClipboardList, Flag, ListFilter, Menu, Plus, Search, Trash2, X } from 'lucide-react';
+import { ArrowUpDown, Check, ChevronsRight, ClipboardList, Flag, ListFilter, Menu, Plus, Search, ShieldCheck, Trash2, UserRound, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
+import SaveAccountModal from '../components/SaveAccountModal';
 import Sidebar, { VIEWS } from '../components/Sidebar';
 import TaskItem from '../components/TaskItem';
 import TaskModal from '../components/TaskModal';
@@ -39,6 +40,7 @@ export default function TasksPage({ user }: { user: User }) {
   const [sidebarOpen, setSidebarOpen] = useState(false); // phone drawer
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => localStorage.getItem(COLLAPSED_KEY) === '1'); // desktop
   const [searchFocused, setSearchFocused] = useState(false);
+  const [savingAccount, setSavingAccount] = useState(false); // guest's "Save your account" window
   const isMobile = useMediaQuery(MOBILE_QUERY);
 
   useEffect(() => {
@@ -76,14 +78,25 @@ export default function TasksPage({ user }: { user: User }) {
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement;
       const typing = el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable;
-      if (!typing && !modalTask && e.key.toLowerCase() === 'n' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      if (!typing && !modalTask && !savingAccount && e.key.toLowerCase() === 'n' && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault();
         setModalTask('new');
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [modalTask]);
+  }, [modalTask, savingAccount]);
+
+  // A guest has no email or password, so once they log out there's no way back into their tasks.
+  const handleSignOut = () => {
+    if (
+      user.isGuest &&
+      !window.confirm('You’re using a guest account. If you log out, you can’t get back to these tasks. Log out anyway?\n\nTip: press Cancel, then “Save account” to keep them.')
+    ) {
+      return;
+    }
+    void signOut();
+  };
 
   const handleDelete = async (task: Task) => {
     if (window.confirm(`Delete “${task.title}”? This can’t be undone.`)) {
@@ -131,7 +144,7 @@ export default function TasksPage({ user }: { user: User }) {
         onSelect={setView}
         onClose={() => setSidebarOpen(false)}
         onHide={hideSidebar}
-        onSignOut={() => void signOut()}
+        onSignOut={handleSignOut}
       />
 
       <main className="main">
@@ -231,6 +244,20 @@ export default function TasksPage({ user }: { user: User }) {
           )}
         </div>
 
+        {user.isGuest && (
+          <div className="guest-banner" role="status">
+            <UserRound size={18} className="guest-banner-icon" />
+            <p>
+              <strong>You’re using a guest account.</strong> Your tasks are saved, but only this browser can open them. Save your
+              account to keep them for good.
+            </p>
+            <button type="button" className="btn btn-primary" onClick={() => setSavingAccount(true)}>
+              <ShieldCheck size={16} />
+              <span>Save account</span>
+            </button>
+          </div>
+        )}
+
         {error && (
           <div className="form-error page-error" role="alert">
             <span>{error}</span>
@@ -278,6 +305,7 @@ export default function TasksPage({ user }: { user: User }) {
           onDelete={modalTask === 'new' ? undefined : () => void report(handleDelete(modalTask))}
         />
       )}
+      {savingAccount && user.isGuest && <SaveAccountModal onClose={() => setSavingAccount(false)} />}
     </div>
   );
 }

@@ -23,6 +23,13 @@ interface AuthService {
   signIn(email: string, password: string): Promise<User>;
   /** Leaves the app for Google's sign-in page; Supabase brings the user back logged in. */
   signInWithGoogle(): Promise<void>;
+  /** Lets someone in with one click: a guest account with no email or password. */
+  signInAsGuest(): Promise<User>;
+  /**
+   * Turns the logged-in guest into a normal account, keeping all their tasks.
+   * 'check_email' means Supabase first wants them to open a link it emailed.
+   */
+  saveGuestAccount(name: string, email: string, password: string): Promise<'saved' | 'check_email'>;
   signOut(): Promise<void>;
   getCurrentUser(): Promise<User | null>;
   /** Emails a link that opens /reset-password. Succeeds even when no account has that email. */
@@ -38,7 +45,7 @@ interface AuthService {
 
 // ---------------------------------------------------------------- local ----
 
-interface StoredUser extends User {
+interface StoredUser extends Omit<User, 'isGuest'> {
   passwordHash: string;
   salt: string;
 }
@@ -55,7 +62,7 @@ async function hashPassword(password: string, salt: string): Promise<string> {
 }
 
 function toPublicUser({ id, name, email, createdAt }: StoredUser): User {
-  return { id, name, email, createdAt };
+  return { id, name, email, createdAt, isGuest: false };
 }
 
 const localAuth: AuthService = {
@@ -97,6 +104,14 @@ const localAuth: AuthService = {
     throw new AuthError('Google sign-in needs cloud accounts.');
   },
 
+  async signInAsGuest() {
+    throw new AuthError('Guest access needs cloud accounts.');
+  },
+
+  async saveGuestAccount() {
+    throw new AuthError('Guest access needs cloud accounts.');
+  },
+
   async signOut() {
     remove(SESSION_KEY);
   },
@@ -125,11 +140,13 @@ const localAuth: AuthService = {
 
 function fromSupabaseUser(u: SupabaseUser): User {
   const email = u.email ?? '';
+  const isGuest = u.is_anonymous ?? false;
   return {
     id: u.id,
-    name: (u.user_metadata?.name as string | undefined)?.trim() || email.split('@')[0],
+    name: (u.user_metadata?.name as string | undefined)?.trim() || email.split('@')[0] || 'Guest',
     email,
     createdAt: u.created_at,
+    isGuest,
   };
 }
 
@@ -163,6 +180,8 @@ function friendlyError(err: { code?: string; message: string; name?: string }): 
       return new AuthError('That email address can’t be used. Please check it and try again.');
     case 'signup_disabled':
       return new AuthError('New sign-ups are turned off right now.');
+    case 'anonymous_provider_disabled':
+      return new AuthError('Guest access is turned off right now. Please sign up or log in instead.');
   }
   if (err.name === 'AuthRetryableFetchError') {
     return new AuthError('Can’t reach the server. Check your internet connection and try again.');
@@ -216,6 +235,21 @@ function cloudAuth(client: NonNullable<typeof supabase>): AuthService {
         options: { redirectTo: `${window.location.origin}/`, queryParams: { prompt: 'select_account' } },
       });
       if (error) throw friendlyError(error);
+    },
+
+    async signInAsGuest() {
+      const { data, error } = await client.auth.signInAnonymously({ options: { data: { name: 'Guest' } } });
+      if (error) throw friendlyError(error);
+      if (!data.user) throw new AuthError('Something went wrong. Please try again.');
+      return fromSupabaseUser(data.user);
+    },
+
+    async saveGuestAccount(name, email, password) {
+      // Same user id as before, so every task the guest made stays theirs.
+      const { data, error } = await client.auth.updateUser({ email: email.trim(), password, data: { name: name.trim() } });
+      if (error) throw friendlyError(error);
+      // With "Confirm email" off the email is set straight away; with it on, Supabase emails a link first.
+      return data.user.email ? 'saved' : 'check_email';
     },
 
     async signOut() {

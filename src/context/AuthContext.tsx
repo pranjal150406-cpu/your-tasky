@@ -11,6 +11,10 @@ interface AuthContextValue {
   /** 'check_email' means the account was made but the user must click the link we emailed. */
   signUp: (name: string, email: string, password: string) => Promise<'signed_in' | 'check_email'>;
   signInWithGoogle: () => Promise<void>;
+  /** One click, no email: opens the app with a guest account. */
+  signInAsGuest: () => Promise<void>;
+  /** Guest → normal account (same tasks). 'check_email' = they must open the link we emailed first. */
+  saveGuestAccount: (name: string, email: string, password: string) => Promise<'saved' | 'check_email'>;
   signOut: () => Promise<void>;
   sendPasswordReset: (email: string) => Promise<void>;
   updatePassword: (password: string) => Promise<void>;
@@ -36,7 +40,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
     document.addEventListener('visibilitychange', onVisible);
     const unsubscribe = authService.onChange((u, recovery) => {
-      setUser((prev) => (prev?.id === u?.id && prev?.name === u?.name ? prev : u));
+      setUser((prev) =>
+        prev?.id === u?.id && prev?.name === u?.name && prev?.email === u?.email && prev?.isGuest === u?.isGuest ? prev : u,
+      );
       if (recovery) setPasswordRecovery(true);
     });
     return () => {
@@ -58,6 +64,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return 'signed_in';
       },
       signInWithGoogle: () => authService.signInWithGoogle(),
+      signInAsGuest: async () => setUser(await authService.signInAsGuest()),
+      saveGuestAccount: async (name, email, password) => {
+        const result = await authService.saveGuestAccount(name, email, password);
+        if (result === 'saved') setUser(await authService.getCurrentUser());
+        return result;
+      },
       signOut: async () => {
         await authService.signOut();
         setUser(null);
