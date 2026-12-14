@@ -58,13 +58,13 @@ Give tasks to friends, they do them, you check them. Planned together on 14 Dec 
 **How it works**
 - **Two modes**: a switch at the top of the sidebar, **Personal** (your own tasks, exactly as now) and **Team**. A fancy switch animation comes later.
 - **Teams**: anyone can create a team and becomes its **owner**. You can be in several teams (your own, and friends' ones).
-- **Invite link**: the owner shares a link (e.g. on WhatsApp). Whoever opens it joins as a **member**, with an account, with Google, or as a guest (guests are asked for a name first, so the owner knows who they are). The owner can switch the link off, make a new one, or remove a member.
+- **Invite link**: one link per team (decided 14 Dec 2026): the owner shares it (e.g. on WhatsApp), people join once, then get as many tasks as the owner gives. Whoever opens it joins as a **member**, with an account, with Google, or as a guest (guests are asked for a name first, so the owner knows who they are). The owner can switch the link off, make a new one, or remove a member.
 - **Only the owner gives tasks**, each one to a member.
 - **A task's life**: To do → In progress → **Submitted** ("I've finished, please check") → **Done**
   - The member moves it through To do / In progress / Submitted, adds files and chats. They can't change the title, details or due date, or delete it.
   - **Only the owner can mark it Done**, or send it back to In progress.
   - No due date: it stays open until the owner marks it Done.
-  - Due date passed and not Done: it shows **Overdue**.
+  - Due date passed and not Done: it shows **Overdue**, unless the member submitted before the deadline: then it shows "Submitted · waiting for your check" (decided 14 Dec 2026). Submitted after the deadline shows "Submitted late".
 - **Files**: PDFs, images and Word files (up to 10 MB each) on a task, both the owner's instructions and the member's finished work. Preview in the browser; only the people on that task can open them.
 - **Chat**: a **task chat** (owner + the member doing it) and **personal chats** between any two people in the same team. Messages appear live, no refresh.
 - **Notifications**: 🔔 bell with an unread count; later, emails for the important ones.
