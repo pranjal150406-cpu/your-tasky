@@ -6,7 +6,7 @@ import FieldMessage from '../components/FieldMessage';
 import GoogleIcon from '../components/GoogleIcon';
 import PasswordInput from '../components/PasswordInput';
 import PasswordStrength from '../components/PasswordStrength';
-import { EMAIL_RE } from '../constants';
+import { EMAIL_RE, NAME_MAX } from '../constants';
 import { useAuth } from '../context/AuthContext';
 import { AuthError, clearSignedOutReason, getSignedOutReason, type AuthErrorCode } from '../services/auth';
 import { clearRedirectError, getRedirectError, isCloud } from '../services/supabase';
@@ -204,7 +204,7 @@ export default function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
           <div>
             <div className="field">
               <label className="label" htmlFor="auth-name">Full name</label>
-              <input id="auth-name" className="input" autoComplete="name" placeholder="Your name" ref={refs.name} {...fieldProps('name')} />
+              <input id="auth-name" className="input" autoComplete="name" maxLength={NAME_MAX} placeholder="Your name" ref={refs.name} {...fieldProps('name')} />
               <FieldMessage id="name-msg" message={shownError('name')} />
             </div>
           </div>

@@ -2,6 +2,7 @@
 // - cloud: real accounts with Supabase (used when the keys are set in .env.local)
 // - local: accounts saved in this browser only (not real security; the fallback)
 import type { User as SupabaseUser } from '@supabase/supabase-js';
+import { NAME_MAX } from '../constants';
 import type { User } from '../types';
 import { newId, read, remove, write } from './storage';
 import { supabase } from './supabase';
@@ -30,6 +31,8 @@ interface AuthService {
    * 'check_email' means Supabase first wants them to open a link it emailed.
    */
   saveGuestAccount(name: string, email: string, password: string): Promise<'saved' | 'check_email'>;
+  /** Changes the name shown in the app and to teammates. Resolves to the updated user. */
+  updateName(name: string): Promise<User>;
   signOut(): Promise<void>;
   getCurrentUser(): Promise<User | null>;
   /** Emails a link that opens /reset-password. Succeeds even when no account has that email. */
@@ -112,6 +115,16 @@ const localAuth: AuthService = {
     throw new AuthError('Guest access needs cloud accounts.');
   },
 
+  async updateName(name) {
+    const session = read<{ userId: string } | null>(SESSION_KEY, null);
+    const users = read<StoredUser[]>(USERS_KEY, []);
+    const user = users.find((u) => u.id === session?.userId);
+    if (!user) throw new AuthError('Please log in again.');
+    user.name = name.trim();
+    write(USERS_KEY, users);
+    return toPublicUser(user);
+  },
+
   async signOut() {
     remove(SESSION_KEY);
   },
@@ -138,12 +151,27 @@ const localAuth: AuthService = {
 
 // ---------------------------------------------------------------- cloud ----
 
+/**
+ * The name to show. Same order as the database's profile_name() in supabase/schema.sql:
+ * - display_name: the name chosen in Your Tasky. A key of our own, because Google rewrites
+ *   `name` and `full_name` with the Google account's name on every Google log-in;
+ * - name / full_name: from sign-up or Google;
+ * - otherwise the start of the email.
+ */
+function displayName(meta: Record<string, unknown> | undefined, email: string): string {
+  for (const key of ['display_name', 'name', 'full_name']) {
+    const value = meta?.[key];
+    if (typeof value === 'string' && value.trim()) return value.trim().slice(0, NAME_MAX);
+  }
+  return email.split('@')[0] || 'Guest';
+}
+
 function fromSupabaseUser(u: SupabaseUser): User {
   const email = u.email ?? '';
   const isGuest = u.is_anonymous ?? false;
   return {
     id: u.id,
-    name: (u.user_metadata?.name as string | undefined)?.trim() || email.split('@')[0] || 'Guest',
+    name: displayName(u.user_metadata, email),
     email,
     createdAt: u.created_at,
     isGuest,
@@ -246,10 +274,22 @@ function cloudAuth(client: NonNullable<typeof supabase>): AuthService {
 
     async saveGuestAccount(name, email, password) {
       // Same user id as before, so every task the guest made stays theirs.
-      const { data, error } = await client.auth.updateUser({ email: email.trim(), password, data: { name: name.trim() } });
+      // display_name too, so it replaces a name they may have picked while still a guest.
+      const { data, error } = await client.auth.updateUser({
+        email: email.trim(),
+        password,
+        data: { name: name.trim(), display_name: name.trim() },
+      });
       if (error) throw friendlyError(error);
       // With "Confirm email" off the email is set straight away; with it on, Supabase emails a link first.
       return data.user.email ? 'saved' : 'check_email';
+    },
+
+    async updateName(name) {
+      // The database copies it into the user's profile (supabase/schema.sql), which is what teammates see.
+      const { data, error } = await client.auth.updateUser({ data: { display_name: name.trim() } });
+      if (error) throw friendlyError(error);
+      return fromSupabaseUser(data.user);
     },
 
     async signOut() {

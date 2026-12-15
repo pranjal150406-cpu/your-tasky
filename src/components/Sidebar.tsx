@@ -1,7 +1,9 @@
-import { CalendarDays, CircleAlert, CircleCheckBig, ListTodo, LogOut, SunMedium, type LucideIcon } from 'lucide-react';
+import { CalendarDays, CircleAlert, CircleCheckBig, ListTodo, LogOut, SunMedium, UsersRound, type LucideIcon } from 'lucide-react';
 import type { User } from '../types';
 import type { View } from '../utils/taskFilters';
+import Avatar from './Avatar';
 import Logo from './Logo';
+import ModeSwitch, { type Mode } from './ModeSwitch';
 import ThemeToggle from './ThemeToggle';
 
 export const VIEWS: { id: View; label: string; icon: LucideIcon }[] = [
@@ -14,6 +16,7 @@ export const VIEWS: { id: View; label: string; icon: LucideIcon }[] = [
 
 interface Props {
   user: User;
+  mode: Mode;
   view: View;
   counts: Record<View, number>;
   /** Phone: the slide-in drawer is open. */
@@ -24,17 +27,12 @@ interface Props {
   onClose: () => void;
   /** Called when the tick logo is pressed. */
   onHide?: () => void;
+  /** Called when the name at the bottom is pressed. */
+  onOpenProfile: () => void;
   onSignOut: () => void;
 }
 
-export default function Sidebar({ user, view, counts, open, collapsed = false, onSelect, onClose, onHide, onSignOut }: Props) {
-  const initials = user.name
-    .split(/\s+/)
-    .map((p) => p[0])
-    .slice(0, 2)
-    .join('')
-    .toUpperCase();
-
+export default function Sidebar({ user, mode, view, counts, open, collapsed = false, onSelect, onClose, onHide, onOpenProfile, onSignOut }: Props) {
   return (
     <>
       <div className={`sidebar-backdrop ${open ? 'show' : ''}`} onClick={onClose} />
@@ -44,31 +42,43 @@ export default function Sidebar({ user, view, counts, open, collapsed = false, o
           <ThemeToggle />
         </div>
 
-        <nav className="nav">
-          {VIEWS.map(({ id, label, icon: Icon }) => (
-            <button
-              key={id}
-              className={`nav-item ${view === id ? 'active' : ''} ${id === 'overdue' && counts.overdue > 0 ? 'warn' : ''}`}
-              onClick={() => {
-                onSelect(id);
-                onClose();
-              }}
-            >
-              <Icon size={18} />
-              <span>{label}</span>
-              {counts[id] > 0 && <span className="nav-count">{counts[id]}</span>}
-            </button>
-          ))}
-        </nav>
+        <ModeSwitch mode={mode} onSwitch={onClose} />
+
+        {mode === 'personal' ? (
+          <nav className="nav" aria-label="Task views">
+            {VIEWS.map(({ id, label, icon: Icon }) => (
+              <button
+                key={id}
+                className={`nav-item ${view === id ? 'active' : ''} ${id === 'overdue' && counts.overdue > 0 ? 'warn' : ''}`}
+                onClick={() => {
+                  onSelect(id);
+                  onClose();
+                }}
+              >
+                <Icon size={18} />
+                <span>{label}</span>
+                {counts[id] > 0 && <span className="nav-count">{counts[id]}</span>}
+              </button>
+            ))}
+          </nav>
+        ) : (
+          <section className="sidebar-section" aria-labelledby="sidebar-teams">
+            <h2 id="sidebar-teams" className="sidebar-section-title">Your teams</h2>
+            <p className="sidebar-empty">
+              <UsersRound size={16} />
+              <span>No teams yet. Teams you make or join will show up here.</span>
+            </p>
+          </section>
+        )}
 
         <div className="sidebar-footer">
-          <div className="user-chip">
-            <span className="avatar">{initials || '?'}</span>
-            <div className="user-info">
+          <button type="button" className="user-chip" onClick={onOpenProfile} title="Your profile">
+            <Avatar name={user.name} />
+            <span className="user-info">
               <span className="user-name">{user.name}</span>
               <span className="user-email">{user.isGuest ? 'Guest account' : user.email}</span>
-            </div>
-          </div>
+            </span>
+          </button>
           <button className="icon-btn" onClick={onSignOut} title="Sign out" aria-label="Sign out">
             <LogOut size={18} />
           </button>

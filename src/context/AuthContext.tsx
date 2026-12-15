@@ -15,6 +15,8 @@ interface AuthContextValue {
   signInAsGuest: () => Promise<void>;
   /** Guest → normal account (same tasks). 'check_email' = they must open the link we emailed first. */
   saveGuestAccount: (name: string, email: string, password: string) => Promise<'saved' | 'check_email'>;
+  /** Changes the name shown in the app and to teammates. */
+  updateName: (name: string) => Promise<void>;
   signOut: () => Promise<void>;
   sendPasswordReset: (email: string) => Promise<void>;
   updatePassword: (password: string) => Promise<void>;
@@ -70,6 +72,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (result === 'saved') setUser(await authService.getCurrentUser());
         return result;
       },
+      updateName: async (name) => setUser(await authService.updateName(name)),
       signOut: async () => {
         await authService.signOut();
         setUser(null);

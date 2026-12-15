@@ -1,6 +1,6 @@
 import { Check, ShieldCheck, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { EMAIL_RE } from '../constants';
+import { EMAIL_RE, NAME_MAX } from '../constants';
 import { useAuth } from '../context/AuthContext';
 import { hasFinePointer, shake } from '../utils/dom';
 import FieldMessage from './FieldMessage';
@@ -103,7 +103,7 @@ export default function SaveAccountModal({ onClose }: { onClose: () => void }) {
 
           <div className="field">
             <label className="label" htmlFor="save-name">Full name</label>
-            <input id="save-name" className="input" autoComplete="name" placeholder="Your name" ref={refs.name} {...fieldProps('name')} />
+            <input id="save-name" className="input" autoComplete="name" maxLength={NAME_MAX} placeholder="Your name" ref={refs.name} {...fieldProps('name')} />
             <FieldMessage id="save-name-msg" message={shown('name')} />
           </div>
 

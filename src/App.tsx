@@ -32,7 +32,11 @@ export default function App() {
       <Route path="/forgot-password" element={user ? <Navigate to="/" replace /> : <ForgotPasswordPage />} />
       {/* Not redirected when logged in: opening the emailed reset link logs you in before you pick a new password. */}
       <Route path="/reset-password" element={<ResetPasswordPage />} />
-      <Route path="/" element={user ? <TasksPage user={user} /> : <Navigate to="/login" replace />} />
+      {/* Personal mode (/) and Team mode (/team) are one page, so switching keeps the sidebar and tasks loaded. */}
+      <Route path="/" element={user ? <TasksPage user={user} /> : <Navigate to="/login" replace />}>
+        <Route index />
+        <Route path="team" />
+      </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );

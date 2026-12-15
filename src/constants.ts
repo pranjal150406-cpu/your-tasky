@@ -5,6 +5,9 @@ export const APP_NAME = 'Your Tasky';
 /** Simple "looks like an email" check: something@something.something */
 export const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+/** Longest name a person can have (the database's profiles table allows the same). */
+export const NAME_MAX = 80;
+
 export const STATUS_LABELS: Record<TaskStatus, string> = {
   todo: 'To do',
   in_progress: 'In progress',

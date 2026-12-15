@@ -49,7 +49,7 @@ The basic framework everything else builds on.
 - ✅ **Continue as guest** (14 Dec 2026): one click, no email. A guest's tasks are saved in the cloud; a banner offers "Save account" (add name, email, password) and keeps every task. Guests are warned before logging out. Tested on the live site with Supabase "Allow anonymous sign-ins" on
   - Before a public launch: turn on CAPTCHA for sign-ins so bots can't create piles of guest accounts
 - ⬜ Move tasks from browser-only mode into the cloud account
-- ⬜ Profile & settings page (name, password change, delete account). The name part comes first, in Team mode step 1
+- 🟡 Profile & settings (name, password change, delete account). Name ✅ (the "Your profile" window, Team mode step 1); password change and delete account still to do
 - ⬜ Live updates between open devices (Supabase Realtime). Team mode needs this, so it gets built there
 
 ## 🔜 Phase 3 — Team mode  *(started 14 Dec 2026, ~4–6 weeks part-time)*
@@ -70,7 +70,11 @@ Give tasks to friends, they do them, you check them. Planned together on 14 Dec 
 - **Notifications**: 🔔 bell with an unread count; later, emails for the important ones.
 
 **Build steps** (each one is usable on its own)
-1. ⬜ Personal / Team switch + **profiles** (names that teammates can see)
+1. 🟡 Personal / Team switch + **profiles** (names that teammates can see) (built 15 Dec 2026)
+   - Switch at the top of the sidebar: Personal lives at `/`, Team at `/team` (refresh and the Back button keep the mode). Team mode shows how it works and the name teammates will see; making a team comes in step 2
+   - **Your profile** window (press your name at the bottom of the sidebar, or "Change name" in Team mode): change your name. A name picked here stays even if you log in with Google, which would otherwise put your Google name back
+   - Database: a `profiles` table that fills itself in when someone signs up or changes their name. You can only see your own profile for now; step 2 lets teammates see each other's names
+   - Waiting on: running the updated `supabase/schema.sql` in Supabase, then checking the profiles appear
 2. ⬜ Teams: create a team, invite link, join page, members list, remove a member
 3. ⬜ Giving tasks: owner gives a task to a member, "Given to me" and "Tasks I gave" views, Submitted / Done rules, Overdue, live updates
 4. ⬜ Files on tasks: upload, preview, download
