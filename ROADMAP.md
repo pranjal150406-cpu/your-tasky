@@ -56,7 +56,7 @@ The basic framework everything else builds on.
 Give tasks to friends, they do them, you check them. Planned together on 14 Dec 2026.
 
 **How it works**
-- **Two modes**: a switch at the top of the sidebar, **Personal** (your own tasks, exactly as now) and **Team**. A fancy switch animation comes later.
+- **Two modes**: a switch at the top of the sidebar, **Personal** (your own tasks, violet colours) and **Team** (teal colours).
 - **Teams**: anyone can create a team and becomes its **owner**. You can be in several teams (your own, and friends' ones).
 - **Invite link**: one link per team (decided 14 Dec 2026): the owner shares it (e.g. on WhatsApp), people join once, then get as many tasks as the owner gives. Whoever opens it joins as a **member**, with an account, with Google, or as a guest (guests are asked for a name first, so the owner knows who they are). The owner can switch the link off, make a new one, or remove a member.
 - **Only the owner gives tasks**, each one to a member.
@@ -70,11 +70,11 @@ Give tasks to friends, they do them, you check them. Planned together on 14 Dec 
 - **Notifications**: 🔔 bell with an unread count; later, emails for the important ones.
 
 **Build steps** (each one is usable on its own)
-1. 🟡 Personal / Team switch + **profiles** (names that teammates can see) (built 15 Dec 2026)
+1. ✅ Personal / Team switch + **profiles** (names that teammates can see) (15 Dec 2026)
    - Switch at the top of the sidebar: Personal lives at `/`, Team at `/team` (refresh and the Back button keep the mode). Team mode shows how it works and the name teammates will see; making a team comes in step 2
    - **Your profile** window (press your name at the bottom of the sidebar, or "Change name" in Team mode): change your name. A name picked here stays even if you log in with Google, which would otherwise put your Google name back
-   - Database: a `profiles` table that fills itself in when someone signs up or changes their name. You can only see your own profile for now; step 2 lets teammates see each other's names
-   - Waiting on: running the updated `supabase/schema.sql` in Supabase, then checking the profiles appear
+   - Database: a `profiles` table that fills itself in when someone signs up or changes their name. You can only see your own profile for now; step 2 lets teammates see each other's names. Set up in Supabase 15 Dec 2026
+   - **Team colours** ("Lagoon": teal → blue, in light and dark) so you always know which mode you're in. Switching modes spreads the new colours out in a circle from the button, like the light/dark switch
 2. ⬜ Teams: create a team, invite link, join page, members list, remove a member
 3. ⬜ Giving tasks: owner gives a task to a member, "Given to me" and "Tasks I gave" views, Submitted / Done rules, Overdue, live updates
 4. ⬜ Files on tasks: upload, preview, download
@@ -83,7 +83,7 @@ Give tasks to friends, they do them, you check them. Planned together on 14 Dec 
 7. ⬜ Notifications: bell + unread counts, then emails
 8. ⬜ Chat extras: "typing…", online dot, "Seen", emoji reactions, edit / delete a message
 
-**To discuss later**: file version history (keep v1 and v2 when work is uploaded again) · the fancy mode-switch animation · bigger team features (dashboard, workload view, …) only if a real need shows up while building
+**To discuss later**: file version history (keep v1 and v2 when work is uploaded again) · bigger team features (dashboard, workload view, …) only if a real need shows up while building
 
 **Behind the scenes**: new database tables `profiles`, `teams`, `team_members`, `task_files`, `messages`, `notifications`. Team tasks reuse the existing `tasks` table (plus a team and an assignee), so task cards, filters and views work in both modes. Every rule above (only the owner marks Done, people only see their own teams) is enforced by the database itself (RLS + triggers), not just by hiding buttons. Files live in a private Supabase Storage bucket; live chat uses Supabase Realtime.
 

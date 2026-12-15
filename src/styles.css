@@ -85,6 +85,66 @@
   color-scheme: dark;
 }
 
+/* ───────── Team mode colours: "Lagoon" ─────────
+   Teal→blue instead of violet→pink, so you always know which mode you're in.
+   Set on <html data-mode="team"> by App.tsx. Both blocks list the same colours,
+   so light and dark Team never mix with Personal's. */
+[data-mode='team'] {
+  --brand-gradient: linear-gradient(135deg, #0d9f97 0%, #0b8fc0 55%, #3d6ff2 100%);
+  --brand-text-gradient: linear-gradient(135deg, #087f78 0%, #0a74a6 50%, #2f5ee0 100%);
+  --brand-glow: rgba(11, 143, 192, 0.42);
+
+  --bg: #f1fafa;
+  --surface: #ffffff;
+  --surface-2: #edf6f7;
+  --surface-hover: #f7fcfc;
+  --border: #d9e9ec;
+  --border-strong: #bfd8dd;
+  --text: #12303a;
+  --text-muted: #4c6872;
+  --text-subtle: #7f9ba3;
+
+  --accent: #0b7fa0;
+  --accent-hover: #096b87;
+  --accent-soft: rgba(11, 127, 160, 0.1);
+  --accent-contrast: #ffffff;
+
+  --sidebar-bg: linear-gradient(180deg, #0b2530 0%, #0d2d3b 60%, #112c48 100%);
+  --main-bg: linear-gradient(160deg, #edf9f7 0%, #eff6fc 55%, #f2f3ff 100%);
+
+  --shadow-sm: 0 1px 2px rgba(15, 70, 90, 0.07);
+  --shadow: 0 10px 28px -10px rgba(15, 70, 90, 0.22);
+  --shadow-lg: 0 24px 60px rgba(10, 45, 60, 0.26);
+}
+
+[data-theme='dark'][data-mode='team'] {
+  --brand-gradient: linear-gradient(135deg, #0d9f97 0%, #0b8fc0 55%, #3d6ff2 100%);
+  --brand-text-gradient: linear-gradient(135deg, #6fe3d6 0%, #74cff0 50%, #9bb6ff 100%);
+  --brand-glow: rgba(80, 200, 225, 0.4);
+
+  --bg: #0d1619;
+  --surface: #152328;
+  --surface-2: #1b2d33;
+  --surface-hover: #19292f;
+  --border: #233940;
+  --border-strong: #325058;
+  --text: #e7f3f4;
+  --text-muted: #9dbac0;
+  --text-subtle: #68878e;
+
+  --accent: #5ccfdf;
+  --accent-hover: #85dde9;
+  --accent-soft: rgba(92, 207, 223, 0.14);
+  --accent-contrast: #0d1619;
+
+  --sidebar-bg: linear-gradient(180deg, #08141a 0%, #0b1c24 60%, #0e1d2c 100%);
+  --main-bg: linear-gradient(160deg, #0d1619 0%, #101c21 55%, #121a25 100%);
+
+  --shadow-sm: none;
+  --shadow: 0 10px 28px -10px rgba(0, 0, 0, 0.6);
+  --shadow-lg: 0 24px 60px rgba(0, 0, 0, 0.6);
+}
+
 /* Sidebar: white-on-ink colours for everything inside it. */
 .sidebar {
   --text: #ffffff;
@@ -110,6 +170,12 @@
 .sidebar .nav-item.active {
   font-weight: 600;
   box-shadow: inset 3px 0 0 #c7a8ff;
+}
+[data-mode='team'] .sidebar {
+  --accent-contrast: #0b2530;
+}
+[data-mode='team'] .sidebar .nav-item.active {
+  box-shadow: inset 3px 0 0 #7fe0d6;
 }
 
 /* ───────── Base ───────── */
@@ -1798,11 +1864,12 @@ kbd {
     left: 0;
     z-index: 40;
     transform: translateX(-100%);
-    transition: transform 0.22s ease;
-    box-shadow: var(--shadow-lg);
+    transition: transform 0.22s ease, box-shadow 0.22s ease;
   }
+  /* Shadow only while open: on a hidden menu it showed as a grey strip down the left edge. */
   .sidebar.open {
     transform: none;
+    box-shadow: var(--shadow-lg);
   }
   .sidebar-backdrop {
     display: block;

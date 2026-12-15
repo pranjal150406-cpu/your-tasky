@@ -1,21 +1,42 @@
 import { UserRound, UsersRound } from 'lucide-react';
-import { NavLink } from 'react-router-dom';
+import type { MouseEvent } from 'react';
+import { NavLink, useNavigate } from 'react-router-dom';
+import { circleReveal } from '../utils/circleReveal';
 
 export type Mode = 'personal' | 'team';
 
 /**
  * Personal / Team, at the top of the sidebar. Each side is a link (/ and /team),
  * so the browser's back button and a refresh keep you in the same mode.
+ * Each mode has its own colours (see [data-mode='team'] in styles.css): switching
+ * spreads the new ones out from the button you pressed, like the light/dark button.
  */
 export default function ModeSwitch({ mode, onSwitch }: { mode: Mode; onSwitch?: () => void }) {
+  const navigate = useNavigate();
+
+  function handleClick(e: MouseEvent<HTMLAnchorElement>, to: string, target: Mode) {
+    // Ctrl/Cmd/Shift-click or middle-click: let the browser open it in a new tab or window.
+    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    if (target === mode) {
+      onSwitch?.();
+      return;
+    }
+    // App.tsx sets the colours from the address, in the same update as the new page.
+    circleReveal(e.currentTarget, () => {
+      navigate(to);
+      onSwitch?.();
+    });
+  }
+
   return (
     <nav className={`mode-switch ${mode}`} aria-label="Mode">
       <span className="mode-switch-pill" aria-hidden="true" />
-      <NavLink to="/" end className="mode-switch-option" onClick={onSwitch}>
+      <NavLink to="/" end className="mode-switch-option" onClick={(e) => handleClick(e, '/', 'personal')}>
         <UserRound size={16} />
         <span>Personal</span>
       </NavLink>
-      <NavLink to="/team" className="mode-switch-option" onClick={onSwitch}>
+      <NavLink to="/team" className="mode-switch-option" onClick={(e) => handleClick(e, '/team', 'team')}>
         <UsersRound size={16} />
         <span>Team</span>
       </NavLink>

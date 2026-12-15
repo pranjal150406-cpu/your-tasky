@@ -10,7 +10,9 @@ createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <ThemeProvider>
       <AuthProvider>
-        <BrowserRouter>
+        {/* useTransitions={false}: show the new page at once (not in a delayed React transition),
+            so the Personal/Team switch's circle animation can capture it. */}
+        <BrowserRouter useTransitions={false}>
           <App />
         </BrowserRouter>
       </AuthProvider>

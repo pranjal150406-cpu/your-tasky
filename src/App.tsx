@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useLayoutEffect } from 'react';
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from './context/AuthContext';
 import AuthPage from './pages/AuthPage';
@@ -16,6 +16,13 @@ export default function App() {
   useEffect(() => {
     if (passwordRecovery && pathname !== '/reset-password') navigate('/reset-password', { replace: true });
   }, [passwordRecovery]); // only when it turns on, so the user can still leave the page afterwards
+
+  // Team mode has its own colours ([data-mode='team'] in styles.css). A layout effect, so the colours
+  // change in the same frame as the page (index.html also sets them before the first paint).
+  const teamColours = Boolean(user) && pathname === '/team';
+  useLayoutEffect(() => {
+    document.documentElement.dataset.mode = teamColours ? 'team' : 'personal';
+  }, [teamColours]);
 
   if (loading) {
     return (
