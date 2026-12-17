@@ -4,7 +4,8 @@ import { circleReveal } from '../utils/circleReveal';
 
 /**
  * Round button that switches between light and dark mode.
- * The new theme spreads out from the button as a growing circle.
+ * Going dark, the dark look grows out of the button as a circle. Going back to light, it's the
+ * reverse: the dark look shrinks back into the button, like a curtain being pulled away.
  */
 export default function ThemeToggle({ className = '' }: { className?: string }) {
   const { theme, toggleTheme } = useTheme();
@@ -15,7 +16,7 @@ export default function ThemeToggle({ className = '' }: { className?: string }) 
     <button
       type="button"
       className={`theme-toggle ${className}`}
-      onClick={(e) => circleReveal(e.currentTarget, toggleTheme)}
+      onClick={(e) => circleReveal(e.currentTarget, toggleTheme, { shrink: dark })}
       aria-label={label}
       title={label}
     >

@@ -11,6 +11,7 @@ import TeamHome from '../components/TeamHome';
 import TeamMembersPage from '../components/TeamMembersPage';
 import TeamNameModal from '../components/TeamNameModal';
 import TeamPage from '../components/TeamPage';
+import ThemeToggle from '../components/ThemeToggle';
 import { PRIORITIES, PRIORITY_LABELS, STATUSES, STATUS_LABELS } from '../constants';
 import { useAuth } from '../context/AuthContext';
 import { useMediaQuery } from '../hooks/useMediaQuery';
@@ -174,6 +175,10 @@ export default function TasksPage({ user }: { user: User }) {
         }}
         onSignOut={handleSignOut}
       />
+
+      {/* Light/dark button in the top-right corner, like on the log-in page. It sits outside <main>
+          on purpose: <main> is a size container, which would pin it to the content column instead. */}
+      <ThemeToggle className="page-theme" />
 
       <main className="main">
         <header className="page-header">

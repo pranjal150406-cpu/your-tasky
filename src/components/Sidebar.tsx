@@ -5,7 +5,6 @@ import type { View } from '../utils/taskFilters';
 import Avatar, { initials } from './Avatar';
 import Logo from './Logo';
 import ModeSwitch, { type Mode } from './ModeSwitch';
-import ThemeToggle from './ThemeToggle';
 
 export const VIEWS: { id: View; label: string; icon: LucideIcon }[] = [
   { id: 'all', label: 'All tasks', icon: ListTodo },
@@ -44,7 +43,6 @@ export default function Sidebar({ user, mode, view, counts, teams, onNewTeam, op
       <aside className={`sidebar ${open ? 'open' : ''} ${collapsed ? 'collapsed' : ''}`} inert={collapsed}>
         <div className="sidebar-header">
           <Logo onMarkClick={onHide} />
-          <ThemeToggle />
         </div>
 
         <ModeSwitch mode={mode} onSwitch={onClose} />

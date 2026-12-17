@@ -25,6 +25,7 @@ The basic framework everything else builds on.
 - ✅ Renamed to **Your Tasky**; centered, animated login page with sliding Log in / Sign up tabs and password strength meter
 - ✅ "Aurora" theme (ink-indigo sidebar, lavender→peach canvas, violet→pink brand gradient)
 - ✅ Light/dark switch with circle-reveal animation
+  - 17 Dec 2026: button moved to the **top-right corner** (same spot as on the log-in page; on phones right after the "+" button). Faster (0.45 s, moving from the first frame, no slow start). Going dark, the dark grows out of the button; going back to light it's the reverse, a **"curtain"**: the dark shrinks back into the button
 - ✅ Tick logo hides/shows the sidebar (remembered after refresh)
 - ✅ Compact one-line toolbar on small screens; filters hide while searching
 - ✅ New-task form shows the live day & time; "Today" = start now, due 11:59 PM

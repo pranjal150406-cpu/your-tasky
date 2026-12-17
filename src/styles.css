@@ -954,6 +954,7 @@ textarea.input {
 
 /* ───────── App shell ───────── */
 .app-shell {
+  position: relative; /* the light/dark button (.page-theme) sits in its top-right corner */
   display: flex;
   min-height: 100%;
   background: var(--main-bg);
@@ -980,6 +981,7 @@ textarea.input {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  min-height: 34px; /* keeps the tick exactly where .sidebar-reveal is pinned (top: 23px) */
   padding-left: 8px;
 }
 
@@ -1062,7 +1064,13 @@ textarea.input {
   .sidebar { transition: none !important; }
 }
 
-/* Light/dark switch (sidebar + login page) */
+/* Light/dark switch (top-right corner of the app and of the login page) */
+.page-theme {
+  position: absolute;
+  top: 20px;
+  right: 20px;
+  z-index: 20; /* above the page; under the phone menu (30/40) and windows (50) */
+}
 .theme-toggle {
   display: grid;
   place-items: center;
@@ -1096,12 +1104,23 @@ textarea.input {
   from { transform: rotate(-120deg) scale(0.4); opacity: 0; }
 }
 
-/* Theme switch: the new theme grows as a circle from the button (driven from ThemeToggle.tsx).
+/* Theme and mode switches: a circle animation from the button (driven from utils/circleReveal.ts).
    Turn off the browser's default cross-fade so only the circle animates. */
 ::view-transition-old(root),
 ::view-transition-new(root) {
   animation: none;
   mix-blend-mode: normal;
+}
+/* Growing: keep the new look hidden until the circle starts, so it can never flash in for a frame. */
+html:not(.reveal-shrink)::view-transition-new(root) {
+  clip-path: circle(0px);
+}
+/* Shrinking (back to light): the old look goes on top and shrinks back into the button, like a curtain. */
+.reveal-shrink::view-transition-old(root) {
+  z-index: 2;
+}
+.reveal-shrink::view-transition-new(root) {
+  z-index: 1;
 }
 /* While switching, pause colour fades so the circle's edge stays crisp. */
 .theme-switching *,
@@ -1890,6 +1909,11 @@ kbd {
   }
   .page-header {
     align-items: flex-start;
+    padding-right: 44px; /* room for the light/dark button at the end of the row */
+  }
+  .page-theme {
+    top: 22px; /* centred on the header's 38px buttons */
+    right: 16px;
   }
 }
 
