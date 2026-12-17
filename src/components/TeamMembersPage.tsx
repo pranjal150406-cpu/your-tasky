@@ -1,0 +1,79 @@
+import { ArrowLeft, X } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { useTeamDetails } from '../hooks/useTeams';
+import { teamService } from '../services/teams';
+import type { Team, TeamMember, User } from '../types';
+import { confirmRemove, MemberRow, OrderSelect, sortMembers, useMemberOrder } from './MemberList';
+
+interface Props {
+  user: User;
+  team: Team;
+  /** Reloads the list of teams (the member count in the heading). */
+  onTeamsChanged: () => Promise<void>;
+}
+
+/**
+ * /team/<id>/members: every member, one per line, opened from "See all … members" on the team page.
+ * Only members: the owner has their own box on the team page.
+ */
+export default function TeamMembersPage({ user, team, onTeamsChanged }: Props) {
+  const isOwner = team.role === 'owner';
+  const { members, setMembers, error, setError, reload } = useTeamDetails(team.id, false);
+  const [order, setOrder] = useMemberOrder();
+  const sorted = members ? sortMembers(members, order) : [];
+
+  async function removeMember(member: TeamMember) {
+    if (!confirmRemove(team.name, member)) return;
+    try {
+      await teamService!.removeMember(team.id, member.userId);
+      setMembers((prev) => prev?.filter((m) => m.userId !== member.userId) ?? prev);
+      void onTeamsChanged();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Something went wrong.');
+      void reload();
+    }
+  }
+
+  return (
+    <div className="team-home">
+      <Link to={`/team/${team.id}`} className="back-link">
+        <ArrowLeft size={16} />
+        <span>Back to {team.name}</span>
+      </Link>
+
+      {error && (
+        <div className="form-error page-error" role="alert">
+          <span>{error}</span>
+          <button type="button" className="icon-btn" onClick={() => setError('')} aria-label="Dismiss">
+            <X size={16} />
+          </button>
+        </div>
+      )}
+
+      <section className="team-card" aria-labelledby="all-members-title">
+        <div className="people-head">
+          <h2 id="all-members-title" className="team-card-title">
+            Members <span className="team-count">{members ? sorted.length : '…'}</span>
+          </h2>
+          {sorted.length > 1 && <OrderSelect order={order} onChange={setOrder} />}
+        </div>
+        {!members ? (
+          <div className="center"><div className="spinner" /></div>
+        ) : sorted.length === 0 ? (
+          <p className="team-empty-note">Nobody has joined yet.</p>
+        ) : (
+          <ul className="member-list" aria-labelledby="all-members-title">
+            {sorted.map((m) => (
+              <MemberRow
+                key={m.userId}
+                member={m}
+                isMe={m.userId === user.id}
+                onRemove={isOwner ? () => void removeMember(m) : undefined}
+              />
+            ))}
+          </ul>
+        )}
+      </section>
+    </div>
+  );
+}

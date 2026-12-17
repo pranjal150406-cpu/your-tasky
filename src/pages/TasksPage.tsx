@@ -8,6 +8,7 @@ import Sidebar, { VIEWS } from '../components/Sidebar';
 import TaskItem from '../components/TaskItem';
 import TaskModal from '../components/TaskModal';
 import TeamHome from '../components/TeamHome';
+import TeamMembersPage from '../components/TeamMembersPage';
 import TeamNameModal from '../components/TeamNameModal';
 import TeamPage from '../components/TeamPage';
 import { PRIORITIES, PRIORITY_LABELS, STATUSES, STATUS_LABELS } from '../constants';
@@ -37,7 +38,9 @@ export default function TasksPage({ user }: { user: User }) {
   const navigate = useNavigate();
   // Personal mode lives at /, Team mode at /team and /team/<team id> (switched from the top of the sidebar).
   const mode: Mode = modeOf(useLocation().pathname);
-  const teamId = useMatch('/team/:teamId')?.params.teamId ?? null;
+  const teamPageMatch = useMatch('/team/:teamId');
+  const membersPageMatch = useMatch('/team/:teamId/members'); // "See all … members"
+  const teamId = (teamPageMatch ?? membersPageMatch)?.params.teamId ?? null;
   const { tasks, loading, error, setError, createTask, updateTask, deleteTask } = useTasks(user.id);
   const { teams, error: teamsError, setError: setTeamsError, reload: reloadTeams } = useTeams(mode === 'team');
   const currentTeam = teamId ? (teams?.find((t) => t.id === teamId) ?? null) : null;
@@ -182,7 +185,12 @@ export default function TasksPage({ user }: { user: User }) {
           <div className="page-heading">
             <p className="eyebrow">{greeting()}, {firstName} · {today}</p>
             {mode === 'team' && teamId ? (
-              currentTeam ? (
+              currentTeam && membersPageMatch ? (
+                <>
+                  <h1 className="team-title">{currentTeam.name}</h1>
+                  <p className="muted">All members</p>
+                </>
+              ) : currentTeam ? (
                 <>
                   <h1 className="team-title">{currentTeam.name}</h1>
                   <p className="muted">
@@ -338,6 +346,8 @@ export default function TasksPage({ user }: { user: User }) {
                 <TeamHome user={user} teams={teams} onNewTeam={() => setNewTeamOpen(true)} onEditName={() => setProfileOpen(true)} />
               ) : !teams ? (
                 <div className="center"><div className="spinner" /></div>
+              ) : currentTeam && membersPageMatch ? (
+                <TeamMembersPage key={currentTeam.id} user={user} team={currentTeam} onTeamsChanged={reloadTeams} />
               ) : currentTeam ? (
                 <TeamPage key={currentTeam.id} user={user} team={currentTeam} onTeamsChanged={reloadTeams} />
               ) : (

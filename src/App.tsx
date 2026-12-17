@@ -65,6 +65,7 @@ export default function App() {
         <Route index />
         <Route path="team" />
         <Route path="team/:teamId" />
+        <Route path="team/:teamId/members" />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

@@ -2369,17 +2369,124 @@ kbd {
   font-size: 11px;
   font-weight: 700;
 }
-.role-badge {
+
+/* Team page: the owner's box on the left, the members on the right (stacked on narrow pages). */
+.team-people {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  gap: 22px;
+  align-items: start;
+}
+.owner-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 26px 14px 20px;
+  border-radius: var(--radius);
+  border: 1px solid color-mix(in srgb, var(--accent) 25%, var(--border));
+  background: linear-gradient(160deg, var(--accent-soft), transparent 80%), var(--surface-2);
+  text-align: center;
+}
+.owner-avatar {
+  position: relative;
+  display: inline-grid;
+  margin: 8px 0;
+}
+.avatar-xl {
+  width: 76px;
+  height: 76px;
+  font-size: 26px;
+  /* a gap in the card's colour, then a gold ring */
+  box-shadow: 0 0 0 4px var(--surface-2), 0 0 0 7px #f5b83d, 0 14px 30px -12px var(--brand-glow);
+}
+.owner-crown {
+  position: absolute;
+  top: -18px;
+  left: 50%;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 2px solid var(--surface-2);
+  border-radius: 50%;
+  background: linear-gradient(135deg, #ffd56b, #f59e0b);
+  color: #7a4a00;
+  box-shadow: 0 4px 10px -3px rgba(245, 158, 11, 0.7);
+  transform: translateX(-50%) rotate(-8deg);
+}
+.owner-label {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  flex-shrink: 0;
-  padding: 3px 9px;
+  gap: 5px;
+  padding: 3px 10px;
   border-radius: 999px;
   background: var(--amber-soft);
   color: var(--amber);
-  font-size: 12px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.owner-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px 8px;
+  max-width: 100%;
+  font-size: 17px;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+.owner-sub {
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.people-members {
+  min-width: 0;
+}
+.people-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin-bottom: 6px;
+}
+.people-head .team-card-title {
+  margin-bottom: 0;
+}
+/* "Newest joined ▾" */
+.order-select {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-subtle);
+}
+.order-select .select {
+  height: 32px;
+  padding: 0 28px 0 10px;
+  font-size: 13px;
+}
+.see-all {
+  width: 100%;
+  margin-top: 10px;
+}
+/* "← Back to Study group" on the all-members page. */
+.back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+  color: var(--text-muted);
+  font-size: 13px;
   font-weight: 600;
+}
+.back-link:hover {
+  color: var(--accent);
+  text-decoration: none;
 }
 .team-empty-note {
   margin-top: 8px;
@@ -2609,6 +2716,9 @@ kbd {
 
 @container (max-width: 620px) {
   .team-grid {
+    grid-template-columns: 1fr;
+  }
+  .team-people {
     grid-template-columns: 1fr;
   }
   .invite-row {

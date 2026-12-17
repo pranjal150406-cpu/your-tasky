@@ -1,18 +1,15 @@
-import { Check, Copy, Crown, Link2, LogOut, Pencil, RefreshCw, Share2, Sparkles, Trash2, UserMinus, X } from 'lucide-react';
+import { ArrowRight, Check, Copy, Crown, Link2, LogOut, Pencil, RefreshCw, Share2, Sparkles, Trash2, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useTeamDetails } from '../hooks/useTeams';
 import { inviteUrl, teamService } from '../services/teams';
 import type { Team, TeamInvite, TeamMember, User } from '../types';
-import { formatDate } from '../utils/dates';
-import Avatar from './Avatar';
+import { initials } from './Avatar';
+import { confirmRemove, MemberRow, OrderSelect, sortMembers, useMemberOrder, when } from './MemberList';
 import TeamNameModal from './TeamNameModal';
 
-/** "Today" / "Yesterday" / "Dec 15", lower-cased where it reads better after "joined". */
-function when(iso: string): string {
-  const d = formatDate(iso);
-  return d === 'Today' || d === 'Yesterday' ? d.toLowerCase() : d;
-}
+/** How many members the team page shows; the rest are on the "all members" page. */
+const PREVIEW_COUNT = 3;
 
 const errorText = (err: unknown) => (err instanceof Error ? err.message : 'Something went wrong.');
 
@@ -30,15 +27,14 @@ export default function TeamPage({ user, team, onTeamsChanged }: Props) {
   const { members, setMembers, invite, setInvite, error, setError, reload } = useTeamDetails(team.id, isOwner);
   const [renaming, setRenaming] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [order, setOrder] = useMemberOrder();
+  const owner = members?.find((m) => m.role === 'owner');
+  const ownerName = owner?.name ?? team.ownerName;
+  const sorted = members ? sortMembers(members, order) : [];
+  const memberCount = members ? sorted.length : Math.max(team.memberCount - 1, 0);
 
   async function removeMember(member: TeamMember) {
-    if (
-      !window.confirm(
-        `Remove ${member.name} from “${team.name}”?\n\nIf they still have the invite link, they could join again. Press “New link” afterwards to stop that.`,
-      )
-    ) {
-      return;
-    }
+    if (!confirmRemove(team.name, member)) return;
     try {
       await teamService!.removeMember(team.id, member.userId);
       setMembers((prev) => prev?.filter((m) => m.userId !== member.userId) ?? prev);
@@ -92,53 +88,60 @@ export default function TeamPage({ user, team, onTeamsChanged }: Props) {
         <InviteCard team={team} invite={invite} onChange={setInvite} onError={setError} />
       )}
 
-      <section className="team-card" aria-labelledby="team-people-title">
-        <h2 id="team-people-title" className="team-card-title">
-          People <span className="team-count">{members?.length ?? team.memberCount}</span>
-        </h2>
-        {!members ? (
-          <div className="center"><div className="spinner" /></div>
-        ) : (
-          <ul className="member-list">
-            {members.map((m) => {
-              const isMe = m.userId === user.id;
-              return (
-                <li key={m.userId} className="member-row">
-                  <Avatar name={m.name} />
-                  <div className="member-info">
-                    <strong>
-                      <span className="member-name">{m.name}</span>
-                      {isMe && <span className="you-tag">You</span>}
-                    </strong>
-                    <span className="muted">
-                      {m.role === 'owner' ? `Owner · made the team ${when(team.createdAt)}` : `Member · joined ${when(m.joinedAt)}`}
-                    </span>
-                  </div>
-                  {m.role === 'owner' && (
-                    <span className="role-badge" title="Owner: gives the tasks">
-                      <Crown size={13} />
-                      <span>Owner</span>
-                    </span>
-                  )}
-                  {isOwner && m.role !== 'owner' && (
-                    <button
-                      type="button"
-                      className="icon-btn danger"
-                      onClick={() => void removeMember(m)}
-                      title={`Remove ${m.name} from the team`}
-                      aria-label={`Remove ${m.name} from the team`}
-                    >
-                      <UserMinus size={17} />
-                    </button>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        )}
-        {isOwner && members?.length === 1 && (
-          <p className="team-empty-note">Nobody has joined yet. Send the invite link above to the people you want in the team.</p>
-        )}
+      {/* The owner on the left (on top on phones), the members on the right. */}
+      <section className="team-card team-people" aria-label="People in this team">
+        <div className="owner-box">
+          <span className="owner-avatar">
+            <span className="avatar avatar-xl" aria-hidden="true">{initials(ownerName) || '?'}</span>
+            <span className="owner-crown" aria-hidden="true">
+              <Crown size={15} />
+            </span>
+          </span>
+          <span className="owner-label">
+            <Crown size={13} aria-hidden="true" />
+            Team owner
+          </span>
+          <strong className="owner-name">
+            <span>{ownerName}</span>
+            {isOwner && <span className="you-tag">You</span>}
+          </strong>
+          <span className="owner-sub">Made the team {when(team.createdAt)}</span>
+        </div>
+
+        <div className="people-members">
+          <div className="people-head">
+            <h2 id="team-members-title" className="team-card-title">
+              Members <span className="team-count">{memberCount}</span>
+            </h2>
+            {memberCount > 1 && <OrderSelect order={order} onChange={setOrder} />}
+          </div>
+          {!members ? (
+            <div className="center"><div className="spinner" /></div>
+          ) : sorted.length === 0 ? (
+            <p className="team-empty-note">
+              {isOwner
+                ? 'Nobody has joined yet. Send the invite link above to the people you want in the team.'
+                : 'Nobody has joined yet.'}
+            </p>
+          ) : (
+            <ul className="member-list" aria-labelledby="team-members-title">
+              {sorted.slice(0, PREVIEW_COUNT).map((m) => (
+                <MemberRow
+                  key={m.userId}
+                  member={m}
+                  isMe={m.userId === user.id}
+                  onRemove={isOwner ? () => void removeMember(m) : undefined}
+                />
+              ))}
+            </ul>
+          )}
+          {sorted.length > PREVIEW_COUNT && (
+            <Link to={`/team/${team.id}/members`} className="btn btn-ghost see-all">
+              <span>See all {sorted.length} members</span>
+              <ArrowRight size={16} className="btn-arrow" />
+            </Link>
+          )}
+        </div>
       </section>
 
       <p className="team-soon">
