@@ -60,12 +60,14 @@ export default function App() {
       <Route path="/reset-password" element={<ResetPasswordPage />} />
       {/* An invite link. Works logged out too: it shows the team and how to join. */}
       <Route path="/join/:code" element={<JoinPage />} />
-      {/* Personal mode (/) and Team mode (/team, /team/<id>) are one page, so switching keeps the sidebar and tasks loaded. */}
+      {/* Personal mode (/) and Team mode (/team, /team/<id>) are one page, so switching keeps the sidebar and tasks loaded.
+          TasksPage draws what each address shows, so these have no content of their own (null, not left out:
+          left out, React Router warns about an "empty page" in the console). */}
       <Route path="/" element={user ? <TasksPage user={user} /> : <Navigate to="/login" replace />}>
-        <Route index />
-        <Route path="team" />
-        <Route path="team/:teamId" />
-        <Route path="team/:teamId/members" />
+        <Route index element={null} />
+        <Route path="team" element={null} />
+        <Route path="team/:teamId" element={null} />
+        <Route path="team/:teamId/members" element={null} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
