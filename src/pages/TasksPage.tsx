@@ -16,6 +16,7 @@ import { PRIORITIES, PRIORITY_LABELS, STATUSES, STATUS_LABELS } from '../constan
 import { useAuth } from '../context/AuthContext';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import { useNow } from '../hooks/useNow';
+import { useAnnounceOnline } from '../hooks/usePresence';
 import { useTasks } from '../hooks/useTasks';
 import { useTeams } from '../hooks/useTeams';
 import { teamService } from '../services/teams';
@@ -43,7 +44,9 @@ export default function TasksPage({ user }: { user: User }) {
   const membersPageMatch = useMatch('/team/:teamId/members'); // "See all … members"
   const teamId = (teamPageMatch ?? membersPageMatch)?.params.teamId ?? null;
   const { tasks, loading, error, setError, createTask, updateTask, deleteTask } = useTasks(user.id);
-  const { teams, error: teamsError, setError: setTeamsError, reload: reloadTeams } = useTeams(mode === 'team');
+  const { teams, error: teamsError, setError: setTeamsError, reload: reloadTeams } = useTeams();
+  // In a team? Then tell your teammates you're online while the app is open (the green dot).
+  useAnnounceOnline(user.id, Boolean(teams?.length));
   const currentTeam = teamId ? (teams?.find((t) => t.id === teamId) ?? null) : null;
   const [newTeamOpen, setNewTeamOpen] = useState(false);
   // Shows a failed toggle/delete (e.g. offline) in the banner instead of failing silently.

@@ -463,3 +463,59 @@ grant execute on function public.create_team(text), public.join_team(text), publ
   to authenticated;
 -- The invite page also works before logging in.
 grant execute on function public.invite_preview(text) to anon;
+
+-- ───────────────────────────────────────────── Online status (Team mode) ─────
+-- The green "Online" dot. It uses Supabase Realtime "presence" on private channels, one per person,
+-- named 'user:<their id>'. While you have the app open (and on screen), your app says "I'm here" in
+-- your own channel, and your teammates' apps listen in. Nothing is stored: presence only lives while
+-- you're connected. The two rules below decide who may do what with these channels.
+-- (Supabase already has row level security switched on for realtime.messages; don't switch it on here.)
+
+-- 'user:<id>' → that id. Any other channel name → null, so odd names never cause an error.
+create or replace function public.presence_channel_user(topic text)
+returns uuid
+language sql
+immutable
+set search_path = ''
+as $$
+  select case
+    when topic ~ '^user:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+      then substring(topic from 6)::uuid
+  end;
+$$;
+
+-- You may listen to your own channel, and to the channel of anyone you share a team with.
+create or replace function public.can_see_presence(topic text)
+returns boolean
+language plpgsql
+stable
+set search_path = ''
+as $$
+declare
+  person uuid := public.presence_channel_user(topic);
+begin
+  return person is not null and (person = auth.uid() or public.shares_team_with(person));
+end;
+$$;
+
+revoke execute on function public.presence_channel_user(text), public.can_see_presence(text) from public, anon;
+grant execute on function public.presence_channel_user(text), public.can_see_presence(text) to authenticated;
+
+drop policy if exists "Teammates see who's online" on realtime.messages;
+create policy "Teammates see who's online"
+  on realtime.messages for select
+  to authenticated
+  using (
+    realtime.messages.extension = 'presence'
+    and public.can_see_presence((select realtime.topic()))
+  );
+
+-- Only you can say you're online, and only in your own channel (nobody can fake someone else's dot).
+drop policy if exists "You say you're online in your own channel" on realtime.messages;
+create policy "You say you're online in your own channel"
+  on realtime.messages for insert
+  to authenticated
+  with check (
+    realtime.messages.extension = 'presence'
+    and (select realtime.topic()) = 'user:' || (select auth.uid())::text
+  );

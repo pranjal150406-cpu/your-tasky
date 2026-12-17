@@ -5,11 +5,12 @@ import type { Team, TeamInvite, TeamMember } from '../types';
 const message = (err: unknown, fallback: string) => (err instanceof Error ? err.message : fallback);
 
 /**
- * The teams you're in. Loads the first time Team mode opens (not before, so Personal mode stays fast),
- * and again whenever you come back to the tab, so a team you were added to or removed from shows up.
+ * The teams you're in. Loads when the app opens, in Personal mode too (in the background), because
+ * being in a team is what makes the app tell your teammates you're online. Loads again whenever you
+ * come back to the tab, so a team you were added to or removed from shows up.
  * `teams` is null until the first load finishes.
  */
-export function useTeams(enabled: boolean) {
+export function useTeams() {
   const [teams, setTeams] = useState<Team[] | null>(null);
   const [error, setError] = useState('');
   const latest = useRef(0); // only the newest load may update the list
@@ -30,12 +31,12 @@ export function useTeams(enabled: boolean) {
   }, []);
 
   useEffect(() => {
-    if (!enabled || !teamService) return;
+    if (!teamService) return;
     void reload();
     const onVisible = () => document.visibilityState === 'visible' && void reload();
     document.addEventListener('visibilitychange', onVisible);
     return () => document.removeEventListener('visibilitychange', onVisible);
-  }, [enabled, reload]);
+  }, [reload]);
 
   return { teams, error, setError, reload };
 }

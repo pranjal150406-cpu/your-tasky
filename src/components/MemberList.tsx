@@ -75,20 +75,36 @@ export function confirmRemove(teamName: string, member: TeamMember): boolean {
   );
 }
 
-/** One member: avatar, name ("You" for yourself), when they joined, and a remove button for the owner. */
+/** "● Online". In member rows on phones only the dot on the avatar shows (screen readers still hear "Online"). */
+export function OnlineTag() {
+  return (
+    <span className="online-tag">
+      <span className="online-tag-dot" aria-hidden="true" />
+      Online
+    </span>
+  );
+}
+
+/** One member: avatar, name ("You" for yourself), when they joined, online or not, and a remove button for the owner. */
 export function MemberRow({
   member,
   isMe,
+  online = false,
   onRemove,
 }: {
   member: TeamMember;
   isMe: boolean;
+  /** They have the app open right now. */
+  online?: boolean;
   /** Only passed for the owner. */
   onRemove?: () => void;
 }) {
   return (
     <li className="member-row">
-      <Avatar name={member.name} />
+      <span className="avatar-wrap">
+        <Avatar name={member.name} />
+        {online && <span className="online-dot" aria-hidden="true" />}
+      </span>
       <div className="member-info">
         <strong>
           <span className="member-name">{member.name}</span>
@@ -96,6 +112,7 @@ export function MemberRow({
         </strong>
         <span className="muted">Joined {when(member.joinedAt)}</span>
       </div>
+      {online && <OnlineTag />}
       {onRemove && (
         <button
           type="button"

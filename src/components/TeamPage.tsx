@@ -1,11 +1,12 @@
 import { ArrowRight, Check, Copy, Crown, Link2, LogOut, Pencil, RefreshCw, Share2, Sparkles, Trash2, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { useOnline } from '../hooks/usePresence';
 import { useTeamDetails } from '../hooks/useTeams';
 import { inviteUrl, teamService } from '../services/teams';
 import type { Team, TeamInvite, TeamMember, User } from '../types';
 import { initials } from './Avatar';
-import { confirmRemove, MemberRow, OrderSelect, sortMembers, useMemberOrder, when } from './MemberList';
+import { confirmRemove, MemberRow, OnlineTag, OrderSelect, sortMembers, useMemberOrder, when } from './MemberList';
 import TeamNameModal from './TeamNameModal';
 
 /** How many members the team page shows; the rest are on the "all members" page. */
@@ -31,7 +32,11 @@ export default function TeamPage({ user, team, onTeamsChanged }: Props) {
   const owner = members?.find((m) => m.role === 'owner');
   const ownerName = owner?.name ?? team.ownerName;
   const sorted = members ? sortMembers(members, order) : [];
+  const shown = sorted.slice(0, PREVIEW_COUNT);
   const memberCount = members ? sorted.length : Math.max(team.memberCount - 1, 0);
+  // Online dots for the people on screen: the owner and the members shown here.
+  const online = useOnline([team.ownerId, ...shown.map((m) => m.userId)]);
+  const ownerOnline = online.has(team.ownerId);
 
   async function removeMember(member: TeamMember) {
     if (!confirmRemove(team.name, member)) return;
@@ -96,6 +101,7 @@ export default function TeamPage({ user, team, onTeamsChanged }: Props) {
             <span className="owner-crown" aria-hidden="true">
               <Crown size={15} />
             </span>
+            {ownerOnline && <span className="online-dot" aria-hidden="true" />}
           </span>
           <span className="owner-label">
             <Crown size={13} aria-hidden="true" />
@@ -106,6 +112,7 @@ export default function TeamPage({ user, team, onTeamsChanged }: Props) {
             {isOwner && <span className="you-tag">You</span>}
           </strong>
           <span className="owner-sub">Made the team {when(team.createdAt)}</span>
+          {ownerOnline && <OnlineTag />}
         </div>
 
         <div className="people-members">
@@ -125,11 +132,12 @@ export default function TeamPage({ user, team, onTeamsChanged }: Props) {
             </p>
           ) : (
             <ul className="member-list" aria-labelledby="team-members-title">
-              {sorted.slice(0, PREVIEW_COUNT).map((m) => (
+              {shown.map((m) => (
                 <MemberRow
                   key={m.userId}
                   member={m}
                   isMe={m.userId === user.id}
+                  online={online.has(m.userId)}
                   onRemove={isOwner ? () => void removeMember(m) : undefined}
                 />
               ))}

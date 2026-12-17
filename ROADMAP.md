@@ -85,17 +85,23 @@ Give tasks to friends, they do them, you check them. Planned together on 14 Dec 
    - After logging in from an invite, people still press **Join team** once (decided 17 Dec 2026: lets them check their name first, and nobody joins by accident)
    - Limits: team names up to 60 characters, up to 20 teams you own, up to 50 people per team
    - Database: `teams`, `team_members`, `team_invites` + security rules (only the owner sees the link or removes people; you only see your own teams and your teammates' names). Tested before going live: 60 database checks on a copy of Postgres, and 52 browser checks with 4 people joining in different ways
+   - 🟡 **Online status** (17 Dec 2026; built and tested on a copy, goes live once `schema.sql` is run again in Supabase): a **green dot** on the picture of everyone who has the app open (owner box, team page, members page), and **● Online** between "Joined…" and the remove button. On phones the member rows show only the dot; the owner box always shows "● Online"
+     - You count as online whenever the app is open and you're in a team, in Personal mode too. Out of sight (another tab, phone locked) for **2 minutes** → offline; back → online straight away. With two tabs open you stay online until the last one closes or you log out
+     - How it works: Supabase Realtime **Presence**. Each person has one private channel, `user:<id>`: only you can say you're online in yours, and only your teammates can listen to it (rules on `realtime.messages` in `schema.sql`). The app only listens to the people on screen, and people in no team never connect
+     - Free plan: up to 200 people with the app open at the same time. Someone removed from a team can still see the dots until their login refreshes (up to an hour)
+     - If Supabase closes a channel from its side (say the login ran out before it could be renewed), the app opens a fresh one a moment later; if the rules now say no (removed from the team), it stops there
+     - Tested on a copy: 16 new database checks (76 in total) and 46 browser checks (two tabs, a hidden tab for 2 minutes, phones, logging out, channels closed by Supabase, a removed member, and the app before the new SQL is run: no dots, no endless retrying, one console message saying what to do)
 3. ⬜ Giving tasks: owner gives a task to a member, "Given to me" and "Tasks I gave" views, Submitted / Done rules, Overdue, live updates
 4. ⬜ Files on tasks: upload, preview, download
 5. ⬜ Task chat (live)
 6. ⬜ Personal chats between team members
 7. ⬜ Notifications: bell + unread counts, then emails
 8. ⬜ Chat extras: "typing…", "Seen", emoji reactions, edit / delete a message
-   - **Online status** moved up: next, right after the members layout (green dot on the avatar + "● Online" in the members list). "Last seen" later, with an option to hide it
+   - **Online status** was moved up and built early (see step 2). Still to come here: **"Last seen"** (e.g. "seen 5 min ago"), with an option to hide it
 
 **To discuss later**: file version history (keep v1 and v2 when work is uploaded again) · bigger team features (dashboard, workload view, …) only if a real need shows up while building
 
-**Behind the scenes**: new database tables `profiles`, `teams`, `team_members`, `task_files`, `messages`, `notifications`. Team tasks reuse the existing `tasks` table (plus a team and an assignee), so task cards, filters and views work in both modes. Every rule above (only the owner marks Done, people only see their own teams) is enforced by the database itself (RLS + triggers), not just by hiding buttons. Files live in a private Supabase Storage bucket; live chat uses Supabase Realtime.
+**Behind the scenes**: new database tables `profiles`, `teams`, `team_members`, `task_files`, `messages`, `notifications`. Team tasks reuse the existing `tasks` table (plus a team and an assignee), so task cards, filters and views work in both modes. Every rule above (only the owner marks Done, people only see their own teams) is enforced by the database itself (RLS + triggers), not just by hiding buttons. Files live in a private Supabase Storage bucket; live chat uses Supabase Realtime, and the online dots use Realtime Presence on private channels.
 
 ## ⬜ Phase 4 — Organizing tasks  *(~1–2 weeks)*
 - Projects / lists (e.g. Work, Personal, Study)

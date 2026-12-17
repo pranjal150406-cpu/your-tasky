@@ -2394,6 +2394,69 @@ kbd {
   font-weight: 700;
 }
 
+/* Online status: a green dot on the avatar, and "● Online" before the remove button. */
+.avatar-wrap {
+  position: relative;
+  display: inline-grid;
+  flex-shrink: 0;
+}
+.online-dot {
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: #22c55e;
+  box-shadow: 0 0 0 2px var(--surface); /* a gap in the card's colour */
+  animation: online-pop 0.3s cubic-bezier(0.3, 1.5, 0.5, 1);
+}
+/* The owner's big avatar: the dot sits on the gold ring. */
+.owner-avatar .online-dot {
+  right: -3px;
+  bottom: -3px;
+  width: 18px;
+  height: 18px;
+  box-shadow: 0 0 0 3px var(--surface-2);
+}
+@keyframes online-pop {
+  from { transform: scale(0); }
+}
+.online-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--green-soft);
+  color: var(--green);
+  font-size: 12px;
+  font-weight: 700;
+}
+.online-tag-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #22c55e;
+}
+/* Phones: member rows are narrow, so only the dot shows (still read out as "Online" by screen readers). */
+@container (max-width: 480px) {
+  .member-row .online-tag {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .online-dot { animation: none; }
+}
+
 /* Team page: the owner's box on the left, the members on the right (stacked on narrow pages). */
 .team-people {
   display: grid;

@@ -30,12 +30,13 @@ src/
 Without any setup, accounts and tasks are saved in this browser only. To turn on real accounts and cloud sync:
 
 1. Create a free project at [supabase.com](https://supabase.com) (Dashboard → **New project**).
-2. In the project, open **SQL Editor → New query**, paste everything from [supabase/schema.sql](supabase/schema.sql) and press **Run**. This creates the `tasks`, `profiles` and Team mode tables (`teams`, `team_members`, `team_invites`) and the rules that keep each user's data private. Whenever `schema.sql` changes, run the whole file again: it is safe to re-run and keeps your data.
-3. Open **Authentication → URL Configuration** and set **Site URL** to `http://localhost:5173` (add your real website address later when it goes live). This is where the "confirm your email" link sends people.
-4. Copy `.env.example` to a new file called `.env.local` and fill in:
+2. In the project, open **SQL Editor → New query**, paste everything from [supabase/schema.sql](supabase/schema.sql) and press **Run**. This creates the `tasks`, `profiles` and Team mode tables (`teams`, `team_members`, `team_invites`), the rules that keep each user's data private, and the rules for who can see who's online (the green dots in Team mode). Whenever `schema.sql` changes, run the whole file again: it is safe to re-run and keeps your data.
+3. Open **Realtime → Settings** and switch off **Allow public access to channels**, then save. The app only uses private channels (for the green "online" dots), so nothing breaks, and nobody can get around the rules from step 2.
+4. Open **Authentication → URL Configuration** and set **Site URL** to `http://localhost:5173` (add your real website address later when it goes live). This is where the "confirm your email" link sends people.
+5. Copy `.env.example` to a new file called `.env.local` and fill in:
    - `VITE_SUPABASE_URL`: the Project URL (**Project Settings → Data API**)
    - `VITE_SUPABASE_PUBLISHABLE_KEY`: the publishable key (**Project Settings → API Keys**)
-5. Restart `npm run dev`. The login page now says your tasks are saved in the cloud.
+6. Restart `npm run dev`. The login page now says your tasks are saved in the cloud.
 
 `.env.local` is ignored by git. The publishable key is designed to be public in the browser; never put the **secret** (service role) key in this app.
 

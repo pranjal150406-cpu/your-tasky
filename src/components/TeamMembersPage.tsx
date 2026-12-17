@@ -1,5 +1,6 @@
 import { ArrowLeft, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { useOnline } from '../hooks/usePresence';
 import { useTeamDetails } from '../hooks/useTeams';
 import { teamService } from '../services/teams';
 import type { Team, TeamMember, User } from '../types';
@@ -21,6 +22,7 @@ export default function TeamMembersPage({ user, team, onTeamsChanged }: Props) {
   const { members, setMembers, error, setError, reload } = useTeamDetails(team.id, false);
   const [order, setOrder] = useMemberOrder();
   const sorted = members ? sortMembers(members, order) : [];
+  const online = useOnline(sorted.map((m) => m.userId));
 
   async function removeMember(member: TeamMember) {
     if (!confirmRemove(team.name, member)) return;
@@ -68,6 +70,7 @@ export default function TeamMembersPage({ user, team, onTeamsChanged }: Props) {
                 key={m.userId}
                 member={m}
                 isMe={m.userId === user.id}
+                online={online.has(m.userId)}
                 onRemove={isOwner ? () => void removeMember(m) : undefined}
               />
             ))}
