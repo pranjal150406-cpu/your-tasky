@@ -21,7 +21,7 @@ interface Props {
   onTeamsChanged: () => Promise<void>;
 }
 
-/** One team: its invite link (owner), the people in it, and rename / delete / leave. */
+/** One team: the people in it, its invite link (owner), and rename / delete / leave. */
 export default function TeamPage({ user, team, onTeamsChanged }: Props) {
   const navigate = useNavigate();
   const isOwner = team.role === 'owner';
@@ -89,10 +89,6 @@ export default function TeamPage({ user, team, onTeamsChanged }: Props) {
         </div>
       )}
 
-      {isOwner && invite && (
-        <InviteCard team={team} invite={invite} onChange={setInvite} onError={setError} />
-      )}
-
       {/* The owner on the left (on top on phones), the members on the right. */}
       <section className="team-card team-people" aria-label="People in this team">
         <div className="owner-box">
@@ -127,7 +123,7 @@ export default function TeamPage({ user, team, onTeamsChanged }: Props) {
           ) : sorted.length === 0 ? (
             <p className="team-empty-note">
               {isOwner
-                ? 'Nobody has joined yet. Send the invite link above to the people you want in the team.'
+                ? 'Nobody has joined yet. Send the invite link below to the people you want in the team.'
                 : 'Nobody has joined yet.'}
             </p>
           ) : (
@@ -160,6 +156,11 @@ export default function TeamPage({ user, team, onTeamsChanged }: Props) {
             : `Next update: tasks from ${team.ownerName} will show up here.`}
         </span>
       </p>
+
+      {/* The invite link sits near the bottom: the people come first (decided 17 Dec 2026). */}
+      {isOwner && invite && (
+        <InviteCard team={team} invite={invite} onChange={setInvite} onError={setError} />
+      )}
 
       <section className="team-card team-settings" aria-label="Team settings">
         {isOwner ? (
