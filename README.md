@@ -30,7 +30,7 @@ src/
 Without any setup, accounts and tasks are saved in this browser only. To turn on real accounts and cloud sync:
 
 1. Create a free project at [supabase.com](https://supabase.com) (Dashboard → **New project**).
-2. In the project, open **SQL Editor → New query**, paste everything from [supabase/schema.sql](supabase/schema.sql) and press **Run**. This creates the `tasks` and `profiles` tables and the rules that keep each user's data private. Whenever `schema.sql` changes, run the whole file again: it is safe to re-run and keeps your data.
+2. In the project, open **SQL Editor → New query**, paste everything from [supabase/schema.sql](supabase/schema.sql) and press **Run**. This creates the `tasks`, `profiles` and Team mode tables (`teams`, `team_members`, `team_invites`) and the rules that keep each user's data private. Whenever `schema.sql` changes, run the whole file again: it is safe to re-run and keeps your data.
 3. Open **Authentication → URL Configuration** and set **Site URL** to `http://localhost:5173` (add your real website address later when it goes live). This is where the "confirm your email" link sends people.
 4. Copy `.env.example` to a new file called `.env.local` and fill in:
    - `VITE_SUPABASE_URL`: the Project URL (**Project Settings → Data API**)

@@ -1,0 +1,304 @@
+import { Check, Copy, Crown, Link2, LogOut, Pencil, RefreshCw, Share2, Sparkles, Trash2, UserMinus, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { useTeamDetails } from '../hooks/useTeams';
+import { inviteUrl, teamService } from '../services/teams';
+import type { Team, TeamInvite, TeamMember, User } from '../types';
+import { formatDate } from '../utils/dates';
+import Avatar from './Avatar';
+import TeamNameModal from './TeamNameModal';
+
+/** "Today" / "Yesterday" / "Dec 15", lower-cased where it reads better after "joined". */
+function when(iso: string): string {
+  const d = formatDate(iso);
+  return d === 'Today' || d === 'Yesterday' ? d.toLowerCase() : d;
+}
+
+const errorText = (err: unknown) => (err instanceof Error ? err.message : 'Something went wrong.');
+
+interface Props {
+  user: User;
+  team: Team;
+  /** Reloads the list of teams (after a rename, someone leaving, …). */
+  onTeamsChanged: () => Promise<void>;
+}
+
+/** One team: its invite link (owner), the people in it, and rename / delete / leave. */
+export default function TeamPage({ user, team, onTeamsChanged }: Props) {
+  const navigate = useNavigate();
+  const isOwner = team.role === 'owner';
+  const { members, setMembers, invite, setInvite, error, setError, reload } = useTeamDetails(team.id, isOwner);
+  const [renaming, setRenaming] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  async function removeMember(member: TeamMember) {
+    if (
+      !window.confirm(
+        `Remove ${member.name} from “${team.name}”?\n\nIf they still have the invite link, they could join again. Press “New link” afterwards to stop that.`,
+      )
+    ) {
+      return;
+    }
+    try {
+      await teamService!.removeMember(team.id, member.userId);
+      setMembers((prev) => prev?.filter((m) => m.userId !== member.userId) ?? prev);
+      void onTeamsChanged();
+    } catch (err) {
+      setError(errorText(err));
+      void reload();
+    }
+  }
+
+  async function leave() {
+    if (!window.confirm(`Leave “${team.name}”?\n\nTo come back, you’ll need the invite link again.`)) return;
+    setBusy(true);
+    try {
+      await teamService!.removeMember(team.id, user.id);
+      await onTeamsChanged();
+      navigate('/team', { replace: true });
+    } catch (err) {
+      setError(errorText(err));
+      setBusy(false);
+    }
+  }
+
+  async function deleteTeam() {
+    const others = (members?.length ?? team.memberCount) - 1;
+    const who = others > 0 ? `${others} other ${others === 1 ? 'person' : 'people'} will lose access too. ` : '';
+    if (!window.confirm(`Delete “${team.name}”?\n\n${who}This can’t be undone.`)) return;
+    setBusy(true);
+    try {
+      await teamService!.remove(team.id);
+      await onTeamsChanged();
+      navigate('/team', { replace: true });
+    } catch (err) {
+      setError(errorText(err));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="team-home">
+      {error && (
+        <div className="form-error page-error" role="alert">
+          <span>{error}</span>
+          <button type="button" className="icon-btn" onClick={() => setError('')} aria-label="Dismiss">
+            <X size={16} />
+          </button>
+        </div>
+      )}
+
+      {isOwner && invite && (
+        <InviteCard team={team} invite={invite} onChange={setInvite} onError={setError} />
+      )}
+
+      <section className="team-card" aria-labelledby="team-people-title">
+        <h2 id="team-people-title" className="team-card-title">
+          People <span className="team-count">{members?.length ?? team.memberCount}</span>
+        </h2>
+        {!members ? (
+          <div className="center"><div className="spinner" /></div>
+        ) : (
+          <ul className="member-list">
+            {members.map((m) => {
+              const isMe = m.userId === user.id;
+              return (
+                <li key={m.userId} className="member-row">
+                  <Avatar name={m.name} />
+                  <div className="member-info">
+                    <strong>
+                      <span className="member-name">{m.name}</span>
+                      {isMe && <span className="you-tag">You</span>}
+                    </strong>
+                    <span className="muted">
+                      {m.role === 'owner' ? `Owner · made the team ${when(team.createdAt)}` : `Member · joined ${when(m.joinedAt)}`}
+                    </span>
+                  </div>
+                  {m.role === 'owner' && (
+                    <span className="role-badge" title="Owner: gives the tasks">
+                      <Crown size={13} />
+                      <span>Owner</span>
+                    </span>
+                  )}
+                  {isOwner && m.role !== 'owner' && (
+                    <button
+                      type="button"
+                      className="icon-btn danger"
+                      onClick={() => void removeMember(m)}
+                      title={`Remove ${m.name} from the team`}
+                      aria-label={`Remove ${m.name} from the team`}
+                    >
+                      <UserMinus size={17} />
+                    </button>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        {isOwner && members?.length === 1 && (
+          <p className="team-empty-note">Nobody has joined yet. Send the invite link above to the people you want in the team.</p>
+        )}
+      </section>
+
+      <p className="team-soon">
+        <Sparkles size={16} />
+        <span>
+          {isOwner
+            ? 'Next update: give tasks to the people in this team.'
+            : `Next update: tasks from ${team.ownerName} will show up here.`}
+        </span>
+      </p>
+
+      <section className="team-card team-settings" aria-label="Team settings">
+        {isOwner ? (
+          <>
+            <button type="button" className="btn btn-ghost" onClick={() => setRenaming(true)} disabled={busy}>
+              <Pencil size={15} />
+              <span>Rename team</span>
+            </button>
+            <button type="button" className="btn btn-ghost btn-danger-ghost" onClick={() => void deleteTeam()} disabled={busy}>
+              <Trash2 size={15} />
+              <span>Delete team</span>
+            </button>
+          </>
+        ) : (
+          <button type="button" className="btn btn-ghost btn-danger-ghost" onClick={() => void leave()} disabled={busy}>
+            <LogOut size={15} />
+            <span>Leave team</span>
+          </button>
+        )}
+      </section>
+
+      {renaming && (
+        <TeamNameModal
+          initialName={team.name}
+          onSave={async (name) => {
+            await teamService!.rename(team.id, name);
+            await onTeamsChanged();
+          }}
+          onClose={() => setRenaming(false)}
+        />
+      )}
+    </div>
+  );
+}
+
+/** The owner's invite link: copy, share, switch off, or replace with a new one. */
+function InviteCard({
+  team,
+  invite,
+  onChange,
+  onError,
+}: {
+  team: Team;
+  invite: TeamInvite;
+  onChange: (invite: TeamInvite) => void;
+  onError: (message: string) => void;
+}) {
+  const url = inviteUrl(invite.code);
+  const [copied, setCopied] = useState(false);
+  const [working, setWorking] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const copiedTimer = useRef<number>(undefined);
+  const canShare = typeof navigator.share === 'function';
+
+  useEffect(() => () => window.clearTimeout(copiedTimer.current), []);
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(url);
+    } catch {
+      // Clipboard blocked: select the link so Ctrl+C / long-press works.
+      inputRef.current?.select();
+      return;
+    }
+    setCopied(true);
+    window.clearTimeout(copiedTimer.current);
+    copiedTimer.current = window.setTimeout(() => setCopied(false), 2000);
+  }
+
+  async function share() {
+    try {
+      await navigator.share({ title: team.name, text: `Join my team “${team.name}” on Your Tasky:`, url });
+    } catch {
+      // Closed the share sheet: nothing to do.
+    }
+  }
+
+  async function toggle() {
+    const enabled = !invite.enabled;
+    onChange({ ...invite, enabled }); // flip straight away; undo if the server says no
+    try {
+      await teamService!.setInviteEnabled(team.id, enabled);
+    } catch (err) {
+      onChange(invite);
+      onError(errorText(err));
+    }
+  }
+
+  async function makeNew() {
+    if (!window.confirm('Make a new invite link?\n\nThe old link stops working. People already in the team stay in it.')) return;
+    setWorking(true);
+    try {
+      const code = await teamService!.newInvite(team.id);
+      onChange({ code, enabled: true });
+    } catch (err) {
+      onError(errorText(err));
+    } finally {
+      setWorking(false);
+    }
+  }
+
+  return (
+    <section className={`team-card invite-card ${invite.enabled ? '' : 'off'}`} aria-labelledby="invite-title">
+      <h2 id="invite-title" className="team-card-title">
+        <Link2 size={17} />
+        <span>Invite people</span>
+      </h2>
+      <p className="invite-intro muted">
+        {invite.enabled ? (
+          <>
+            Anyone with this link can join <strong>{team.name}</strong>. Send it on WhatsApp or wherever you chat.
+          </>
+        ) : (
+          <>The link is switched off: nobody new can join. People already in the team stay in it.</>
+        )}
+      </p>
+
+      <div className="invite-row">
+        <input
+          ref={inputRef}
+          className="input invite-input"
+          value={url}
+          readOnly
+          aria-label="Invite link"
+          disabled={!invite.enabled}
+          onFocus={(e) => e.currentTarget.select()}
+        />
+        <button type="button" className="btn btn-primary" onClick={() => void copy()} disabled={!invite.enabled}>
+          {copied ? <Check size={16} /> : <Copy size={16} />}
+          <span>{copied ? 'Copied!' : 'Copy link'}</span>
+        </button>
+        {canShare && (
+          <button type="button" className="btn btn-ghost" onClick={() => void share()} disabled={!invite.enabled}>
+            <Share2 size={16} />
+            <span>Share</span>
+          </button>
+        )}
+      </div>
+
+      <div className="invite-controls">
+        <label className="switch">
+          <input type="checkbox" role="switch" checked={invite.enabled} onChange={() => void toggle()} />
+          <span className="switch-track" aria-hidden="true" />
+          <span>{invite.enabled ? 'Link is on' : 'Link is off'}</span>
+        </label>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={() => void makeNew()} disabled={working}>
+          {working ? <span className="btn-spinner" /> : <RefreshCw size={14} />}
+          <span>New link</span>
+        </button>
+      </div>
+    </section>
+  );
+}

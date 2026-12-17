@@ -75,7 +75,13 @@ Give tasks to friends, they do them, you check them. Planned together on 14 Dec 
    - **Your profile** window (press your name at the bottom of the sidebar, or "Change name" in Team mode): change your name. A name picked here stays even if you log in with Google, which would otherwise put your Google name back
    - Database: a `profiles` table that fills itself in when someone signs up or changes their name. You can only see your own profile for now; step 2 lets teammates see each other's names. Set up in Supabase 15 Dec 2026
    - **Team colours** ("Lagoon": teal → blue, in light and dark) so you always know which mode you're in. Switching modes spreads the new colours out in a circle from the button, like the light/dark switch
-2. ⬜ Teams: create a team, invite link, join page, members list, remove a member
+2. 🟡 Teams: create a team, invite link, join page, members list, remove a member (built 17 Dec 2026; live test after running the new `schema.sql`)
+   - **New team** (sidebar, Team mode page): give it a name, you're its owner. Team mode lists your teams in the sidebar (👑 on the ones you own) and as tiles on its start page; each team has its own page at `/team/<id>`
+   - **Invite link** (owner only): Copy link, Share (phone share sheet, e.g. WhatsApp), switch it on/off, or **New link** (the old one stops working, people already in stay)
+   - **Invite page** `/join/<code>`: shows the team and who invited you, before logging in. Join with Google, log in / sign up (you come straight back to the invite), or **as a guest with your name**. Already in: "Open team". Switched off or replaced: a clear message (a switched-off link doesn't show the team's name)
+   - **People**: everyone in the team with their name (never their email), owner first. The owner can remove someone; a member can **leave**. The owner can **rename** or **delete** the team
+   - Limits: team names up to 60 characters, up to 20 teams you own, up to 50 people per team
+   - Database: `teams`, `team_members`, `team_invites` + security rules (only the owner sees the link or removes people; you only see your own teams and your teammates' names). Tested before going live: 60 database checks on a copy of Postgres, and 52 browser checks with 4 people joining in different ways
 3. ⬜ Giving tasks: owner gives a task to a member, "Given to me" and "Tasks I gave" views, Submitted / Done rules, Overdue, live updates
 4. ⬜ Files on tasks: upload, preview, download
 5. ⬜ Task chat (live)

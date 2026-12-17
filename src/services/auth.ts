@@ -24,8 +24,11 @@ interface AuthService {
   signIn(email: string, password: string): Promise<User>;
   /** Leaves the app for Google's sign-in page; Supabase brings the user back logged in. */
   signInWithGoogle(): Promise<void>;
-  /** Lets someone in with one click: a guest account with no email or password. */
-  signInAsGuest(): Promise<User>;
+  /**
+   * Lets someone in with one click: a guest account with no email or password.
+   * `name` (from an invite page) is what their teammates will see; without one they're "Guest".
+   */
+  signInAsGuest(name?: string): Promise<User>;
   /**
    * Turns the logged-in guest into a normal account, keeping all their tasks.
    * 'check_email' means Supabase first wants them to open a link it emailed.
@@ -265,8 +268,11 @@ function cloudAuth(client: NonNullable<typeof supabase>): AuthService {
       if (error) throw friendlyError(error);
     },
 
-    async signInAsGuest() {
-      const { data, error } = await client.auth.signInAnonymously({ options: { data: { name: 'Guest' } } });
+    async signInAsGuest(name) {
+      const chosen = name?.trim().slice(0, NAME_MAX);
+      const { data, error } = await client.auth.signInAnonymously({
+        options: { data: chosen ? { name: 'Guest', display_name: chosen } : { name: 'Guest' } },
+      });
       if (error) throw friendlyError(error);
       if (!data.user) throw new AuthError('Something went wrong. Please try again.');
       return fromSupabaseUser(data.user);

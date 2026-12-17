@@ -30,3 +30,44 @@ export interface Task {
 
 /** The fields a user can edit on a task. */
 export type TaskInput = Pick<Task, 'title' | 'description' | 'status' | 'priority' | 'startDate' | 'dueDate'>;
+
+/** Team mode: the owner made the team and gives the tasks; members joined with the invite link. */
+export type TeamRole = 'owner' | 'member';
+
+/** A team you're in. */
+export interface Team {
+  id: string;
+  name: string;
+  ownerId: string;
+  ownerName: string;
+  /** Your role in this team. */
+  role: TeamRole;
+  memberCount: number;
+  createdAt: string;
+}
+
+export interface TeamMember {
+  userId: string;
+  /** The name they chose (never their email). */
+  name: string;
+  role: TeamRole;
+  joinedAt: string;
+}
+
+/** The team's invite link (only its owner can see it). */
+export interface TeamInvite {
+  code: string;
+  /** Switched off: nobody new can join with it. */
+  enabled: boolean;
+}
+
+/** What an invite link's page shows before joining. Team details are null for a switched-off link. */
+export interface InvitePreview {
+  teamId: string | null;
+  teamName: string | null;
+  ownerName: string | null;
+  memberCount: number;
+  enabled: boolean;
+  /** You're already in this team. */
+  joined: boolean;
+}

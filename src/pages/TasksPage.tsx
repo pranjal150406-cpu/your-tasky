@@ -1,18 +1,22 @@
-import { ArrowUpDown, Check, ChevronsRight, ClipboardList, Flag, ListFilter, Menu, Plus, Search, ShieldCheck, Trash2, UserRound, X } from 'lucide-react';
+import { ArrowUpDown, Check, ChevronsRight, ClipboardList, Flag, ListFilter, Menu, Plus, Search, ShieldCheck, Trash2, UserRound, UsersRound, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { useLocation } from 'react-router-dom';
-import type { Mode } from '../components/ModeSwitch';
+import { Link, useLocation, useMatch, useNavigate } from 'react-router-dom';
+import { modeOf, type Mode } from '../components/ModeSwitch';
 import ProfileModal from '../components/ProfileModal';
 import SaveAccountModal from '../components/SaveAccountModal';
 import Sidebar, { VIEWS } from '../components/Sidebar';
 import TaskItem from '../components/TaskItem';
 import TaskModal from '../components/TaskModal';
 import TeamHome from '../components/TeamHome';
+import TeamNameModal from '../components/TeamNameModal';
+import TeamPage from '../components/TeamPage';
 import { PRIORITIES, PRIORITY_LABELS, STATUSES, STATUS_LABELS } from '../constants';
 import { useAuth } from '../context/AuthContext';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import { useNow } from '../hooks/useNow';
 import { useTasks } from '../hooks/useTasks';
+import { useTeams } from '../hooks/useTeams';
+import { teamService } from '../services/teams';
 import type { Priority, Task, TaskStatus, User } from '../types';
 import { greeting } from '../utils/dates';
 import { matchesView, sortTasks, type SortKey, type View } from '../utils/taskFilters';
@@ -30,9 +34,14 @@ const EMPTY_MESSAGES: Record<View, string> = {
 
 export default function TasksPage({ user }: { user: User }) {
   const { signOut } = useAuth();
-  // Personal mode lives at /, Team mode at /team (switched from the top of the sidebar).
-  const mode: Mode = useLocation().pathname === '/team' ? 'team' : 'personal';
+  const navigate = useNavigate();
+  // Personal mode lives at /, Team mode at /team and /team/<team id> (switched from the top of the sidebar).
+  const mode: Mode = modeOf(useLocation().pathname);
+  const teamId = useMatch('/team/:teamId')?.params.teamId ?? null;
   const { tasks, loading, error, setError, createTask, updateTask, deleteTask } = useTasks(user.id);
+  const { teams, error: teamsError, setError: setTeamsError, reload: reloadTeams } = useTeams(mode === 'team');
+  const currentTeam = teamId ? (teams?.find((t) => t.id === teamId) ?? null) : null;
+  const [newTeamOpen, setNewTeamOpen] = useState(false);
   // Shows a failed toggle/delete (e.g. offline) in the banner instead of failing silently.
   const report = (p: Promise<unknown>) =>
     p.catch((err: unknown) => setError(err instanceof Error ? err.message : 'Something went wrong.'));
@@ -86,7 +95,7 @@ export default function TasksPage({ user }: { user: User }) {
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement;
       const typing = el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable;
-      const windowOpen = modalTask || savingAccount || profileOpen;
+      const windowOpen = modalTask || savingAccount || profileOpen || newTeamOpen;
       if (!typing && !windowOpen && e.key.toLowerCase() === 'n' && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault();
         setModalTask('new');
@@ -94,7 +103,7 @@ export default function TasksPage({ user }: { user: User }) {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [mode, modalTask, savingAccount, profileOpen]);
+  }, [mode, modalTask, savingAccount, profileOpen, newTeamOpen]);
 
   // A guest has no email or password, so once they log out there's no way back into their tasks.
   const handleSignOut = () => {
@@ -149,6 +158,8 @@ export default function TasksPage({ user }: { user: User }) {
         mode={mode}
         view={view}
         counts={counts}
+        teams={teams}
+        onNewTeam={() => setNewTeamOpen(true)}
         open={sidebarOpen}
         collapsed={!isMobile && sidebarCollapsed}
         onSelect={setView}
@@ -170,7 +181,22 @@ export default function TasksPage({ user }: { user: User }) {
           )}
           <div className="page-heading">
             <p className="eyebrow">{greeting()}, {firstName} · {today}</p>
-            {mode === 'team' ? (
+            {mode === 'team' && teamId ? (
+              currentTeam ? (
+                <>
+                  <h1 className="team-title">{currentTeam.name}</h1>
+                  <p className="muted">
+                    {currentTeam.role === 'owner' ? 'Your team' : `${currentTeam.ownerName}’s team`} · {currentTeam.memberCount}{' '}
+                    {currentTeam.memberCount === 1 ? 'person' : 'people'}
+                  </p>
+                </>
+              ) : (
+                <>
+                  <h1>{teams ? 'Team not found' : 'Team'}</h1>
+                  <p className="muted">{teams ? 'You’re not in this team (any more).' : 'Loading…'}</p>
+                </>
+              )
+            ) : mode === 'team' ? (
               <>
                 <h1>Team mode</h1>
                 <p className="muted">Give tasks to friends, they do them, you check them.</p>
@@ -192,6 +218,13 @@ export default function TasksPage({ user }: { user: User }) {
             <button className="btn btn-primary" onClick={() => setModalTask('new')} title="New task (N)">
               <Plus size={18} />
               <span>New task</span>
+            </button>
+          )}
+          {/* With no teams yet, the page's own "Make your first team" button does this instead. */}
+          {mode === 'team' && !teamId && Boolean(teams?.length) && (
+            <button className="btn btn-primary" onClick={() => setNewTeamOpen(true)}>
+              <Plus size={18} />
+              <span>New team</span>
             </button>
           )}
         </header>
@@ -286,7 +319,36 @@ export default function TasksPage({ user }: { user: User }) {
         )}
 
         {mode === 'team' ? (
-          <TeamHome user={user} onEditName={() => setProfileOpen(true)} />
+          !teamService ? (
+            <div className="empty">
+              <UsersRound size={40} strokeWidth={1.5} />
+              <p>Team mode needs cloud accounts. Add the Supabase keys to .env.local (see the README).</p>
+            </div>
+          ) : (
+            <>
+              {teamsError && (
+                <div className="form-error page-error" role="alert">
+                  <span>{teamsError}</span>
+                  <button type="button" className="icon-btn" onClick={() => setTeamsError('')} aria-label="Dismiss">
+                    <X size={16} />
+                  </button>
+                </div>
+              )}
+              {!teamId ? (
+                <TeamHome user={user} teams={teams} onNewTeam={() => setNewTeamOpen(true)} onEditName={() => setProfileOpen(true)} />
+              ) : !teams ? (
+                <div className="center"><div className="spinner" /></div>
+              ) : currentTeam ? (
+                <TeamPage key={currentTeam.id} user={user} team={currentTeam} onTeamsChanged={reloadTeams} />
+              ) : (
+                <div className="empty">
+                  <UsersRound size={40} strokeWidth={1.5} />
+                  <p>This team doesn’t exist, or you’re not in it. If someone removed you, ask them for the invite link again.</p>
+                  <Link to="/team" className="btn btn-ghost">Back to your teams</Link>
+                </div>
+              )}
+            </>
+          )
         ) : (
           <>
             {error && (
@@ -340,6 +402,16 @@ export default function TasksPage({ user }: { user: User }) {
       )}
       {savingAccount && user.isGuest && <SaveAccountModal onClose={() => setSavingAccount(false)} />}
       {profileOpen && <ProfileModal user={user} onClose={() => setProfileOpen(false)} />}
+      {newTeamOpen && teamService && (
+        <TeamNameModal
+          onSave={async (name) => {
+            const id = await teamService!.create(name);
+            await reloadTeams();
+            navigate(`/team/${id}`);
+          }}
+          onClose={() => setNewTeamOpen(false)}
+        />
+      )}
     </div>
   );
 }

@@ -1,9 +1,17 @@
 import { UserRound, UsersRound } from 'lucide-react';
 import type { MouseEvent } from 'react';
-import { NavLink, useNavigate } from 'react-router-dom';
+import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { circleReveal } from '../utils/circleReveal';
 
 export type Mode = 'personal' | 'team';
+
+/**
+ * Which mode an address belongs to: /team, a team's page (/team/<id>) and an invite link (/join/<code>)
+ * are Team mode; everything else is Personal. index.html has a copy of this rule for the first paint.
+ */
+export function modeOf(pathname: string): Mode {
+  return pathname === '/team' || pathname.startsWith('/team/') || pathname.startsWith('/join/') ? 'team' : 'personal';
+}
 
 /**
  * Personal / Team, at the top of the sidebar. Each side is a link (/ and /team),
@@ -13,12 +21,15 @@ export type Mode = 'personal' | 'team';
  */
 export default function ModeSwitch({ mode, onSwitch }: { mode: Mode; onSwitch?: () => void }) {
   const navigate = useNavigate();
+  const { pathname } = useLocation();
 
   function handleClick(e: MouseEvent<HTMLAnchorElement>, to: string, target: Mode) {
     // Ctrl/Cmd/Shift-click or middle-click: let the browser open it in a new tab or window.
     if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
     if (target === mode) {
+      // Already in this mode: go back to its start page (e.g. from a team's page to all teams).
+      if (pathname !== to) navigate(to);
       onSwitch?.();
       return;
     }

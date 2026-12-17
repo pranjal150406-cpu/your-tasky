@@ -1,10 +1,19 @@
 import { useEffect, useLayoutEffect } from 'react';
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { modeOf } from './components/ModeSwitch';
 import { useAuth } from './context/AuthContext';
 import AuthPage from './pages/AuthPage';
 import ForgotPasswordPage from './pages/ForgotPasswordPage';
+import JoinPage from './pages/JoinPage';
 import ResetPasswordPage from './pages/ResetPasswordPage';
 import TasksPage from './pages/TasksPage';
+import { getPendingInvite } from './utils/pendingInvite';
+
+/** Where to go once logged in: back to the invite link they opened before logging in, or home. */
+function afterLogin(): string {
+  const invite = getPendingInvite();
+  return invite ? `/join/${invite.code}` : '/';
+}
 
 export default function App() {
   const { user, loading, passwordRecovery } = useAuth();
@@ -17,9 +26,19 @@ export default function App() {
     if (passwordRecovery && pathname !== '/reset-password') navigate('/reset-password', { replace: true });
   }, [passwordRecovery]); // only when it turns on, so the user can still leave the page afterwards
 
+  // Opened an invite link, then logged in with Google (which always comes back to the home page)
+  // or an email link: take them back to the invite. The invite page forgets it once they're there.
+  const userId = user?.id;
+  useEffect(() => {
+    if (!userId || passwordRecovery || pathname.startsWith('/join/')) return;
+    const target = afterLogin();
+    if (target !== '/') navigate(target, { replace: true });
+  }, [userId]); // only when someone logs in
+
   // Team mode has its own colours ([data-mode='team'] in styles.css). A layout effect, so the colours
   // change in the same frame as the page (index.html also sets them before the first paint).
-  const teamColours = Boolean(user) && pathname === '/team';
+  // Invite pages are teal for everyone; the rest of Team mode only once logged in.
+  const teamColours = modeOf(pathname) === 'team' && (Boolean(user) || pathname.startsWith('/join/'));
   useLayoutEffect(() => {
     document.documentElement.dataset.mode = teamColours ? 'team' : 'personal';
   }, [teamColours]);
@@ -34,15 +53,18 @@ export default function App() {
 
   return (
     <Routes>
-      <Route path="/login" element={user ? <Navigate to="/" replace /> : <AuthPage mode="login" />} />
-      <Route path="/signup" element={user ? <Navigate to="/" replace /> : <AuthPage mode="signup" />} />
+      <Route path="/login" element={user ? <Navigate to={afterLogin()} replace /> : <AuthPage mode="login" />} />
+      <Route path="/signup" element={user ? <Navigate to={afterLogin()} replace /> : <AuthPage mode="signup" />} />
       <Route path="/forgot-password" element={user ? <Navigate to="/" replace /> : <ForgotPasswordPage />} />
       {/* Not redirected when logged in: opening the emailed reset link logs you in before you pick a new password. */}
       <Route path="/reset-password" element={<ResetPasswordPage />} />
-      {/* Personal mode (/) and Team mode (/team) are one page, so switching keeps the sidebar and tasks loaded. */}
+      {/* An invite link. Works logged out too: it shows the team and how to join. */}
+      <Route path="/join/:code" element={<JoinPage />} />
+      {/* Personal mode (/) and Team mode (/team, /team/<id>) are one page, so switching keeps the sidebar and tasks loaded. */}
       <Route path="/" element={user ? <TasksPage user={user} /> : <Navigate to="/login" replace />}>
         <Route index />
         <Route path="team" />
+        <Route path="team/:teamId" />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

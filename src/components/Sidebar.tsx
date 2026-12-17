@@ -1,7 +1,8 @@
-import { CalendarDays, CircleAlert, CircleCheckBig, ListTodo, LogOut, SunMedium, UsersRound, type LucideIcon } from 'lucide-react';
-import type { User } from '../types';
+import { CalendarDays, CircleAlert, CircleCheckBig, Crown, LayoutGrid, ListTodo, LogOut, Plus, SunMedium, UsersRound, type LucideIcon } from 'lucide-react';
+import { NavLink } from 'react-router-dom';
+import type { Team, User } from '../types';
 import type { View } from '../utils/taskFilters';
-import Avatar from './Avatar';
+import Avatar, { initials } from './Avatar';
 import Logo from './Logo';
 import ModeSwitch, { type Mode } from './ModeSwitch';
 import ThemeToggle from './ThemeToggle';
@@ -19,6 +20,10 @@ interface Props {
   mode: Mode;
   view: View;
   counts: Record<View, number>;
+  /** Team mode: the teams you're in (null while loading). */
+  teams: Team[] | null;
+  /** Team mode: opens the "New team" window. */
+  onNewTeam: () => void;
   /** Phone: the slide-in drawer is open. */
   open: boolean;
   /** Desktop: the sidebar has been tucked away to the left. */
@@ -32,7 +37,7 @@ interface Props {
   onSignOut: () => void;
 }
 
-export default function Sidebar({ user, mode, view, counts, open, collapsed = false, onSelect, onClose, onHide, onOpenProfile, onSignOut }: Props) {
+export default function Sidebar({ user, mode, view, counts, teams, onNewTeam, open, collapsed = false, onSelect, onClose, onHide, onOpenProfile, onSignOut }: Props) {
   return (
     <>
       <div className={`sidebar-backdrop ${open ? 'show' : ''}`} onClick={onClose} />
@@ -63,11 +68,39 @@ export default function Sidebar({ user, mode, view, counts, open, collapsed = fa
           </nav>
         ) : (
           <section className="sidebar-section" aria-labelledby="sidebar-teams">
+            <NavLink to="/team" end className="nav-item" onClick={onClose}>
+              <LayoutGrid size={18} />
+              <span>Overview</span>
+            </NavLink>
             <h2 id="sidebar-teams" className="sidebar-section-title">Your teams</h2>
-            <p className="sidebar-empty">
-              <UsersRound size={16} />
-              <span>No teams yet. Teams you make or join will show up here.</span>
-            </p>
+            {teams && teams.length > 0 && (
+              <nav className="nav team-nav" aria-labelledby="sidebar-teams">
+                {teams.map((t) => (
+                  <NavLink key={t.id} to={`/team/${t.id}`} className="nav-item" onClick={onClose} title={t.name}>
+                    <span className="team-dot" aria-hidden="true">{initials(t.name) || '?'}</span>
+                    <span className="team-nav-name">{t.name}</span>
+                    {t.role === 'owner' && <Crown size={14} className="team-nav-crown" aria-label="You own this team" />}
+                  </NavLink>
+                ))}
+              </nav>
+            )}
+            {teams?.length === 0 && (
+              <p className="sidebar-empty">
+                <UsersRound size={16} />
+                <span>No teams yet. Teams you make or join will show up here.</span>
+              </p>
+            )}
+            <button
+              type="button"
+              className="nav-item nav-add"
+              onClick={() => {
+                onClose();
+                onNewTeam();
+              }}
+            >
+              <Plus size={18} />
+              <span>New team</span>
+            </button>
           </section>
         )}
 

@@ -1,4 +1,4 @@
-import { ArrowRight, Check, Info, MailCheck, UserRound } from 'lucide-react';
+import { ArrowRight, Check, Info, MailCheck, UserRound, UsersRound } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import AuthLayout from '../components/AuthLayout';
@@ -11,6 +11,7 @@ import { useAuth } from '../context/AuthContext';
 import { AuthError, clearSignedOutReason, getSignedOutReason, type AuthErrorCode } from '../services/auth';
 import { clearRedirectError, getRedirectError, isCloud } from '../services/supabase';
 import { hasFinePointer, shake } from '../utils/dom';
+import { getPendingInvite } from '../utils/pendingInvite';
 
 type Field = 'name' | 'email' | 'password' | 'confirm';
 type Values = Record<Field, string>;
@@ -45,6 +46,8 @@ export default function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
   const [errorKey, setErrorKey] = useState(0); // changes on every failure so the shake replays
   /** Why the user is here: logged out automatically, or Google / an email link didn't work. */
   const [notice, setNotice] = useState(() => getSignedOutReason() || getRedirectError());
+  /** Came here from an invite link: after logging in they go back to it (App.tsx). */
+  const [invite] = useState(getPendingInvite);
   const [submitting, setSubmitting] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
   const [guestLoading, setGuestLoading] = useState(false);
@@ -181,6 +184,15 @@ export default function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
           <p className="form-info" role="status">
             <Info size={16} />
             <span>{notice}</span>
+          </p>
+        )}
+        {invite && !notice && (
+          <p className="form-info" role="status">
+            <UsersRound size={16} />
+            <span>
+              {isSignup ? 'Sign up' : 'Log in'} to join{' '}
+              {invite.teamName ? <strong>{invite.teamName}</strong> : 'the team'}. You’ll go straight back to the invite.
+            </span>
           </p>
         )}
 
