@@ -13,17 +13,27 @@ interface Props {
   onDelete?: () => void;
 }
 
-function quickDue(option: 'tomorrow' | 'week'): string {
-  return toInputValue(atHour(option === 'tomorrow' ? 1 : 7, 9).toISOString());
-}
+type Quick = 'today' | 'tomorrow' | 'week';
 
-/** "Today": starts right now and ends at 12 midnight tonight (shown as 11:59 PM). */
-function todayRange(): { start: string; due: string } {
+/** The quick date buttons under the dates. Each one starts right now. */
+const QUICK: { key: Quick; label: string; hint: string }[] = [
+  { key: 'today', label: 'Today', hint: 'Start now, due at 12 midnight tonight' },
+  { key: 'tomorrow', label: 'Tomorrow', hint: 'Start now, due tomorrow at 9 AM' },
+  { key: 'week', label: 'Next week', hint: 'Start now, due in 7 days at 9 AM' },
+];
+
+/** Start: right now (to the minute). Due: 12 midnight tonight (shown as 11:59 PM), or 9 AM tomorrow / in 7 days. */
+function quickRange(option: Quick): { start: string; due: string } {
   const now = new Date();
   now.setSeconds(0, 0);
-  const endOfDay = atHour(0, 23);
-  endOfDay.setMinutes(59);
-  return { start: toInputValue(now.toISOString()), due: toInputValue(endOfDay.toISOString()) };
+  let due: Date;
+  if (option === 'today') {
+    due = atHour(0, 23);
+    due.setMinutes(59);
+  } else {
+    due = atHour(option === 'tomorrow' ? 1 : 7, 9);
+  }
+  return { start: toInputValue(now.toISOString()), due: toInputValue(due.toISOString()) };
 }
 
 export default function TaskModal({ task, onClose, onSave, onDelete }: Props) {
@@ -38,6 +48,9 @@ export default function TaskModal({ task, onClose, onSave, onDelete }: Props) {
   const [saving, setSaving] = useState(false);
   const titleRef = useRef<HTMLInputElement>(null);
   const now = useNow();
+  // A task is marked done with the tick on its card, so "Done" only shows here for a task that's
+  // already done (to see it, or to undo it). A new task can't be done yet.
+  const statusOptions = task?.status === 'done' ? STATUSES : STATUSES.filter((s) => s !== 'done');
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
@@ -137,7 +150,7 @@ export default function TaskModal({ task, onClose, onSave, onDelete }: Props) {
             <div className="field">
               <span className="label">Status</span>
               <div className="segmented">
-                {STATUSES.map((s) => (
+                {statusOptions.map((s) => (
                   <button
                     type="button"
                     key={s}
@@ -179,20 +192,21 @@ export default function TaskModal({ task, onClose, onSave, onDelete }: Props) {
             </label>
 
             <div className="chips">
-              <button
-                type="button"
-                className="chip"
-                title="Start now, due at 12 midnight tonight"
-                onClick={() => {
-                  const { start: s, due: d } = todayRange();
-                  setStart(s);
-                  setDue(d);
-                }}
-              >
-                Today
-              </button>
-              <button type="button" className="chip" onClick={() => setDue(quickDue('tomorrow'))}>Tomorrow</button>
-              <button type="button" className="chip" onClick={() => setDue(quickDue('week'))}>Next week</button>
+              {QUICK.map((q) => (
+                <button
+                  key={q.key}
+                  type="button"
+                  className="chip"
+                  title={q.hint}
+                  onClick={() => {
+                    const range = quickRange(q.key);
+                    setStart(range.start);
+                    setDue(range.due);
+                  }}
+                >
+                  {q.label}
+                </button>
+              ))}
               <button
                 type="button"
                 className="chip chip-clear"
