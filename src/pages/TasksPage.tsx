@@ -191,7 +191,11 @@ export default function TasksPage({ user }: { user: User }) {
             </button>
           )}
           <div className="page-heading">
-            <p className="eyebrow">{greeting()}, {firstName} · {today}</p>
+            {/* On phones only the greeting shows (the date is hidden there, see .eyebrow-date in styles.css). */}
+            <p className="eyebrow">
+              {greeting()}, {firstName}
+              <span className="eyebrow-date"> · {today}</span>
+            </p>
             {mode === 'team' && teamId ? (
               currentTeam && membersPageMatch ? (
                 <>

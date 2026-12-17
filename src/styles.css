@@ -1256,6 +1256,10 @@ html:not(.reveal-shrink)::view-transition-new(root) {
   font-size: 13px;
   color: var(--text-muted);
   margin-bottom: 4px;
+  /* Always one line: a very long name ends in "…" instead of wrapping. */
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .page-heading h1 {
   font-size: 28px;
@@ -1918,6 +1922,10 @@ kbd {
 }
 
 @media (max-width: 560px) {
+  /* Phones: "Good afternoon, Pranjal" without the date (decided 17 Dec 2026, option A). */
+  .eyebrow-date {
+    display: none;
+  }
   .page-header .btn span {
     display: none;
   }
