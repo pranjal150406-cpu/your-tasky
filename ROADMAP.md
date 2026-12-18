@@ -91,7 +91,7 @@ Give tasks to friends, they do them, you check them. Planned together on 14 Dec 
      - Free plan: up to 200 people with the app open at the same time. Someone removed from a team can still see the dots until their login refreshes (up to an hour)
      - If Supabase closes a channel from its side (say the login ran out before it could be renewed), the app opens a fresh one a moment later; if the rules now say no (removed from the team), it stops there
      - Tested on a copy: 16 new database checks (76 in total) and 46 browser checks (two tabs, a hidden tab for 2 minutes, phones, logging out, channels closed by Supabase, a removed member, and the app before the new SQL is run: no dots, no endless retrying, one console message saying what to do)
-3. 🟡 Giving tasks (built 18 Dec 2026; waiting for `schema.sql` to be run in Supabase, then a live test with a friend)
+3. ✅ Giving tasks (built 18 Dec 2026; `schema.sql` run in Supabase and tested live with a friend the same day: giving, Start, Submit, the live update on the owner's side, Mark done)
    - **Give a task** (owner): the button at the top of your team's page (or press **N**), or on "Tasks I gave". Pick who does it from the team's members, then title, details, priority and dates, like a personal task. Owning several teams? Pick the team too
    - **On the team page the tasks come first** (decided 18 Dec 2026), then the people, the invite link and Rename / Delete. The owner sees every task of the team, with who does it; a member sees the tasks given to them
    - **Sidebar (Team mode)**: **Given to me** (number = tasks you still have to do; red when one is overdue) and **Tasks I gave** (only if you own a team; number = tasks waiting for your check). Both list tasks from all your teams
