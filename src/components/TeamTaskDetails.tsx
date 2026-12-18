@@ -4,6 +4,7 @@ import { MEMBER_STATUSES, PRIORITY_LABELS, STATUS_LABELS } from '../constants';
 import type { TaskStatus, TeamTask } from '../types';
 import { formatDateTime } from '../utils/dates';
 import { teamTaskState } from '../utils/teamTasks';
+import { useScrollLock } from '../hooks/useScrollLock';
 
 interface Props {
   task: TeamTask;
@@ -19,6 +20,7 @@ interface Props {
  * submission back while the owner hasn't checked it). Only the owner marks it Done.
  */
 export default function TeamTaskDetails({ task, now, onClose, onStatus }: Props) {
+  useScrollLock(); // the page behind the window doesn't scroll
   const [saving, setSaving] = useState<TaskStatus | null>(null);
   const [error, setError] = useState('');
   const state = teamTaskState(task, now);

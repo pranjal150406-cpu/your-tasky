@@ -18,6 +18,7 @@ import { PRIORITIES, PRIORITY_LABELS, STATUSES, STATUS_LABELS } from '../constan
 import { useAuth } from '../context/AuthContext';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import { useNow } from '../hooks/useNow';
+import { useScrollLock } from '../hooks/useScrollLock';
 import { useAnnounceOnline } from '../hooks/usePresence';
 import { useTasks } from '../hooks/useTasks';
 import { useTeamTasks } from '../hooks/useTeamTasks';
@@ -114,6 +115,7 @@ export default function TasksPage({ user }: { user: User }) {
   const [savingAccount, setSavingAccount] = useState(false); // guest's "Save your account" window
   const [profileOpen, setProfileOpen] = useState(false); // "Your profile" window (change name)
   const isMobile = useMediaQuery(MOBILE_QUERY);
+  useScrollLock(isMobile && sidebarOpen); // the page behind the phone menu doesn't scroll either
 
   useEffect(() => {
     localStorage.setItem(COLLAPSED_KEY, sidebarCollapsed ? '1' : '0');

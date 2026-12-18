@@ -1767,6 +1767,7 @@ kbd {
   gap: 14px;
   padding: 16px 20px;
   overflow-y: auto;
+  overscroll-behavior: contain; /* scrolling to the end of a long window doesn't carry on to the page */
 }
 .title-input {
   font-size: 16px;

@@ -6,6 +6,7 @@ import { hasFinePointer, shake } from '../utils/dom';
 import FieldMessage from './FieldMessage';
 import PasswordInput from './PasswordInput';
 import PasswordStrength from './PasswordStrength';
+import { useScrollLock } from '../hooks/useScrollLock';
 
 type Field = 'name' | 'email' | 'password';
 
@@ -14,6 +15,7 @@ type Field = 'name' | 'email' | 'password';
  * and keep every task they made as a guest.
  */
 export default function SaveAccountModal({ onClose }: { onClose: () => void }) {
+  useScrollLock(); // the page behind the window doesn't scroll
   const { saveGuestAccount } = useAuth();
   const [values, setValues] = useState<Record<Field, string>>({ name: '', email: '', password: '' });
   const [submitted, setSubmitted] = useState(false);

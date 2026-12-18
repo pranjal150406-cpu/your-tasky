@@ -5,6 +5,7 @@ import { useNow } from '../hooks/useNow';
 import { teamService } from '../services/teams';
 import type { Priority, Task, TaskInput, TaskStatus, Team, TeamMember } from '../types';
 import { atHour, formatDateTime, fromInputValue, toInputValue } from '../utils/dates';
+import { useScrollLock } from '../hooks/useScrollLock';
 
 /** Team mode (the owner): the task goes to someone in one of your teams. */
 export interface GiveTo {
@@ -82,6 +83,7 @@ function quickRange(option: Quick): { start: string; due: string } {
 }
 
 export default function TaskModal({ task, giveTo, onClose, onSave, onDelete }: Props) {
+  useScrollLock(); // the page behind the window doesn't scroll
   const [title, setTitle] = useState(task?.title ?? '');
   const [description, setDescription] = useState(task?.description ?? '');
   const [status, setStatus] = useState<TaskStatus>(task?.status ?? 'todo');

@@ -6,9 +6,11 @@ import type { User } from '../types';
 import { hasFinePointer, shake } from '../utils/dom';
 import Avatar from './Avatar';
 import FieldMessage from './FieldMessage';
+import { useScrollLock } from '../hooks/useScrollLock';
 
 /** "Your profile": change the name you're shown with, in the app and to teammates. */
 export default function ProfileModal({ user, onClose }: { user: User; onClose: () => void }) {
+  useScrollLock(); // the page behind the window doesn't scroll
   const { updateName } = useAuth();
   const [name, setName] = useState(user.name);
   const [submitted, setSubmitted] = useState(false);

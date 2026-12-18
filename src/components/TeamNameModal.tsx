@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { TEAM_NAME_MAX } from '../services/teams';
 import { hasFinePointer, shake } from '../utils/dom';
 import FieldMessage from './FieldMessage';
+import { useScrollLock } from '../hooks/useScrollLock';
 
 interface Props {
   /** Rename: the current name. Leave out to make a new team. */
@@ -14,6 +15,7 @@ interface Props {
 
 /** "New team" and "Rename team": one box for the team's name. */
 export default function TeamNameModal({ initialName, onSave, onClose }: Props) {
+  useScrollLock(); // the page behind the window doesn't scroll
   const renaming = initialName !== undefined;
   const [name, setName] = useState(initialName ?? '');
   const [submitted, setSubmitted] = useState(false);
