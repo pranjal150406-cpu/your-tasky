@@ -90,5 +90,20 @@ export function useTeamTasks(userId: string, enabled: boolean) {
     [reload],
   );
 
-  return { tasks, error, setError, reload, give, update, remove };
+  /** Owner only: several at once (the done ones). */
+  const removeMany = useCallback(
+    async (ids: string[]) => {
+      try {
+        await teamTaskService!.removeMany(ids);
+        const gone = new Set(ids);
+        setTasks((prev) => prev?.filter((t) => !gone.has(t.id)) ?? prev);
+      } finally {
+        // Waited for, so if the database said no, its message shows after this load (which clears old errors).
+        await reload();
+      }
+    },
+    [reload],
+  );
+
+  return { tasks, error, setError, reload, give, update, remove, removeMany };
 }

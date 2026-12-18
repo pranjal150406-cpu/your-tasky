@@ -1,10 +1,11 @@
-import { Check, Crown, KeyRound, LogOut, Mail, MonitorSmartphone, Moon, Palette, ShieldCheck, Sun, Trash2, UserRound, X } from 'lucide-react';
+import { ArrowRight, Check, KeyRound, LogOut, Mail, MonitorSmartphone, Moon, Palette, ShieldCheck, Sun, Trash2, UserRound, X } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from 'react';
+import { Link } from 'react-router-dom';
 import { NAME_MAX } from '../constants';
 import { useAuth } from '../context/AuthContext';
 import { useTheme, type ThemeChoice } from '../context/ThemeContext';
 import { teamService } from '../services/teams';
-import type { Team, TeamMember, User } from '../types';
+import type { Team, User } from '../types';
 import { circleReveal } from '../utils/circleReveal';
 import { shake } from '../utils/dom';
 import Avatar, { initials } from './Avatar';
@@ -19,21 +20,19 @@ interface Props {
   user: User;
   /** The teams you're in (null while loading). The ones you own must be handed over before deleting the account. */
   teams: Team[] | null;
-  /** Reloads the teams (after handing one over or deleting it). */
-  onTeamsChanged: () => Promise<void>;
   /** Guests: opens "Save your account". */
   onSaveAccount: () => void;
 }
 
 /** Settings: your profile, the look, your password, logging out everywhere, and deleting the account. */
-export default function SettingsPage({ user, teams, onTeamsChanged, onSaveAccount }: Props) {
+export default function SettingsPage({ user, teams, onSaveAccount }: Props) {
   return (
     <div className="team-home settings">
       <ProfileCard user={user} />
       <AppearanceCard />
       <PasswordCard user={user} onSaveAccount={onSaveAccount} />
       {!user.isGuest && <SessionsCard />}
-      <DeleteCard user={user} teams={teams} onTeamsChanged={onTeamsChanged} />
+      <DeleteCard user={user} teams={teams} />
     </div>
   );
 }
@@ -433,7 +432,7 @@ function SessionsCard() {
 
 // ──────────────────────────────────────────────────────── Delete account ────
 
-function DeleteCard({ user, teams, onTeamsChanged }: { user: User; teams: Team[] | null; onTeamsChanged: () => Promise<void> }) {
+function DeleteCard({ user, teams }: { user: User; teams: Team[] | null }) {
   const { deleteAccount } = useAuth();
   const [typed, setTyped] = useState('');
   const [busy, setBusy] = useState(false);
@@ -470,11 +469,24 @@ function DeleteCard({ user, teams, onTeamsChanged }: { user: User; teams: Team[]
         <div className="handover">
           <p className="settings-text">
             <strong>First, hand over or delete {owned.length === 1 ? 'the team you own' : `the ${owned.length} teams you own`}.</strong>{' '}
-            The person you pick becomes the owner, with the invite link and every task given in the team. You stay in as a member.
+            On the team’s page, press <strong>Hand over</strong> in the “Team owner” box to make a member the owner (you stay in as
+            a member), or <strong>Delete team</strong> at the bottom.
           </p>
           <ul className="handover-list">
             {owned.map((t) => (
-              <HandOverRow key={t.id} team={t} onChanged={onTeamsChanged} onError={setError} />
+              <li key={t.id} className="handover-row">
+                <span className="team-badge" aria-hidden="true">{initials(t.name) || '?'}</span>
+                <div className="handover-info">
+                  <strong>{t.name}</strong>
+                  <span className="muted">
+                    {t.memberCount - 1 === 0 ? 'Only you' : `You and ${t.memberCount - 1} ${t.memberCount - 1 === 1 ? 'member' : 'members'}`}
+                  </span>
+                </div>
+                <Link to={`/team/${t.id}`} className="btn btn-ghost btn-sm">
+                  <span>Open team</span>
+                  <ArrowRight size={15} />
+                </Link>
+              </li>
             ))}
           </ul>
         </div>
@@ -502,92 +514,5 @@ function DeleteCard({ user, teams, onTeamsChanged }: { user: User; teams: Team[]
         </form>
       )}
     </Card>
-  );
-}
-
-/** A team you own: hand it to one of its members, or delete it. */
-function HandOverRow({ team, onChanged, onError }: { team: Team; onChanged: () => Promise<void>; onError: (message: string) => void }) {
-  const [members, setMembers] = useState<TeamMember[] | null>(null);
-  const [pick, setPick] = useState('');
-  const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    let live = true;
-    teamService
-      ?.members(team.id)
-      .then((all) => live && setMembers(all.filter((m) => m.role === 'member')))
-      .catch((err: unknown) => {
-        if (!live) return;
-        setMembers([]);
-        onError(errorText(err));
-      });
-    return () => {
-      live = false;
-    };
-  }, [team.id, onError]);
-
-  const chosen = members?.find((m) => m.userId === pick);
-
-  async function handOver() {
-    if (!chosen) return;
-    if (!window.confirm(`Make ${chosen.name} the owner of “${team.name}”?\n\nThey get the invite link and every task given in the team. You stay in the team as a member.`)) return;
-    setBusy(true);
-    try {
-      await teamService!.handOver(team.id, chosen.userId);
-      await onChanged(); // the team isn't yours any more, so it leaves this list
-    } catch (err) {
-      onError(errorText(err));
-      setBusy(false);
-    }
-  }
-
-  async function remove() {
-    const others = team.memberCount - 1;
-    const who = others > 0 ? `${others} other ${others === 1 ? 'person' : 'people'} will lose access too. ` : '';
-    if (!window.confirm(`Delete “${team.name}”?\n\n${who}This can’t be undone.`)) return;
-    setBusy(true);
-    try {
-      await teamService!.remove(team.id);
-      await onChanged();
-    } catch (err) {
-      onError(errorText(err));
-      setBusy(false);
-    }
-  }
-
-  return (
-    <li className="handover-row">
-      <span className="team-badge" aria-hidden="true">{initials(team.name) || '?'}</span>
-      <div className="handover-info">
-        <strong>{team.name}</strong>
-        <span className="muted">
-          {team.memberCount - 1 === 0 ? 'Only you' : `You and ${team.memberCount - 1} ${team.memberCount - 1 === 1 ? 'member' : 'members'}`}
-        </span>
-      </div>
-      <div className="handover-actions">
-        {members === null ? (
-          <span className="btn-spinner" aria-label="Loading members" />
-        ) : members.length > 0 ? (
-          <>
-            <select className="select" value={pick} onChange={(e) => setPick(e.target.value)} aria-label={`New owner of ${team.name}`} disabled={busy}>
-              <option value="">Hand over to…</option>
-              {members.map((m) => (
-                <option key={m.userId} value={m.userId}>{m.name}</option>
-              ))}
-            </select>
-            <button type="button" className="btn btn-primary" onClick={() => void handOver()} disabled={!chosen || busy}>
-              <Crown size={15} />
-              <span>Hand over</span>
-            </button>
-          </>
-        ) : (
-          <span className="muted handover-none">Nobody to hand it to</span>
-        )}
-        <button type="button" className="btn btn-ghost btn-danger-ghost" onClick={() => void remove()} disabled={busy}>
-          <Trash2 size={15} />
-          <span>Delete team</span>
-        </button>
-      </div>
-    </li>
   );
 }

@@ -6,6 +6,7 @@ import { useTeamDetails } from '../hooks/useTeams';
 import { inviteUrl, teamService } from '../services/teams';
 import type { Team, TeamInvite, TeamMember, User } from '../types';
 import { initials } from './Avatar';
+import HandOverModal from './HandOverModal';
 import { confirmRemove, MemberRow, OnlineTag, OrderSelect, sortMembers, useMemberOrder, when } from './MemberList';
 import TeamNameModal from './TeamNameModal';
 
@@ -29,6 +30,7 @@ export default function TeamPage({ user, team, onTeamsChanged, tasks }: Props) {
   const isOwner = team.role === 'owner';
   const { members, setMembers, invite, setInvite, error, setError, reload } = useTeamDetails(team.id, isOwner);
   const [renaming, setRenaming] = useState(false);
+  const [handingOver, setHandingOver] = useState(false);
   const [busy, setBusy] = useState(false);
   const [order, setOrder] = useMemberOrder();
   const owner = members?.find((m) => m.role === 'owner');
@@ -36,6 +38,7 @@ export default function TeamPage({ user, team, onTeamsChanged, tasks }: Props) {
   const sorted = members ? sortMembers(members, order) : [];
   const shown = sorted.slice(0, PREVIEW_COUNT);
   const memberCount = members ? sorted.length : Math.max(team.memberCount - 1, 0);
+  const others = sorted.filter((m) => m.role === 'member'); // who the team can be handed to
   // Online dots for the people on screen: the owner and the members shown here.
   const online = useOnline([team.ownerId, ...shown.map((m) => m.userId)]);
   const ownerOnline = online.has(team.ownerId);
@@ -119,6 +122,13 @@ export default function TeamPage({ user, team, onTeamsChanged, tasks }: Props) {
             {isOwner && <span className="you-tag">You</span>}
           </strong>
           <span className="owner-sub">Made the team {when(team.createdAt)}</span>
+          {/* The one place to hand the team over (picked from a preview, 18 Dec 2026). Only once someone else is in it. */}
+          {isOwner && others.length > 0 && (
+            <button type="button" className="btn btn-ghost btn-sm owner-handover" onClick={() => setHandingOver(true)} disabled={busy}>
+              <Crown size={14} />
+              <span>Hand over</span>
+            </button>
+          )}
           {ownerOnline && <OnlineTag />}
         </div>
 
@@ -183,6 +193,18 @@ export default function TeamPage({ user, team, onTeamsChanged, tasks }: Props) {
           </button>
         )}
       </section>
+
+      {handingOver && (
+        <HandOverModal
+          team={team}
+          members={others}
+          onClose={() => setHandingOver(false)}
+          onDone={async () => {
+            await onTeamsChanged(); // you're a member now: the page redraws as a member's
+            await reload();
+          }}
+        />
+      )}
 
       {renaming && (
         <TeamNameModal

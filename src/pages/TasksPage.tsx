@@ -94,6 +94,7 @@ export default function TasksPage({ user }: { user: User }) {
     give,
     update: updateTeamTask,
     remove: removeTeamTask,
+    removeMany: removeTeamTasks,
   } = useTeamTasks(user.id, inTeams);
   const [teamWindow, setTeamWindow] = useState<TeamWindow | null>(null);
   const windowTask = teamWindow?.kind === 'task' ? (teamTasks?.find((t) => t.id === teamWindow.id) ?? null) : null;
@@ -154,6 +155,16 @@ export default function TasksPage({ user }: { user: User }) {
     setTeamWindow(null); // first, so the window doesn't see its task vanish and say it was deleted elsewhere
     await removeTeamTask(task.id);
   }
+
+  // "Delete all" at the end of a list's Done row (the owner): the done tasks you gave there, after asking once.
+  async function deleteDoneTeamTasks(done: TeamTask[]) {
+    const n = done.length;
+    if (!window.confirm(`Delete all ${n} done task${n === 1 ? '' : 's'}?\n\nThe people who did them won’t see them any more. This can’t be undone.`)) return;
+    const ids = done.map((t) => t.id);
+    if (teamWindow?.kind === 'task' && ids.includes(teamWindow.id)) setTeamWindow(null); // first, like a single delete
+    await removeTeamTasks(ids);
+  }
+  const onDeleteDone = (done: TeamTask[]) => void reportTeam(deleteDoneTeamTasks(done));
 
   /** The same handlers for every team task list. */
   const teamListProps = {
@@ -461,7 +472,7 @@ export default function TasksPage({ user }: { user: User }) {
         )}
 
         {onSettings ? (
-          <SettingsPage user={user} teams={teams} onTeamsChanged={reloadTeams} onSaveAccount={() => setSavingAccount(true)} />
+          <SettingsPage user={user} teams={teams} onSaveAccount={() => setSavingAccount(true)} />
         ) : mode === 'team' ? (
           !teamService ? (
             <div className="empty">
@@ -526,6 +537,7 @@ export default function TasksPage({ user }: { user: User }) {
                       {...teamListProps}
                       tasks={byMeTasks}
                       showTeam={ownedTeams.length > 1}
+                      onDeleteDone={onDeleteDone}
                       title={
                         <>
                           <Send size={17} />
@@ -548,6 +560,7 @@ export default function TasksPage({ user }: { user: User }) {
                     <TeamTaskList
                       {...teamListProps}
                       tasks={teamTasks?.filter((t) => t.teamId === currentTeam.id) ?? null}
+                      onDeleteDone={currentTeam.role === 'owner' ? onDeleteDone : undefined}
                       title={
                         <>
                           <ListChecks size={17} />

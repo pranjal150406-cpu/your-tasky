@@ -1,4 +1,4 @@
-import { ChevronDown, ClipboardList } from 'lucide-react';
+import { ChevronDown, ClipboardList, Trash2 } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import type { TaskStatus, TeamTask } from '../types';
 import { sortTeamTasks } from '../utils/teamTasks';
@@ -20,10 +20,12 @@ interface Props {
   onOpen: (task: TeamTask) => void;
   onStatus: (task: TeamTask, status: TaskStatus) => void;
   onDelete: (task: TeamTask) => void;
+  /** The owner: deletes all the done tasks they gave in this list (the button at the end of the "Done" row). */
+  onDeleteDone?: (tasks: TeamTask[]) => void;
 }
 
 /** A card with team tasks: the open ones first (in the order that needs you most), then "Done" folded away. */
-export default function TeamTaskList({ tasks, userId, now, title, empty, showTeam, action, onOpen, onStatus, onDelete }: Props) {
+export default function TeamTaskList({ tasks, userId, now, title, empty, showTeam, action, onOpen, onStatus, onDelete, onDeleteDone }: Props) {
   const [showDone, setShowDone] = useState(false);
   const viewerOf = (t: TeamTask) => (t.ownerId === userId ? 'owner' : 'member');
   // A list holds either tasks you gave or tasks given to you (a team page shows one or the other), so sort for that.
@@ -31,6 +33,7 @@ export default function TeamTaskList({ tasks, userId, now, title, empty, showTea
   const sorted = tasks ? sortTeamTasks(tasks, viewer, now) : [];
   const open = sorted.filter((t) => t.status !== 'done');
   const done = sorted.filter((t) => t.status === 'done');
+  const doneByYou = done.filter((t) => t.ownerId === userId); // only the owner who gave a task can delete it
 
   const item = (t: TeamTask) => (
     <TeamTaskItem
@@ -71,16 +74,29 @@ export default function TeamTaskList({ tasks, userId, now, title, empty, showTea
           )}
           {done.length > 0 && (
             <>
-              <button
-                type="button"
-                className={`done-toggle ${showDone ? 'open' : ''}`}
-                onClick={() => setShowDone((v) => !v)}
-                aria-expanded={showDone}
-              >
-                <ChevronDown size={16} />
-                <span>Done</span>
-                <span className="team-count">{done.length}</span>
-              </button>
+              <div className="done-head">
+                <button
+                  type="button"
+                  className={`done-toggle ${showDone ? 'open' : ''}`}
+                  onClick={() => setShowDone((v) => !v)}
+                  aria-expanded={showDone}
+                >
+                  <ChevronDown size={16} />
+                  <span>Done</span>
+                  <span className="team-count">{done.length}</span>
+                </button>
+                {onDeleteDone && doneByYou.length > 0 && (
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-danger-ghost btn-sm done-delete"
+                    onClick={() => onDeleteDone(doneByYou)}
+                    title={`Delete all ${doneByYou.length} done task${doneByYou.length === 1 ? '' : 's'}`}
+                  >
+                    <Trash2 size={14} />
+                    <span>Delete all</span>
+                  </button>
+                )}
+              </div>
               {showDone && <ul className="task-list">{done.map(item)}</ul>}
             </>
           )}

@@ -113,6 +113,19 @@ function cloudTeamTasks(client: Client) {
       if (error) fail(error, client);
       if (!data?.length) throw new Error('Only the team owner can delete this task.');
     },
+
+    /** Owner only: deletes several tasks at once ("Delete all" next to Done). Resolves to how many went. */
+    async removeMany(ids: string[]): Promise<number> {
+      let gone = 0;
+      // The ids go in the web address, so send them 100 at a time (a long list could make it too long).
+      for (let i = 0; i < ids.length; i += 100) {
+        const { data, error } = await client.from('tasks').delete().in('id', ids.slice(i, i + 100)).select('id');
+        if (error) fail(error, client);
+        gone += data?.length ?? 0;
+      }
+      if (ids.length && !gone) throw new Error('Only the team owner can delete these tasks.');
+      return gone;
+    },
   };
 }
 

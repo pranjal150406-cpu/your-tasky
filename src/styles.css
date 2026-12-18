@@ -2947,11 +2947,21 @@ kbd {
   color: var(--text-subtle);
 }
 /* "▸ Done 4": finished tasks, folded away. */
+/* The "Done" row: fold/unfold on the left, the owner's "Delete all" on the right. */
+.done-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 14px 0 8px;
+}
+.done-delete {
+  flex-shrink: 0;
+}
 .done-toggle {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  margin: 14px 0 8px;
   padding: 4px 8px 4px 4px;
   border-radius: var(--radius-sm);
   color: var(--text-muted);
@@ -3197,19 +3207,8 @@ kbd {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.handover-info .muted,
-.handover-none {
+.handover-info .muted {
   font-size: 12.5px;
-}
-.handover-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-.handover-actions .select {
-  min-width: 150px;
-  max-width: 220px;
 }
 /* Narrow page (phone, or a small window): buttons under the boxes, full width. */
 @container (max-width: 620px) {
@@ -3224,14 +3223,95 @@ kbd {
     white-space: normal;
     text-align: center;
   }
-  .handover-actions {
-    width: 100%;
-  }
-  .handover-actions .select {
-    flex: 1 1 100%;
-    max-width: none;
-  }
-  .handover-actions .btn {
-    flex: 1;
-  }
+}
+
+/* Read by screen readers, not shown. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ───────── Hand over a team (the "Team owner" box, and its window) ───────── */
+.owner-handover {
+  margin-top: 10px;
+}
+.handover-intro {
+  margin-bottom: 14px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.handover-pick {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.handover-option {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  cursor: pointer;
+  transition: background-color 0.15s, border-color 0.15s;
+}
+.handover-option:hover {
+  background: var(--surface-hover);
+}
+.handover-option.on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.handover-option .member-info {
+  flex: 1;
+}
+/* The round "picked" mark on the right. */
+.handover-option input {
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  border: 2px solid var(--text-subtle);
+  border-radius: 50%;
+  appearance: none;
+  cursor: pointer;
+  transition: border-width 0.15s, border-color 0.15s;
+}
+.handover-option input:checked {
+  border: 5px solid var(--accent);
+}
+.handover-option input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.handover-warn {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 14px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--text-muted);
+  font-size: 12.5px;
+  line-height: 1.45;
+  animation: fade-in 0.2s ease;
+}
+.handover-warn svg {
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+.handover-pick ~ .form-error {
+  margin-top: 14px;
 }
