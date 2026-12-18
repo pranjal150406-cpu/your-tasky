@@ -1,5 +1,5 @@
-import { ArrowRight, Check, Copy, Crown, Link2, LogOut, Pencil, RefreshCw, Share2, Sparkles, Trash2, X } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { ArrowRight, Check, Copy, Crown, Link2, LogOut, Pencil, RefreshCw, Share2, Trash2, X } from 'lucide-react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useOnline } from '../hooks/usePresence';
 import { useTeamDetails } from '../hooks/useTeams';
@@ -19,10 +19,12 @@ interface Props {
   team: Team;
   /** Reloads the list of teams (after a rename, someone leaving, …). */
   onTeamsChanged: () => Promise<void>;
+  /** The team's tasks (drawn by TasksPage, which also has the task windows). They come first on the page. */
+  tasks: ReactNode;
 }
 
-/** One team: the people in it, its invite link (owner), and rename / delete / leave. */
-export default function TeamPage({ user, team, onTeamsChanged }: Props) {
+/** One team: its tasks, the people in it, its invite link (owner), and rename / delete / leave. */
+export default function TeamPage({ user, team, onTeamsChanged, tasks }: Props) {
   const navigate = useNavigate();
   const isOwner = team.role === 'owner';
   const { members, setMembers, invite, setInvite, error, setError, reload } = useTeamDetails(team.id, isOwner);
@@ -51,7 +53,13 @@ export default function TeamPage({ user, team, onTeamsChanged }: Props) {
   }
 
   async function leave() {
-    if (!window.confirm(`Leave “${team.name}”?\n\nTo come back, you’ll need the invite link again.`)) return;
+    if (
+      !window.confirm(
+        `Leave “${team.name}”?\n\nTo come back, you’ll need the invite link again. The tasks ${team.ownerName} gave you stay in the team, and are yours again if you come back.`,
+      )
+    ) {
+      return;
+    }
     setBusy(true);
     try {
       await teamService!.removeMember(team.id, user.id);
@@ -88,6 +96,9 @@ export default function TeamPage({ user, team, onTeamsChanged }: Props) {
           </button>
         </div>
       )}
+
+      {/* Tasks first: they're what you come here for (decided 18 Dec 2026). */}
+      {tasks}
 
       {/* The owner on the left (on top on phones), the members on the right. */}
       <section className="team-card team-people" aria-label="People in this team">
@@ -147,15 +158,6 @@ export default function TeamPage({ user, team, onTeamsChanged }: Props) {
           )}
         </div>
       </section>
-
-      <p className="team-soon">
-        <Sparkles size={16} />
-        <span>
-          {isOwner
-            ? 'Next update: give tasks to the people in this team.'
-            : `Next update: tasks from ${team.ownerName} will show up here.`}
-        </span>
-      </p>
 
       {/* The invite link sits near the bottom: the people come first (decided 17 Dec 2026). */}
       {isOwner && invite && (

@@ -1,0 +1,130 @@
+import { Check, Send, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { MEMBER_STATUSES, PRIORITY_LABELS, STATUS_LABELS } from '../constants';
+import type { TaskStatus, TeamTask } from '../types';
+import { formatDateTime } from '../utils/dates';
+import { teamTaskState } from '../utils/teamTasks';
+
+interface Props {
+  task: TeamTask;
+  now: Date;
+  onClose: () => void;
+  /** Saves a new status straight away. */
+  onStatus: (status: TaskStatus) => Promise<void>;
+}
+
+/**
+ * The member's window for a task given to them: everything the owner wrote, and where it stands.
+ * They can't change the details, only move it along: To do → In progress → Submitted (and take a
+ * submission back while the owner hasn't checked it). Only the owner marks it Done.
+ */
+export default function TeamTaskDetails({ task, now, onClose, onStatus }: Props) {
+  const [saving, setSaving] = useState<TaskStatus | null>(null);
+  const [error, setError] = useState('');
+  const state = teamTaskState(task, now);
+  const done = task.status === 'done';
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  async function choose(status: TaskStatus) {
+    if (status === task.status || saving) return;
+    setError('');
+    setSaving(status);
+    try {
+      await onStatus(status);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Something went wrong.');
+    } finally {
+      setSaving(null);
+    }
+  }
+
+  const rows: [string, string][] = [
+    ['Team', task.teamName],
+    ['Priority', PRIORITY_LABELS[task.priority]],
+    ...(task.startDate ? [['Starts', formatDateTime(task.startDate)] as [string, string]] : []),
+    ['Due', task.dueDate ? formatDateTime(task.dueDate) : 'No due date'],
+    ['Given', formatDateTime(task.createdAt)],
+    ...(task.submittedAt ? [['Submitted', formatDateTime(task.submittedAt)] as [string, string]] : []),
+    ...(task.completedAt ? [['Done', formatDateTime(task.completedAt)] as [string, string]] : []),
+  ];
+
+  return (
+    <div className="modal-overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="modal" role="dialog" aria-modal="true" aria-labelledby="team-task-title">
+        <header className="modal-header">
+          <h2 id="team-task-title" className="details-from">Task from {task.ownerName}</h2>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close">
+            <X size={18} />
+          </button>
+        </header>
+
+        <div className="modal-body">
+          <div>
+            <p className="details-title">{task.title}</p>
+            {task.description ? (
+              <p className="details-text">{task.description}</p>
+            ) : (
+              <p className="details-text muted">No details.</p>
+            )}
+          </div>
+
+          <dl className="timeline-info details-info">
+            {rows.map(([label, value]) => (
+              <div key={label} className={label === 'Due' && state === 'overdue' ? 'overdue' : undefined}>
+                <dt>{label}</dt>
+                <dd>{label === 'Due' && state === 'overdue' ? `Overdue · ${value}` : value}</dd>
+              </div>
+            ))}
+          </dl>
+
+          <div className="field">
+            <span className="label">Status</span>
+            {done ? (
+              <p className="details-done">
+                <Check size={16} />
+                <span>Done: {task.ownerName} checked it. Only they can open it again.</span>
+              </p>
+            ) : (
+              <>
+                <div className="segmented" role="group" aria-label="Status">
+                  {MEMBER_STATUSES.map((s) => (
+                    <button
+                      type="button"
+                      key={s}
+                      className={task.status === s ? `active status-${s}` : ''}
+                      aria-pressed={task.status === s}
+                      disabled={Boolean(saving)}
+                      onClick={() => void choose(s)}
+                    >
+                      {saving === s ? <span className="btn-spinner" /> : s === 'submitted' ? <Send size={13} /> : null}
+                      {STATUS_LABELS[s]}
+                    </button>
+                  ))}
+                </div>
+                <span className="field-hint">
+                  {task.status === 'submitted'
+                    ? `${task.ownerName} will check it and mark it Done, or send it back. Changed your mind? Pick In progress.`
+                    : `Finished? Pick Submitted, and ${task.ownerName} will check it.`}
+                </span>
+              </>
+            )}
+          </div>
+
+          {error && <p className="form-error">{error}</p>}
+        </div>
+
+        <footer className="modal-footer">
+          <div className="spacer" />
+          <button type="button" className="btn btn-ghost" onClick={onClose}>
+            Close
+          </button>
+        </footer>
+      </div>
+    </div>
+  );
+}

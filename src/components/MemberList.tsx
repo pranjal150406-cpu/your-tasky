@@ -71,7 +71,7 @@ export function OrderSelect({ order, onChange }: { order: MemberOrder; onChange:
 /** Asks the owner before removing someone. */
 export function confirmRemove(teamName: string, member: TeamMember): boolean {
   return window.confirm(
-    `Remove ${member.name} from “${teamName}”?\n\nIf they still have the invite link, they could join again. Press “New link” on the team page afterwards to stop that.`,
+    `Remove ${member.name} from “${teamName}”?\n\nThe tasks you gave them stay in the team: you can give them to someone else. If they still have the invite link, they could join again (and get those tasks back). Press “New link” on the team page afterwards to stop that.`,
   );
 }
 

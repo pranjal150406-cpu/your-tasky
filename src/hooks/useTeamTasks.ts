@@ -1,0 +1,94 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { teamTaskService, watchTeamTasks, type TeamTaskChanges } from '../services/teamTasks';
+import type { TaskInput, TeamTask } from '../types';
+
+/** Changes that come in quick succession (e.g. several tasks given at once) are loaded together. */
+const RELOAD_DELAY_MS = 300;
+
+/**
+ * Your team tasks: the ones you gave (as a team owner) and the ones given to you, from every team.
+ * Loads while you're in at least one team (`enabled`), in Personal mode too, so the counts in the sidebar
+ * are ready when you switch. Stays up to date by itself: the database says when something changed
+ * (live updates), and it loads again whenever you come back to the tab.
+ * `tasks` is null until the first load finishes.
+ */
+export function useTeamTasks(userId: string, enabled: boolean) {
+  const [tasks, setTasks] = useState<TeamTask[] | null>(null);
+  const [error, setError] = useState('');
+  const latest = useRef(0); // only the newest load may update the list
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+
+  const reload = useCallback(async () => {
+    if (!teamTaskService) return;
+    const id = ++latest.current;
+    try {
+      const list = await teamTaskService.list();
+      if (id !== latest.current) return;
+      setTasks(list);
+      setError('');
+    } catch (err) {
+      if (id !== latest.current) return;
+      setError(err instanceof Error ? err.message : 'Couldn’t load the team tasks.');
+      setTasks((prev) => prev ?? []);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!enabled || !teamTaskService) {
+      latest.current++; // a load still on its way is no longer wanted
+      setTasks(null);
+      return;
+    }
+    void reload();
+    const reloadSoon = () => {
+      clearTimeout(timer.current);
+      timer.current = setTimeout(() => void reload(), RELOAD_DELAY_MS);
+    };
+    const onVisible = () => document.visibilityState === 'visible' && void reload();
+    document.addEventListener('visibilitychange', onVisible);
+    const stopWatching = watchTeamTasks(userId, reloadSoon);
+    return () => {
+      clearTimeout(timer.current);
+      document.removeEventListener('visibilitychange', onVisible);
+      stopWatching();
+    };
+  }, [enabled, userId, reload]);
+
+  /** The owner gives a task to someone in the team. */
+  const give = useCallback(
+    async (teamId: string, assigneeId: string, input: TaskInput) => {
+      await teamTaskService!.give(teamId, assigneeId, input);
+      await reload();
+    },
+    [reload],
+  );
+
+  /**
+   * The owner changes a task, or the member moves it along. A status change shows straight away;
+   * if the database says no, the list goes back to how it was (from a fresh load) and the error is thrown.
+   */
+  const update = useCallback(
+    async (id: string, changes: TeamTaskChanges) => {
+      const { status } = changes;
+      if (status) setTasks((prev) => prev?.map((t) => (t.id === id ? { ...t, status } : t)) ?? prev);
+      try {
+        await teamTaskService!.update(id, changes);
+      } finally {
+        await reload();
+      }
+    },
+    [reload],
+  );
+
+  /** Owner only. */
+  const remove = useCallback(
+    async (id: string) => {
+      await teamTaskService!.remove(id);
+      setTasks((prev) => prev?.filter((t) => t.id !== id) ?? prev);
+      void reload();
+    },
+    [reload],
+  );
+
+  return { tasks, error, setError, reload, give, update, remove };
+}

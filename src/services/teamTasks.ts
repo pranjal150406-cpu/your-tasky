@@ -1,0 +1,225 @@
+// Team mode: tasks a team owner gives to a member (see "Team tasks" in supabase/schema.sql).
+// They live in the same `tasks` table as personal tasks, with a team and the person doing it.
+// The database checks every rule (only the owner gives tasks or marks them Done, the member only moves
+// them along); the app only shows or hides the buttons.
+import { REALTIME_SUBSCRIBE_STATES, type RealtimeChannel } from '@supabase/supabase-js';
+import type { Priority, TaskInput, TaskStatus, TeamTask } from '../types';
+import { supabase } from './supabase';
+import { fail as teamFail } from './teams';
+
+type Client = NonNullable<typeof supabase>;
+
+/** What the owner can change on a team task (the member only changes `status`). */
+export type TeamTaskChanges = Partial<TaskInput> & { assigneeId?: string };
+
+interface TeamTaskRow {
+  id: string;
+  team_id: string;
+  team_name: string;
+  owner_id: string;
+  owner_name: string;
+  assignee_id: string | null;
+  assignee_name: string | null;
+  assignee_in_team: boolean;
+  title: string;
+  description: string;
+  status: TaskStatus;
+  priority: Priority;
+  start_date: string | null;
+  due_date: string | null;
+  submitted_at: string | null;
+  completed_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+// Postgres sends "2026-12-05T06:00:00+00:00"; the app compares dates as ISO strings, so normalise.
+const iso = (v: string | null) => (v ? new Date(v).toISOString() : null);
+
+function fromRow(r: TeamTaskRow): TeamTask {
+  return {
+    id: r.id,
+    userId: r.owner_id,
+    teamId: r.team_id,
+    teamName: r.team_name,
+    ownerId: r.owner_id,
+    ownerName: r.owner_name,
+    assigneeId: r.assignee_id,
+    assigneeName: r.assignee_name,
+    assigneeInTeam: r.assignee_in_team,
+    title: r.title,
+    description: r.description,
+    status: r.status,
+    priority: r.priority,
+    startDate: iso(r.start_date),
+    dueDate: iso(r.due_date),
+    submittedAt: iso(r.submitted_at),
+    completedAt: iso(r.completed_at),
+    createdAt: iso(r.created_at)!,
+    updatedAt: iso(r.updated_at)!,
+  };
+}
+
+function toRow(changes: TeamTaskChanges): Record<string, unknown> {
+  const row: Record<string, unknown> = {};
+  if (changes.title !== undefined) row.title = changes.title;
+  if (changes.description !== undefined) row.description = changes.description;
+  if (changes.status !== undefined) row.status = changes.status;
+  if (changes.priority !== undefined) row.priority = changes.priority;
+  if (changes.startDate !== undefined) row.start_date = changes.startDate;
+  if (changes.dueDate !== undefined) row.due_date = changes.dueDate;
+  if (changes.assigneeId !== undefined) row.assignee_id = changes.assigneeId;
+  return row;
+}
+
+function fail(error: { message: string; code?: string }, client: Client): never {
+  // The function or columns aren't there: schema.sql hasn't been run since Team mode step 3.
+  if (error.code === 'PGRST202' || error.code === 'PGRST204' || error.code === '42703' || error.code === '42883') {
+    throw new Error('Giving tasks isn’t set up in the database yet. Run supabase/schema.sql again in Supabase’s SQL Editor.');
+  }
+  return teamFail(error, client);
+}
+
+function cloudTeamTasks(client: Client) {
+  return {
+    /** The team tasks you gave and the ones given to you, oldest first, with the names to show. */
+    async list(): Promise<TeamTask[]> {
+      const { data, error } = await client.rpc('team_tasks');
+      if (error) fail(error, client);
+      return ((data ?? []) as TeamTaskRow[]).map(fromRow);
+    },
+
+    /** The owner gives a task to a member of the team. It starts at To do. */
+    async give(teamId: string, assigneeId: string, input: TaskInput): Promise<void> {
+      const { error } = await client
+        .from('tasks')
+        // No status: a new team task always starts at To do.
+        .insert({ ...toRow({ ...input, status: undefined }), team_id: teamId, assignee_id: assigneeId })
+        .select('id');
+      if (error) fail(error, client);
+    },
+
+    /** The owner changes anything; the member only the status. */
+    async update(id: string, changes: TeamTaskChanges): Promise<void> {
+      const { data, error } = await client.from('tasks').update(toRow(changes)).eq('id', id).select('id');
+      if (error) fail(error, client);
+      // The security rules quietly skip tasks you can't change any more (deleted, or you left the team).
+      if (!data?.length) throw new Error('This task isn’t there any more. It may have been deleted, or you’re no longer in the team.');
+    },
+
+    /** Owner only. */
+    async remove(id: string): Promise<void> {
+      const { data, error } = await client.from('tasks').delete().eq('id', id).select('id');
+      if (error) fail(error, client);
+      if (!data?.length) throw new Error('Only the team owner can delete this task.');
+    },
+  };
+}
+
+export type TeamTaskService = ReturnType<typeof cloudTeamTasks>;
+
+/** Team tasks need cloud accounts, so with no Supabase keys this is null. */
+export const teamTaskService: TeamTaskService | null = supabase ? cloudTeamTasks(supabase) : null;
+
+/*
+ * Live updates. When a team task you're on is given, changed or deleted, the database sends a short
+ * "tasks_changed" message to your own private channel, 'tasks:<your id>' (only you can listen to it).
+ * The message only says that something changed; the app then loads the tasks again.
+ *
+ * One channel for the whole page, shared and counted here (outside React), because Supabase hands back
+ * the same channel object for the same name: React's double start-up in development must not open and
+ * close it twice. A channel nobody needs stays open a few seconds, in case the page wants it straight back.
+ */
+const KEEP_OPEN_MS = 5000;
+const RETRY_FIRST_MS = 2000;
+const RETRY_MAX_MS = 60 * 1000;
+
+let channel: RealtimeChannel | null = null;
+let channelUser: string | null = null;
+let users = 0;
+let joinedBefore = false;
+let joinedAt = 0;
+let retries = 0;
+let closeTimer: ReturnType<typeof setTimeout> | undefined;
+let retryTimer: ReturnType<typeof setTimeout> | undefined;
+let closing: Promise<unknown> | null = null;
+const listeners = new Set<() => void>();
+
+const tellListeners = () => listeners.forEach((listener) => listener());
+
+function connect(userId: string) {
+  const ch = supabase!.channel(`tasks:${userId}`, { config: { private: true } });
+  channel = ch;
+  ch.on('broadcast', { event: 'tasks_changed' }, tellListeners).subscribe((status, err) => {
+    if (channel !== ch) return;
+    if (status === REALTIME_SUBSCRIBE_STATES.SUBSCRIBED) {
+      // Back after a break (lost connection, closed channel): changes may have been missed, so load again.
+      if (joinedBefore) tellListeners();
+      joinedBefore = true;
+      joinedAt = Date.now();
+      return;
+    }
+    if (status === REALTIME_SUBSCRIBE_STATES.CHANNEL_ERROR && /unauthori[sz]ed|permission/i.test(err?.message ?? '')) {
+      // Supabase said no: the rules aren't in the database yet. Retrying won't help (the next page load tries again);
+      // the page still loads the tasks again whenever you come back to it.
+      channel = null;
+      void supabase!.removeChannel(ch);
+      return;
+    }
+    if (status === REALTIME_SUBSCRIBE_STATES.CLOSED) {
+      // Closed from Supabase's side (our own closes never get here), e.g. the login ran out before it could be
+      // renewed. It won't come back by itself, so open a fresh one in a moment (waiting longer each time).
+      channel = null;
+      if (Date.now() - joinedAt > RETRY_MAX_MS) retries = 0; // it had been fine for a while
+      const wait = Math.min(RETRY_FIRST_MS * 2 ** retries, RETRY_MAX_MS);
+      retries++;
+      retryTimer = setTimeout(() => {
+        if (!channel && users > 0 && channelUser === userId) connect(userId);
+      }, wait);
+    }
+    // A lost connection or a slow join (CHANNEL_ERROR, TIMED_OUT) comes back on its own: Supabase retries.
+  });
+}
+
+function stop() {
+  clearTimeout(closeTimer);
+  clearTimeout(retryTimer);
+  const ch = channel;
+  channel = null;
+  channelUser = null;
+  joinedBefore = false;
+  retries = 0;
+  if (ch) {
+    const done: Promise<unknown> = supabase!.removeChannel(ch).finally(() => {
+      if (closing === done) closing = null;
+    });
+    closing = done;
+  }
+}
+
+/** Calls `onChange` whenever one of your team tasks changes (on any device). Returns a function that stops it. */
+export function watchTeamTasks(userId: string, onChange: () => void): () => void {
+  if (!supabase) return () => {};
+  listeners.add(onChange);
+  users++;
+  clearTimeout(closeTimer);
+  if (channelUser !== userId) {
+    if (channelUser) stop(); // someone else logged in on this page
+    channelUser = userId;
+    // If the old channel with this name is still closing, wait for it: Supabase would hand it back.
+    const start = () => {
+      if (channelUser === userId && users > 0 && !channel) connect(userId);
+    };
+    if (closing) void closing.then(start, start);
+    else start();
+  }
+  return () => {
+    listeners.delete(onChange);
+    users = Math.max(0, users - 1);
+    if (users > 0) return;
+    clearTimeout(closeTimer);
+    closeTimer = setTimeout(() => {
+      if (users === 0) stop();
+    }, KEEP_OPEN_MS);
+  };
+}

@@ -1,13 +1,15 @@
-import { ArrowUpDown, Check, ChevronsRight, ClipboardList, Flag, ListFilter, Menu, Plus, Search, ShieldCheck, Trash2, UserRound, UsersRound, X } from 'lucide-react';
+import { ArrowUpDown, Check, ChevronsRight, ClipboardList, Flag, Inbox, ListChecks, ListFilter, Menu, Plus, Search, Send, ShieldCheck, Trash2, UserRound, UsersRound, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useMatch, useNavigate } from 'react-router-dom';
 import { modeOf, type Mode } from '../components/ModeSwitch';
 import ProfileModal from '../components/ProfileModal';
 import SaveAccountModal from '../components/SaveAccountModal';
-import Sidebar, { VIEWS } from '../components/Sidebar';
+import Sidebar, { VIEWS, type TeamTaskCounts } from '../components/Sidebar';
 import TaskItem from '../components/TaskItem';
-import TaskModal from '../components/TaskModal';
+import TaskModal, { type GiveChoice } from '../components/TaskModal';
 import TeamHome from '../components/TeamHome';
+import TeamTaskDetails from '../components/TeamTaskDetails';
+import TeamTaskList from '../components/TeamTaskList';
 import TeamMembersPage from '../components/TeamMembersPage';
 import TeamNameModal from '../components/TeamNameModal';
 import TeamPage from '../components/TeamPage';
@@ -18,14 +20,33 @@ import { useMediaQuery } from '../hooks/useMediaQuery';
 import { useNow } from '../hooks/useNow';
 import { useAnnounceOnline } from '../hooks/usePresence';
 import { useTasks } from '../hooks/useTasks';
+import { useTeamTasks } from '../hooks/useTeamTasks';
 import { useTeams } from '../hooks/useTeams';
+import type { TeamTaskChanges } from '../services/teamTasks';
 import { teamService } from '../services/teams';
-import type { Priority, Task, TaskStatus, User } from '../types';
+import type { Priority, Task, TaskInput, TaskStatus, TeamTask, User } from '../types';
 import { greeting } from '../utils/dates';
 import { matchesView, sortTasks, type SortKey, type View } from '../utils/taskFilters';
+import { teamTaskState } from '../utils/teamTasks';
 
 const MOBILE_QUERY = '(max-width: 860px)';
 const COLLAPSED_KEY = 'tm.sidebarCollapsed';
+
+/** Team mode's open task window: giving a new task, or one task (the owner edits it, the member sees it). */
+type TeamWindow =
+  | { kind: 'give'; teamId: string }
+  // `opened`: the task as it was when the window opened, so saving only sends what the owner changed
+  // (not, say, an older status, if the member submitted it in the meantime).
+  | { kind: 'task'; id: string; opened: TeamTask };
+
+/** What the owner changed in the task window. */
+function teamChanges(opened: TeamTask, input: TaskInput, give?: GiveChoice): TeamTaskChanges {
+  const { status, ...details } = input;
+  const changes: TeamTaskChanges = { ...details };
+  if (status !== opened.status) changes.status = status;
+  if (give && give.assigneeId !== opened.assigneeId) changes.assigneeId = give.assigneeId;
+  return changes;
+}
 
 const EMPTY_MESSAGES: Record<View, string> = {
   all: 'No tasks yet. Add your first one to get started.',
@@ -38,20 +59,48 @@ const EMPTY_MESSAGES: Record<View, string> = {
 export default function TasksPage({ user }: { user: User }) {
   const { signOut } = useAuth();
   const navigate = useNavigate();
-  // Personal mode lives at /, Team mode at /team and /team/<team id> (switched from the top of the sidebar).
+  // Personal mode lives at /, Team mode at /team, /team/<team id>, /team/to-me ("Given to me") and
+  // /team/by-me ("Tasks I gave") (switched from the top of the sidebar).
   const mode: Mode = modeOf(useLocation().pathname);
+  const toMeMatch = useMatch('/team/to-me');
+  const byMeMatch = useMatch('/team/by-me');
+  const listPage = toMeMatch ? 'to-me' : byMeMatch ? 'by-me' : null;
   const teamPageMatch = useMatch('/team/:teamId');
   const membersPageMatch = useMatch('/team/:teamId/members'); // "See all … members"
-  const teamId = (teamPageMatch ?? membersPageMatch)?.params.teamId ?? null;
+  const teamId = listPage ? null : ((teamPageMatch ?? membersPageMatch)?.params.teamId ?? null);
   const { tasks, loading, error, setError, createTask, updateTask, deleteTask } = useTasks(user.id);
   const { teams, error: teamsError, setError: setTeamsError, reload: reloadTeams } = useTeams();
+  const inTeams = Boolean(teams?.length);
   // In a team? Then tell your teammates you're online while the app is open (the green dot).
-  useAnnounceOnline(user.id, Boolean(teams?.length));
+  useAnnounceOnline(user.id, inTeams);
   const currentTeam = teamId ? (teams?.find((t) => t.id === teamId) ?? null) : null;
+  const ownedTeams = useMemo(() => teams?.filter((t) => t.role === 'owner') ?? [], [teams]);
   const [newTeamOpen, setNewTeamOpen] = useState(false);
   // Shows a failed toggle/delete (e.g. offline) in the banner instead of failing silently.
   const report = (p: Promise<unknown>) =>
     p.catch((err: unknown) => setError(err instanceof Error ? err.message : 'Something went wrong.'));
+
+  // Team tasks: the ones you gave and the ones given to you, from all your teams (kept up to date live).
+  const {
+    tasks: teamTasks,
+    error: teamTasksError,
+    setError: setTeamTasksError,
+    give,
+    update: updateTeamTask,
+    remove: removeTeamTask,
+  } = useTeamTasks(user.id, inTeams);
+  const [teamWindow, setTeamWindow] = useState<TeamWindow | null>(null);
+  const windowTask = teamWindow?.kind === 'task' ? (teamTasks?.find((t) => t.id === teamWindow.id) ?? null) : null;
+  const reportTeam = (p: Promise<unknown>) =>
+    p.catch((err: unknown) => setTeamTasksError(err instanceof Error ? err.message : 'Something went wrong.'));
+
+  // The open task was deleted (by the owner, on another device) or you left the team: close its window.
+  useEffect(() => {
+    if (teamWindow?.kind === 'task' && teamTasks && !windowTask) {
+      setTeamWindow(null);
+      setTeamTasksError('That task isn’t there any more: it was deleted, or you’re no longer in its team.');
+    }
+  }, [teamWindow, teamTasks, windowTask, setTeamTasksError]);
 
   const [view, setView] = useState<View>('all');
   const [search, setSearch] = useState('');
@@ -76,6 +125,39 @@ export default function TasksPage({ user }: { user: User }) {
   // Ticks every minute, so tasks turn overdue (and counts update) without a refresh.
   const now = useNow();
 
+  const toMeTasks = useMemo(() => teamTasks?.filter((t) => t.assigneeId === user.id && t.ownerId !== user.id) ?? null, [teamTasks, user.id]);
+  const byMeTasks = useMemo(() => teamTasks?.filter((t) => t.ownerId === user.id) ?? null, [teamTasks, user.id]);
+  const teamCounts: TeamTaskCounts = useMemo(() => {
+    const toDo = (toMeTasks ?? []).filter((t) => t.status === 'todo' || t.status === 'in_progress');
+    return {
+      toDo: toDo.length,
+      overdue: toDo.some((t) => teamTaskState(t, now) === 'overdue'),
+      waiting: (byMeTasks ?? []).filter((t) => t.status === 'submitted').length,
+      ownsTeam: ownedTeams.length > 0,
+    };
+  }, [toMeTasks, byMeTasks, ownedTeams.length, now]);
+
+  // Where "Give a task" (and the N key) gives one: the team page you own, or your first team on "Tasks I gave".
+  const giveTeamId =
+    currentTeam?.role === 'owner' && !membersPageMatch ? currentTeam.id : listPage === 'by-me' ? (ownedTeams[0]?.id ?? null) : null;
+  const openGive = () => giveTeamId && setTeamWindow({ kind: 'give', teamId: giveTeamId });
+
+  async function deleteTeamTask(task: TeamTask) {
+    const who = task.assigneeName && task.assigneeInTeam ? `${task.assigneeName} won’t see it any more. ` : '';
+    if (!window.confirm(`Delete “${task.title}”?\n\n${who}This can’t be undone.`)) return;
+    setTeamWindow(null); // first, so the window doesn't see its task vanish and say it was deleted elsewhere
+    await removeTeamTask(task.id);
+  }
+
+  /** The same handlers for every team task list. */
+  const teamListProps = {
+    userId: user.id,
+    now,
+    onOpen: (task: TeamTask) => setTeamWindow({ kind: 'task', id: task.id, opened: task }),
+    onStatus: (task: TeamTask, status: TaskStatus) => void reportTeam(updateTeamTask(task.id, { status })),
+    onDelete: (task: TeamTask) => void reportTeam(deleteTeamTask(task)),
+  };
+
   const counts = useMemo(() => {
     return Object.fromEntries(
       VIEWS.map((v) => [v.id, tasks.filter((t) => matchesView(t, v.id, now)).length]),
@@ -96,21 +178,22 @@ export default function TasksPage({ user }: { user: User }) {
     return sortTasks(filtered, sort);
   }, [tasks, view, search, statusFilter, showStatusFilter, priorityFilter, sort, now]);
 
-  // Press "N" anywhere (outside a text field) to add a task. Personal mode only, for now.
+  // Press "N" anywhere (outside a text field) to add a task. In Team mode: to give one, where you can.
   useEffect(() => {
-    if (mode !== 'personal') return;
+    if (mode !== 'personal' && !giveTeamId) return;
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement;
       const typing = el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable;
-      const windowOpen = modalTask || savingAccount || profileOpen || newTeamOpen;
+      const windowOpen = modalTask || savingAccount || profileOpen || newTeamOpen || teamWindow;
       if (!typing && !windowOpen && e.key.toLowerCase() === 'n' && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault();
-        setModalTask('new');
+        if (mode === 'personal') setModalTask('new');
+        else if (giveTeamId) setTeamWindow({ kind: 'give', teamId: giveTeamId });
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [mode, modalTask, savingAccount, profileOpen, newTeamOpen]);
+  }, [mode, giveTeamId, modalTask, savingAccount, profileOpen, newTeamOpen, teamWindow]);
 
   // A guest has no email or password, so once they log out there's no way back into their tasks.
   const handleSignOut = () => {
@@ -167,6 +250,7 @@ export default function TasksPage({ user }: { user: User }) {
         counts={counts}
         teams={teams}
         onNewTeam={() => setNewTeamOpen(true)}
+        teamCounts={teamCounts}
         open={sidebarOpen}
         collapsed={!isMobile && sidebarCollapsed}
         onSelect={setView}
@@ -196,7 +280,23 @@ export default function TasksPage({ user }: { user: User }) {
               {greeting()}, {firstName}
               <span className="eyebrow-date"> · {today}</span>
             </p>
-            {mode === 'team' && teamId ? (
+            {mode === 'team' && listPage === 'to-me' ? (
+              <>
+                <h1>Given to me</h1>
+                <p className="muted">
+                  {teamCounts.toDo === 0 ? 'Nothing to do right now' : `${teamCounts.toDo} to do`}
+                  {toMeTasks?.some((t) => t.status === 'submitted') &&
+                    ` · ${toMeTasks.filter((t) => t.status === 'submitted').length} waiting for a check`}
+                </p>
+              </>
+            ) : mode === 'team' && listPage === 'by-me' ? (
+              <>
+                <h1>Tasks I gave</h1>
+                <p className="muted">
+                  {teamCounts.waiting === 0 ? 'Nothing waiting for your check' : `${teamCounts.waiting} waiting for your check`}
+                </p>
+              </>
+            ) : mode === 'team' && teamId ? (
               currentTeam && membersPageMatch ? (
                 <>
                   <h1 className="team-title">{currentTeam.name}</h1>
@@ -240,8 +340,18 @@ export default function TasksPage({ user }: { user: User }) {
               <span>New task</span>
             </button>
           )}
+          {mode === 'team' && giveTeamId && (
+            <button
+              className="btn btn-primary"
+              onClick={openGive}
+              title="Give a task (N)"
+            >
+              <Plus size={18} />
+              <span>Give a task</span>
+            </button>
+          )}
           {/* With no teams yet, the page's own "Make your first team" button does this instead. */}
-          {mode === 'team' && !teamId && Boolean(teams?.length) && (
+          {mode === 'team' && !teamId && !listPage && Boolean(teams?.length) && (
             <button className="btn btn-primary" onClick={() => setNewTeamOpen(true)}>
               <Plus size={18} />
               <span>New team</span>
@@ -354,14 +464,92 @@ export default function TasksPage({ user }: { user: User }) {
                   </button>
                 </div>
               )}
-              {!teamId ? (
+              {teamTasksError && (teamId || listPage) && (
+                <div className="form-error page-error" role="alert">
+                  <span>{teamTasksError}</span>
+                  <button type="button" className="icon-btn" onClick={() => setTeamTasksError('')} aria-label="Dismiss">
+                    <X size={16} />
+                  </button>
+                </div>
+              )}
+              {!teamId && !listPage ? (
                 <TeamHome user={user} teams={teams} onNewTeam={() => setNewTeamOpen(true)} onEditName={() => setProfileOpen(true)} />
               ) : !teams ? (
                 <div className="center"><div className="spinner" /></div>
+              ) : listPage && !teams.length ? (
+                <div className="empty">
+                  <UsersRound size={40} strokeWidth={1.5} />
+                  <p>You’re not in a team yet. Make one, or open an invite link from a friend.</p>
+                  <Link to="/team" className="btn btn-ghost">Go to Team mode’s start page</Link>
+                </div>
+              ) : listPage === 'to-me' ? (
+                <div className="team-home">
+                  <TeamTaskList
+                    {...teamListProps}
+                    tasks={toMeTasks}
+                    showTeam
+                    title={
+                      <>
+                        <Inbox size={17} />
+                        <span>Given to you</span>
+                      </>
+                    }
+                    empty="No tasks given to you yet. When a team owner gives you one, it shows up here."
+                  />
+                </div>
+              ) : listPage === 'by-me' ? (
+                <div className="team-home">
+                  {ownedTeams.length === 0 ? (
+                    <div className="empty">
+                      <Send size={40} strokeWidth={1.5} />
+                      <p>Only a team’s owner gives tasks, and you don’t own a team. Make one to give tasks to friends.</p>
+                      <button type="button" className="btn btn-ghost" onClick={() => setNewTeamOpen(true)}>
+                        <Plus size={16} /> New team
+                      </button>
+                    </div>
+                  ) : (
+                    <TeamTaskList
+                      {...teamListProps}
+                      tasks={byMeTasks}
+                      showTeam={ownedTeams.length > 1}
+                      title={
+                        <>
+                          <Send size={17} />
+                          <span>Tasks you gave</span>
+                        </>
+                      }
+                      empty="You haven’t given any tasks yet. Press “Give a task” to give one to someone in your team."
+                    />
+                  )}
+                </div>
               ) : currentTeam && membersPageMatch ? (
                 <TeamMembersPage key={currentTeam.id} user={user} team={currentTeam} onTeamsChanged={reloadTeams} />
               ) : currentTeam ? (
-                <TeamPage key={currentTeam.id} user={user} team={currentTeam} onTeamsChanged={reloadTeams} />
+                <TeamPage
+                  key={currentTeam.id}
+                  user={user}
+                  team={currentTeam}
+                  onTeamsChanged={reloadTeams}
+                  tasks={
+                    <TeamTaskList
+                      {...teamListProps}
+                      tasks={teamTasks?.filter((t) => t.teamId === currentTeam.id) ?? null}
+                      title={
+                        <>
+                          <ListChecks size={17} />
+                          <span>{currentTeam.role === 'owner' ? 'Tasks' : 'Your tasks'}</span>
+                        </>
+                      }
+                      empty={
+                        currentTeam.role !== 'owner'
+                          ? `No tasks from ${currentTeam.ownerName} yet. When they give you one, it shows up here.`
+                          : currentTeam.memberCount < 2
+                            ? 'Nobody to give tasks to yet. Send the invite link below; once people join, press “Give a task”.'
+                            : 'No tasks yet. Press “Give a task” to give one to someone in the team.'
+                      }
+                    />
+                  }
+                />
               ) : (
                 <div className="empty">
                   <UsersRound size={40} strokeWidth={1.5} />
@@ -420,6 +608,36 @@ export default function TasksPage({ user }: { user: User }) {
           onClose={() => setModalTask(null)}
           onSave={(input) => (modalTask === 'new' ? createTask(input) : updateTask(modalTask.id, input))}
           onDelete={modalTask === 'new' ? undefined : () => void report(handleDelete(modalTask))}
+        />
+      )}
+      {teamWindow?.kind === 'give' && (
+        <TaskModal
+          task={null}
+          giveTo={{ teams: ownedTeams, teamId: teamWindow.teamId }}
+          onClose={() => setTeamWindow(null)}
+          onSave={(input, choice) => give(choice!.teamId, choice!.assigneeId, input)}
+        />
+      )}
+      {teamWindow?.kind === 'task' && windowTask && windowTask.ownerId === user.id && (
+        <TaskModal
+          task={teamWindow.opened}
+          giveTo={{
+            teams: ownedTeams,
+            teamId: windowTask.teamId,
+            assigneeId: teamWindow.opened.assigneeId,
+            assigneeName: teamWindow.opened.assigneeName,
+          }}
+          onClose={() => setTeamWindow(null)}
+          onSave={(input, choice) => updateTeamTask(windowTask.id, teamChanges(teamWindow.opened, input, choice))}
+          onDelete={() => void reportTeam(deleteTeamTask(windowTask))}
+        />
+      )}
+      {teamWindow?.kind === 'task' && windowTask && windowTask.ownerId !== user.id && (
+        <TeamTaskDetails
+          task={windowTask}
+          now={now}
+          onClose={() => setTeamWindow(null)}
+          onStatus={(status) => updateTeamTask(windowTask.id, { status })}
         />
       )}
       {savingAccount && user.isGuest && <SaveAccountModal onClose={() => setSavingAccount(false)} />}

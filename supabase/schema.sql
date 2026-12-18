@@ -18,31 +18,15 @@ create table if not exists public.tasks (
 
 create index if not exists tasks_user_id_idx on public.tasks (user_id);
 
--- Row-level security: each user can only see and change their own tasks.
+-- Row-level security: you see and change your own tasks. Team tasks (given by a team owner to a member)
+-- add a few columns and rules: they're further down, after the teams tables ("Team tasks").
 alter table public.tasks enable row level security;
-
-drop policy if exists "Users read own tasks" on public.tasks;
-create policy "Users read own tasks" on public.tasks
-  for select to authenticated using ((select auth.uid()) = user_id);
-
-drop policy if exists "Users add own tasks" on public.tasks;
-create policy "Users add own tasks" on public.tasks
-  for insert to authenticated with check ((select auth.uid()) = user_id);
-
-drop policy if exists "Users edit own tasks" on public.tasks;
-create policy "Users edit own tasks" on public.tasks
-  for update to authenticated
-  using ((select auth.uid()) = user_id)
-  with check ((select auth.uid()) = user_id);
-
-drop policy if exists "Users delete own tasks" on public.tasks;
-create policy "Users delete own tasks" on public.tasks
-  for delete to authenticated using ((select auth.uid()) = user_id);
 
 grant select, insert, update, delete on public.tasks to authenticated;
 
 -- Timestamps are decided by the server, so every device agrees:
--- updated_at on every change, completed_at when a task becomes done (cleared if reopened).
+-- updated_at on every change, completed_at when a task becomes done (cleared if reopened),
+-- and for team tasks submitted_at, when the member hands it in (the column is added further down).
 create or replace function public.tasks_set_timestamps()
 returns trigger
 language plpgsql
@@ -52,6 +36,7 @@ begin
   if tg_op = 'INSERT' then
     new.created_at := now();
     new.completed_at := case when new.status = 'done' then now() else null end;
+    new.submitted_at := case when new.status = 'submitted' then now() else null end;
   else
     new.created_at := old.created_at;
     new.user_id := old.user_id;
@@ -59,6 +44,15 @@ begin
       new.completed_at := coalesce(old.completed_at, now());
     else
       new.completed_at := null;
+    end if;
+    -- The latest hand-in. It stays once the owner marks the task Done (so "submitted late" is still known),
+    -- and goes when the task is sent back.
+    if new.status = 'submitted' then
+      new.submitted_at := case when old.status = 'submitted' then old.submitted_at else now() end;
+    elsif new.status = 'done' then
+      new.submitted_at := old.submitted_at;
+    else
+      new.submitted_at := null;
     end if;
   end if;
   new.updated_at := now();
@@ -518,4 +512,261 @@ create policy "You say you're online in your own channel"
   with check (
     realtime.messages.extension = 'presence'
     and (select realtime.topic()) = 'user:' || (select auth.uid())::text
+  );
+
+-- ───────────────────────────────────────────── Team tasks (Team mode, step 3) ─────
+-- A team owner gives a task to a member. It's a row in the same tasks table, with the team and the person
+-- doing it. Its life: To do → In progress → Submitted ("I've finished, please check") → Done.
+-- The database itself enforces every rule, not just the app's buttons:
+-- - only the team owner gives tasks, and only to a member of that team;
+-- - the member only sees the tasks given to them, and only moves them along (To do / In progress / Submitted);
+-- - only the owner changes the title, details, dates or who does it, marks a task Done, or deletes it.
+-- Someone who leaves the team (or is removed) keeps nothing: they stop seeing the tasks, which stay in the team
+-- for the owner to give to someone else. If they join again, the tasks still given to them come back.
+
+alter table public.tasks add column if not exists team_id uuid references public.teams (id) on delete cascade;
+alter table public.tasks add column if not exists assignee_id uuid references auth.users (id) on delete set null;
+alter table public.tasks add column if not exists submitted_at timestamptz;
+create index if not exists tasks_team_id_idx on public.tasks (team_id);
+create index if not exists tasks_assignee_id_idx on public.tasks (assignee_id);
+
+alter table public.tasks drop constraint if exists tasks_status_check;
+alter table public.tasks add constraint tasks_status_check
+  check (status in ('todo', 'in_progress', 'submitted', 'done'));
+-- A personal task has no team and nobody doing it, so it's never "submitted".
+alter table public.tasks drop constraint if exists tasks_personal_shape;
+alter table public.tasks add constraint tasks_personal_shape
+  check (team_id is not null or (assignee_id is null and submitted_at is null and status <> 'submitted'));
+
+-- True when `person` is a member of the team (not its owner): the people tasks can be given to.
+create or replace function public.can_be_given_tasks(team uuid, person uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1 from public.team_members m
+    where m.team_id = team and m.user_id = person and m.role = 'member'
+  );
+$$;
+revoke execute on function public.can_be_given_tasks(uuid, uuid) from public, anon, authenticated;
+
+-- The rules for who may change what in a team task. Runs before the timestamps trigger
+-- (triggers run in name order: tasks_check_rules, then tasks_set_timestamps).
+create or replace function public.tasks_check_rules()
+returns trigger
+language plpgsql
+security definer -- so it may use can_be_given_tasks()
+set search_path = ''
+as $$
+declare
+  me uuid := (select auth.uid());
+begin
+  -- Not checked: changes made in the Supabase dashboard (nobody logged in), and the database's own clean-up
+  -- (when an account is deleted, its tasks lose their person: that comes from inside another change).
+  if me is null or pg_trigger_depth() > 1 then
+    return new;
+  end if;
+
+  if tg_op = 'INSERT' then
+    if new.team_id is null then
+      return new; -- a personal task
+    end if;
+    if not public.is_team_owner(new.team_id) then
+      raise exception 'Only the team owner can give tasks in this team.';
+    end if;
+    if new.assignee_id is null or not public.can_be_given_tasks(new.team_id, new.assignee_id) then
+      raise exception 'Pick someone in the team to give this task to.';
+    end if;
+    new.status := 'todo'; -- a task someone has just been given hasn't been started yet
+    return new;
+  end if;
+
+  -- An update. A task never moves between teams, or between a team and your personal list.
+  new.team_id := old.team_id;
+  if old.team_id is null then
+    return new; -- a personal task: only its owner gets here (the security rules below)
+  end if;
+
+  if old.user_id = me then
+    -- The owner, who gave the task.
+    if new.status = 'submitted' and old.status <> 'submitted' then
+      raise exception 'Only the person doing the task can submit it.';
+    end if;
+    if new.assignee_id is distinct from old.assignee_id then
+      if new.assignee_id is null or not public.can_be_given_tasks(old.team_id, new.assignee_id) then
+        raise exception 'Pick someone in the team to give this task to.';
+      end if;
+      -- Someone new starts from the beginning.
+      if new.status <> 'done' then
+        new.status := 'todo';
+      end if;
+    end if;
+    return new;
+  end if;
+
+  -- The member doing the task: they only move it along.
+  if new.title is distinct from old.title
+     or new.description is distinct from old.description
+     or new.priority is distinct from old.priority
+     or new.start_date is distinct from old.start_date
+     or new.due_date is distinct from old.due_date
+     or new.assignee_id is distinct from old.assignee_id then
+    raise exception 'Only the team owner can change this task’s details.';
+  end if;
+  if new.status is distinct from old.status then
+    if old.status = 'done' then
+      raise exception 'This task is done. Only the team owner can open it again.';
+    end if;
+    if new.status = 'done' then
+      raise exception 'Only the team owner can mark a task Done. Submit it, and they’ll check it.';
+    end if;
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists tasks_check_rules on public.tasks;
+create trigger tasks_check_rules
+  before insert or update on public.tasks
+  for each row execute function public.tasks_check_rules();
+
+-- Who sees and changes which tasks:
+-- your own (your personal tasks, and the team tasks you gave), and the team tasks given to you
+-- while you're in that team. Only the owner (who gave it) deletes a team task.
+-- (The first four are the rules from before Team mode, replaced by the four after them.)
+drop policy if exists "Users read own tasks" on public.tasks;
+drop policy if exists "Users add own tasks" on public.tasks;
+drop policy if exists "Users edit own tasks" on public.tasks;
+drop policy if exists "Users delete own tasks" on public.tasks;
+
+drop policy if exists "Read your tasks and the ones given to you" on public.tasks;
+create policy "Read your tasks and the ones given to you" on public.tasks
+  for select to authenticated
+  using (
+    (select auth.uid()) = user_id
+    or (assignee_id = (select auth.uid()) and public.is_team_member(team_id))
+  );
+
+drop policy if exists "Add your tasks, or give tasks in your team" on public.tasks;
+create policy "Add your tasks, or give tasks in your team" on public.tasks
+  for insert to authenticated
+  with check ((select auth.uid()) = user_id and (team_id is null or public.is_team_owner(team_id)));
+
+drop policy if exists "Edit your tasks, move along the ones given to you" on public.tasks;
+create policy "Edit your tasks, move along the ones given to you" on public.tasks
+  for update to authenticated
+  using (
+    (select auth.uid()) = user_id
+    or (assignee_id = (select auth.uid()) and public.is_team_member(team_id))
+  )
+  with check (
+    (select auth.uid()) = user_id
+    or (assignee_id = (select auth.uid()) and public.is_team_member(team_id))
+  );
+
+drop policy if exists "Delete your tasks" on public.tasks;
+create policy "Delete your tasks" on public.tasks
+  for delete to authenticated using ((select auth.uid()) = user_id);
+
+-- The name of the person doing a task, for the owner who gave it (and for that person).
+-- Names are normally shared only between people in a team together; this one still shows after they've
+-- left, so the owner knows whose task it was. Nobody else gets anything.
+create or replace function public.task_assignee_name(task uuid)
+returns text
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select p.name
+  from public.tasks t
+  join public.profiles p on p.id = t.assignee_id
+  where t.id = task and (t.user_id = (select auth.uid()) or t.assignee_id = (select auth.uid()));
+$$;
+revoke execute on function public.task_assignee_name(uuid) from public, anon;
+grant execute on function public.task_assignee_name(uuid) to authenticated;
+
+-- The team tasks you can see (the ones you gave, and the ones given to you), with the names the app shows:
+-- the team, its owner, and the person doing it. Runs with your own permissions, so the rules above apply.
+-- assignee_in_team is false when that person has left the team.
+drop function if exists public.team_tasks();
+create function public.team_tasks()
+returns table (
+  id uuid, team_id uuid, team_name text, owner_id uuid, owner_name text,
+  assignee_id uuid, assignee_name text, assignee_in_team boolean,
+  title text, description text, status text, priority text,
+  start_date timestamptz, due_date timestamptz, submitted_at timestamptz, completed_at timestamptz,
+  created_at timestamptz, updated_at timestamptz
+)
+language sql
+stable
+set search_path = ''
+as $$
+  select t.id, t.team_id, tm.name, tm.owner_id, coalesce(op.name, 'Someone'),
+         t.assignee_id, public.task_assignee_name(t.id),
+         exists (select 1 from public.team_members m where m.team_id = t.team_id and m.user_id = t.assignee_id),
+         t.title, t.description, t.status, t.priority,
+         t.start_date, t.due_date, t.submitted_at, t.completed_at,
+         t.created_at, t.updated_at
+  from public.tasks t
+  join public.teams tm on tm.id = t.team_id
+  left join public.profiles op on op.id = tm.owner_id
+  where t.team_id is not null
+  order by t.created_at;
+$$;
+revoke execute on function public.team_tasks() from public, anon;
+grant execute on function public.team_tasks() to authenticated;
+
+-- Live updates: when a team task is given, changed or deleted, the database tells the people on it
+-- (the owner, and whoever does it, before and after a change) through Supabase Realtime, in a private
+-- channel of their own, 'tasks:<their id>'. The message only says "something changed"; the app then
+-- loads the tasks again, through the rules above.
+create or replace function public.tasks_tell_people()
+returns trigger
+language plpgsql
+security definer -- writes to Realtime's messages table
+set search_path = ''
+as $$
+declare
+  person uuid;
+  people uuid[];
+begin
+  if tg_op = 'INSERT' then
+    people := array[new.user_id, new.assignee_id];
+  elsif tg_op = 'UPDATE' then
+    people := array[new.user_id, new.assignee_id, old.assignee_id];
+  else
+    people := array[old.user_id, old.assignee_id];
+  end if;
+  if coalesce(new.team_id, old.team_id) is null then
+    return null; -- a personal task: nobody else to tell
+  end if;
+  for person in select distinct p from unnest(people) as p where p is not null loop
+    begin
+      perform realtime.send(jsonb_build_object('task', coalesce(new.id, old.id)), 'tasks_changed', 'tasks:' || person::text, true);
+    exception when others then
+      null; -- Realtime isn't there: never stop the change itself (the app also reloads when you come back to it)
+    end;
+  end loop;
+  return null;
+end;
+$$;
+
+drop trigger if exists tasks_tell_people on public.tasks;
+create trigger tasks_tell_people
+  after insert or update or delete on public.tasks
+  for each row execute function public.tasks_tell_people();
+
+-- Only you can listen to your own 'tasks:<id>' channel. Nobody can send to it from the app:
+-- only the database does (above).
+drop policy if exists "You hear about your team tasks" on realtime.messages;
+create policy "You hear about your team tasks"
+  on realtime.messages for select
+  to authenticated
+  using (
+    realtime.messages.extension = 'broadcast'
+    and (select realtime.topic()) = 'tasks:' || (select auth.uid())::text
   );

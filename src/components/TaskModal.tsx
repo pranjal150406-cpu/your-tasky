@@ -2,15 +2,60 @@ import { Clock, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { PRIORITIES, PRIORITY_LABELS, STATUSES, STATUS_LABELS } from '../constants';
 import { useNow } from '../hooks/useNow';
-import type { Priority, Task, TaskInput, TaskStatus } from '../types';
+import { teamService } from '../services/teams';
+import type { Priority, Task, TaskInput, TaskStatus, Team, TeamMember } from '../types';
 import { atHour, formatDateTime, fromInputValue, toInputValue } from '../utils/dates';
+
+/** Team mode (the owner): the task goes to someone in one of your teams. */
+export interface GiveTo {
+  /** The teams you own. A new task can go to any of them; a task you already gave stays in its team. */
+  teams: Team[];
+  /** The team to start with (or the task's team). */
+  teamId: string;
+  /** Who does the task now (when editing one). */
+  assigneeId?: string | null;
+  /** Their name, in case they've left the team (then they're not in its member list). */
+  assigneeName?: string | null;
+}
+
+/** Who the task goes to, picked in the window. */
+export interface GiveChoice {
+  teamId: string;
+  assigneeId: string;
+}
 
 interface Props {
   /** The task being edited, or null when creating a new one. */
   task: Task | null;
+  /** Team mode: who to give it to. Without it, it's a personal task. */
+  giveTo?: GiveTo;
   onClose: () => void;
-  onSave: (input: TaskInput) => Promise<void>;
+  onSave: (input: TaskInput, give?: GiveChoice) => Promise<void>;
   onDelete?: () => void;
+}
+
+/** A team's members (the owner can't give tasks to themselves). Loaded when the window opens or the team changes. */
+function useMembersOf(teamId: string | null) {
+  const [members, setMembers] = useState<TeamMember[] | null>(null);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    if (!teamId || !teamService) return;
+    let active = true;
+    setMembers(null);
+    setError('');
+    teamService.members(teamId).then(
+      (people) => active && setMembers(people.filter((m) => m.role === 'member')),
+      (err: unknown) => {
+        if (!active) return;
+        setError(err instanceof Error ? err.message : 'Couldn’t load the people in this team.');
+        setMembers([]);
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [teamId]);
+  return { members, error };
 }
 
 type Quick = 'today' | 'tomorrow' | 'week';
@@ -36,7 +81,7 @@ function quickRange(option: Quick): { start: string; due: string } {
   return { start: toInputValue(now.toISOString()), due: toInputValue(due.toISOString()) };
 }
 
-export default function TaskModal({ task, onClose, onSave, onDelete }: Props) {
+export default function TaskModal({ task, giveTo, onClose, onSave, onDelete }: Props) {
   const [title, setTitle] = useState(task?.title ?? '');
   const [description, setDescription] = useState(task?.description ?? '');
   const [status, setStatus] = useState<TaskStatus>(task?.status ?? 'todo');
@@ -48,9 +93,31 @@ export default function TaskModal({ task, onClose, onSave, onDelete }: Props) {
   const [saving, setSaving] = useState(false);
   const titleRef = useRef<HTMLInputElement>(null);
   const now = useNow();
+  // Team mode: which team, and who does it.
+  const [teamId, setTeamId] = useState(giveTo?.teamId ?? null);
+  const [assigneeId, setAssigneeId] = useState(giveTo?.assigneeId ?? '');
+  const [assigneeError, setAssigneeError] = useState(false);
+  const { members, error: membersError } = useMembersOf(giveTo ? teamId : null);
+  // Someone who left the team still shows as the one doing it, until the owner picks someone else.
+  const leftName = giveTo?.assigneeId && members && !members.some((m) => m.userId === giveTo.assigneeId)
+    ? `${giveTo.assigneeName ?? 'Someone'} (left the team)`
+    : null;
+
   // A task is marked done with the tick on its card, so "Done" only shows here for a task that's
   // already done (to see it, or to undo it). A new task can't be done yet.
-  const statusOptions = task?.status === 'done' ? STATUSES : STATUSES.filter((s) => s !== 'done');
+  // Team tasks: only the member submits; once they have, the owner can mark it Done (or send it back) here too.
+  const statusOptions: TaskStatus[] = giveTo
+    ? [
+        'todo',
+        'in_progress',
+        ...(task?.status === 'submitted' ? (['submitted', 'done'] as const) : []),
+        ...(task?.status === 'done' ? (['done'] as const) : []),
+      ]
+    : task?.status === 'done'
+      ? STATUSES
+      : STATUSES.filter((s) => s !== 'done');
+  // A task someone has just been given always starts at To do, so a new team task has no Status field.
+  const showStatus = !(giveTo && !task);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
@@ -65,19 +132,26 @@ export default function TaskModal({ task, onClose, onSave, onDelete }: Props) {
       titleRef.current?.focus();
       return;
     }
+    if (giveTo && !assigneeId) {
+      setAssigneeError(true);
+      return;
+    }
     if (start && due && new Date(due) < new Date(start)) {
       return setError('The due date can’t be before the start date.');
     }
     setSaving(true);
     try {
-      await onSave({
-        title: title.trim(),
-        description: description.trim(),
-        status,
-        priority,
-        startDate: fromInputValue(start),
-        dueDate: fromInputValue(due),
-      });
+      await onSave(
+        {
+          title: title.trim(),
+          description: description.trim(),
+          status,
+          priority,
+          startDate: fromInputValue(start),
+          dueDate: fromInputValue(due),
+        },
+        giveTo && teamId ? { teamId, assigneeId } : undefined,
+      );
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Something went wrong.');
@@ -115,6 +189,61 @@ export default function TaskModal({ task, onClose, onSave, onDelete }: Props) {
         </header>
 
         <div className="modal-body">
+          {giveTo && (
+            <div className="field-grid give-to">
+              {/* Only a new task can go to another team; one you already gave stays in its team. */}
+              {!task && giveTo.teams.length > 1 && (
+                <label className="field">
+                  <span className="label">Team</span>
+                  <select
+                    className="select"
+                    value={teamId ?? ''}
+                    onChange={(e) => {
+                      setTeamId(e.target.value);
+                      setAssigneeId('');
+                    }}
+                  >
+                    {giveTo.teams.map((t) => (
+                      <option key={t.id} value={t.id}>{t.name}</option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              <label className="field">
+                <span className="label">
+                  Give to <span className="required">*</span>
+                </span>
+                <select
+                  className={`select ${assigneeError ? 'invalid' : ''}`}
+                  value={assigneeId}
+                  onChange={(e) => {
+                    setAssigneeId(e.target.value);
+                    setAssigneeError(false);
+                  }}
+                  disabled={!members || members.length === 0}
+                  aria-invalid={assigneeError}
+                  autoFocus={!task}
+                >
+                  <option value="" disabled>
+                    {!members ? 'Loading…' : members.length === 0 ? 'Nobody in this team yet' : 'Choose a person'}
+                  </option>
+                  {leftName && <option value={giveTo.assigneeId!} disabled>{leftName}</option>}
+                  {members?.map((m) => (
+                    <option key={m.userId} value={m.userId}>{m.name}</option>
+                  ))}
+                </select>
+                {assigneeError && <span className="field-error">Pick who should do this task.</span>}
+                {membersError && <span className="field-error">{membersError}</span>}
+                {members?.length === 0 && !membersError && (
+                  <span className="field-hint">Invite people first: the invite link is on the team’s page.</span>
+                )}
+                {leftName && assigneeId === giveTo.assigneeId && (
+                  <span className="field-hint">They left the team, so they can’t see it. Pick someone else to give it to.</span>
+                )}
+              </label>
+            </div>
+          )}
+
           <label className="field">
             <span className="label">
               Title <span className="required">*</span>
@@ -129,7 +258,7 @@ export default function TaskModal({ task, onClose, onSave, onDelete }: Props) {
                 if (titleError) setTitleError(false);
               }}
               aria-invalid={titleError}
-              autoFocus
+              autoFocus={!giveTo || Boolean(task)}
             />
             {titleError && <span className="field-error">Please type a title for your task here.</span>}
           </label>
@@ -147,24 +276,27 @@ export default function TaskModal({ task, onClose, onSave, onDelete }: Props) {
           </label>
 
           <div className="field-grid">
-            <div className="field">
-              <span className="label">Status</span>
-              <div className="segmented">
-                {statusOptions.map((s) => (
-                  <button
-                    type="button"
-                    key={s}
-                    className={status === s ? `active status-${s}` : ''}
-                    aria-pressed={status === s}
-                    onClick={() => setStatus(s)}
-                  >
-                    {STATUS_LABELS[s]}
-                  </button>
-                ))}
+            {showStatus && (
+              <div className="field">
+                <span className="label">Status</span>
+                <div className="segmented">
+                  {statusOptions.map((s) => (
+                    <button
+                      type="button"
+                      key={s}
+                      className={status === s ? `active status-${s}` : ''}
+                      aria-pressed={status === s}
+                      onClick={() => setStatus(s)}
+                    >
+                      {STATUS_LABELS[s]}
+                    </button>
+                  ))}
+                </div>
               </div>
-            </div>
+            )}
 
-            <div className="field">
+            {/* With no Status field (a new team task), Priority takes the whole row, so the two dates sit side by side. */}
+            <div className={`field ${showStatus ? '' : 'field-wide'}`}>
               <span className="label">Priority</span>
               <div className="segmented">
                 {PRIORITIES.map((p) => (
@@ -255,7 +387,7 @@ export default function TaskModal({ task, onClose, onSave, onDelete }: Props) {
             Cancel
           </button>
           <button type="submit" className="btn btn-primary" disabled={saving}>
-            {task ? 'Save changes' : 'Add task'}
+            {task ? 'Save changes' : giveTo ? 'Give task' : 'Add task'}
           </button>
         </footer>
       </form>

@@ -1,4 +1,4 @@
-import { CalendarDays, CircleAlert, CircleCheckBig, Crown, LayoutGrid, ListTodo, LogOut, Plus, SunMedium, UsersRound, type LucideIcon } from 'lucide-react';
+import { CalendarDays, CircleAlert, CircleCheckBig, Crown, Inbox, LayoutGrid, ListTodo, LogOut, Plus, Send, SunMedium, UsersRound, type LucideIcon } from 'lucide-react';
 import { NavLink } from 'react-router-dom';
 import type { Team, User } from '../types';
 import type { View } from '../utils/taskFilters';
@@ -14,6 +14,18 @@ export const VIEWS: { id: View; label: string; icon: LucideIcon }[] = [
   { id: 'completed', label: 'Completed', icon: CircleCheckBig },
 ];
 
+/** Team mode: the numbers next to "Given to me" and "Tasks I gave". */
+export interface TeamTaskCounts {
+  /** Tasks given to you that you still have to do (not submitted or done yet). */
+  toDo: number;
+  /** …of which some are past their due date. */
+  overdue: boolean;
+  /** Tasks you gave that were handed in and wait for your check. */
+  waiting: number;
+  /** You own at least one team (so you give tasks). */
+  ownsTeam: boolean;
+}
+
 interface Props {
   user: User;
   mode: Mode;
@@ -23,6 +35,7 @@ interface Props {
   teams: Team[] | null;
   /** Team mode: opens the "New team" window. */
   onNewTeam: () => void;
+  teamCounts: TeamTaskCounts;
   /** Phone: the slide-in drawer is open. */
   open: boolean;
   /** Desktop: the sidebar has been tucked away to the left. */
@@ -36,7 +49,7 @@ interface Props {
   onSignOut: () => void;
 }
 
-export default function Sidebar({ user, mode, view, counts, teams, onNewTeam, open, collapsed = false, onSelect, onClose, onHide, onOpenProfile, onSignOut }: Props) {
+export default function Sidebar({ user, mode, view, counts, teams, onNewTeam, teamCounts, open, collapsed = false, onSelect, onClose, onHide, onOpenProfile, onSignOut }: Props) {
   return (
     <>
       <div className={`sidebar-backdrop ${open ? 'show' : ''}`} onClick={onClose} />
@@ -70,6 +83,28 @@ export default function Sidebar({ user, mode, view, counts, teams, onNewTeam, op
               <LayoutGrid size={18} />
               <span>Overview</span>
             </NavLink>
+            {Boolean(teams?.length) && (
+              <>
+                <NavLink to="/team/to-me" className={`nav-item ${teamCounts.overdue ? 'warn' : ''}`} onClick={onClose}>
+                  <Inbox size={18} />
+                  <span>Given to me</span>
+                  {teamCounts.toDo > 0 && (
+                    <span className="nav-count" title={`${teamCounts.toDo} to do`}>{teamCounts.toDo}</span>
+                  )}
+                </NavLink>
+                {teamCounts.ownsTeam && (
+                  <NavLink to="/team/by-me" className="nav-item" onClick={onClose}>
+                    <Send size={18} />
+                    <span>Tasks I gave</span>
+                    {teamCounts.waiting > 0 && (
+                      <span className="nav-count nav-count-waiting" title={`${teamCounts.waiting} waiting for your check`}>
+                        {teamCounts.waiting}
+                      </span>
+                    )}
+                  </NavLink>
+                )}
+              </>
+            )}
             <h2 id="sidebar-teams" className="sidebar-section-title">Your teams</h2>
             {teams && teams.length > 0 && (
               <nav className="nav team-nav" aria-labelledby="sidebar-teams">

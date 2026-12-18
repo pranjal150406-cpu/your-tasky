@@ -2833,3 +2833,197 @@ kbd {
   .team-badge-lg { animation: none; }
   .switch-track, .switch-track::after, .team-tile, .team-tile-arrow { transition: none; }
 }
+
+/* ───────── Team tasks (Team mode step 3) ───────── */
+/* Status badges only team tasks have. */
+.status-submitted.badge { color: var(--accent); background: var(--accent-soft); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent); }
+.status-late.badge { color: var(--amber); background: var(--amber-soft); }
+.segmented .active.status-submitted { color: var(--accent); }
+.segmented button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+}
+.segmented button:disabled {
+  cursor: wait;
+}
+.segmented .btn-spinner {
+  width: 12px;
+  height: 12px;
+}
+
+/* The owner's cards that wait for a check get a calm accent outline, so they stand out from the rest. */
+.team-task.is-waiting {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  box-shadow: 0 0 0 3px var(--accent-soft), var(--shadow-sm);
+}
+
+/* The member's circle only shows where the task stands: it isn't a button (only the owner marks Done). */
+.check-static {
+  cursor: default;
+  pointer-events: none;
+}
+.check.sent {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+/* Who does it (owner's cards): a tiny avatar and the name. */
+.meta.person {
+  gap: 5px;
+  font-weight: 600;
+  color: var(--text);
+  min-width: 0;
+}
+.person-name {
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.meta.person.gone {
+  color: var(--amber);
+}
+.person-note {
+  font-weight: 500;
+}
+.avatar-xs {
+  width: 18px;
+  height: 18px;
+  font-size: 8px;
+}
+.meta.person.gone .avatar-xs {
+  background: var(--amber);
+}
+
+/* Start / Submit (member), Send back / Mark done (owner): always in sight, on the right of the card. */
+.team-task {
+  flex-wrap: wrap;
+}
+.team-task .task-body {
+  flex: 1 1 0; /* takes the room that's left, next to the circle (on narrow pages the buttons go underneath) */
+}
+.task-steps {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  align-self: center;
+  margin-left: auto;
+}
+.task-steps .btn-ghost {
+  background: var(--surface);
+}
+/* Narrow page: the buttons go under the text, lined up with it. */
+@container (max-width: 560px) {
+  .task-steps {
+    flex-basis: 100%;
+    padding-left: 32px;
+  }
+  .task-steps .btn {
+    flex: 1;
+  }
+}
+
+/* The tasks card on a team page, "Given to me" and "Tasks I gave". */
+.team-tasks .people-head {
+  margin-bottom: 14px;
+}
+.team-tasks-empty {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 18px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius);
+  color: var(--text-muted);
+  font-size: 14px;
+}
+.team-tasks-empty svg {
+  flex-shrink: 0;
+  color: var(--text-subtle);
+}
+/* "▸ Done 4": finished tasks, folded away. */
+.done-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 14px 0 8px;
+  padding: 4px 8px 4px 4px;
+  border-radius: var(--radius-sm);
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+.done-toggle:hover {
+  color: var(--text);
+  background: var(--surface-2);
+}
+.done-toggle svg {
+  transform: rotate(-90deg);
+  transition: transform 0.2s;
+}
+.done-toggle.open svg {
+  transform: none;
+}
+
+/* "Tasks I gave" in the sidebar: what waits for your check stands out. */
+.nav-count-waiting {
+  background: #7fe0d6;
+  color: #0b2530;
+}
+
+/* The task window: "Team" and "Give to" at the top. */
+.give-to .select {
+  width: 100%;
+}
+.select.invalid,
+.select.invalid:focus {
+  border-color: var(--red);
+  box-shadow: 0 0 0 3px var(--red-soft);
+  animation: shake 0.4s ease;
+}
+.give-to .field:only-child,
+.field-wide {
+  grid-column: 1 / -1;
+}
+
+/* The member's task window: what the owner wrote, and where it stands. */
+.details-from {
+  font-size: 15px;
+  color: var(--text-muted);
+}
+.details-title {
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+.details-text {
+  margin-top: 6px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+}
+.details-info .overdue dd {
+  color: var(--red);
+  font-weight: 600;
+}
+.details-done {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  background: var(--green-soft);
+  color: var(--green);
+  font-size: 13px;
+  font-weight: 600;
+}
+.details-done svg {
+  flex-shrink: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .done-toggle svg { transition: none; }
+}

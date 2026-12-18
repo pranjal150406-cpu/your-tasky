@@ -1,5 +1,6 @@
 export type Priority = 'low' | 'medium' | 'high';
-export type TaskStatus = 'todo' | 'in_progress' | 'done';
+/** 'submitted' is only for team tasks: the member has finished and the owner still has to check it. */
+export type TaskStatus = 'todo' | 'in_progress' | 'submitted' | 'done';
 
 export interface User {
   id: string;
@@ -30,6 +31,26 @@ export interface Task {
 
 /** The fields a user can edit on a task. */
 export type TaskInput = Pick<Task, 'title' | 'description' | 'status' | 'priority' | 'startDate' | 'dueDate'>;
+
+/**
+ * Team mode: a task a team owner gave to a member. `userId` is the owner (who gave it).
+ * The owner edits everything; the member only moves it along: To do → In progress → Submitted.
+ * Only the owner marks it Done (or sends it back).
+ */
+export interface TeamTask extends Task {
+  teamId: string;
+  teamName: string;
+  ownerId: string;
+  ownerName: string;
+  /** Who does it. null if their account was deleted. */
+  assigneeId: string | null;
+  /** null when it can't be known (their account was deleted, or they left and share no team with you). */
+  assigneeName: string | null;
+  /** False once the person doing it has left the team (the owner can give it to someone else). */
+  assigneeInTeam: boolean;
+  /** When the member last handed it in. Kept once it's Done, so "submitted late" is still known. */
+  submittedAt: string | null;
+}
 
 /** Team mode: the owner made the team and gives the tasks; members joined with the invite link. */
 export type TeamRole = 'owner' | 'member';

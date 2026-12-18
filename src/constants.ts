@@ -11,6 +11,7 @@ export const NAME_MAX = 80;
 export const STATUS_LABELS: Record<TaskStatus, string> = {
   todo: 'To do',
   in_progress: 'In progress',
+  submitted: 'Submitted',
   done: 'Done',
 };
 
@@ -20,5 +21,8 @@ export const PRIORITY_LABELS: Record<Priority, string> = {
   high: 'High',
 };
 
+/** The statuses of a personal task ('submitted' is for team tasks only). */
 export const STATUSES: TaskStatus[] = ['todo', 'in_progress', 'done'];
+/** The steps a member moves a team task through (only the owner marks it Done). */
+export const MEMBER_STATUSES: TaskStatus[] = ['todo', 'in_progress', 'submitted'];
 export const PRIORITIES: Priority[] = ['low', 'medium', 'high'];

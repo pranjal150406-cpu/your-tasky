@@ -91,7 +91,16 @@ Give tasks to friends, they do them, you check them. Planned together on 14 Dec 
      - Free plan: up to 200 people with the app open at the same time. Someone removed from a team can still see the dots until their login refreshes (up to an hour)
      - If Supabase closes a channel from its side (say the login ran out before it could be renewed), the app opens a fresh one a moment later; if the rules now say no (removed from the team), it stops there
      - Tested on a copy: 16 new database checks (76 in total) and 46 browser checks (two tabs, a hidden tab for 2 minutes, phones, logging out, channels closed by Supabase, a removed member, and the app before the new SQL is run: no dots, no endless retrying, one console message saying what to do)
-3. ⬜ Giving tasks: owner gives a task to a member, "Given to me" and "Tasks I gave" views, Submitted / Done rules, Overdue, live updates
+3. 🟡 Giving tasks (built 18 Dec 2026; waiting for `schema.sql` to be run in Supabase, then a live test with a friend)
+   - **Give a task** (owner): the button at the top of your team's page (or press **N**), or on "Tasks I gave". Pick who does it from the team's members, then title, details, priority and dates, like a personal task. Owning several teams? Pick the team too
+   - **On the team page the tasks come first** (decided 18 Dec 2026), then the people, the invite link and Rename / Delete. The owner sees every task of the team, with who does it; a member sees the tasks given to them
+   - **Sidebar (Team mode)**: **Given to me** (number = tasks you still have to do; red when one is overdue) and **Tasks I gave** (only if you own a team; number = tasks waiting for your check). Both list tasks from all your teams
+   - **The member** moves a task along with one button on its card: **Start** (→ In progress), then **Submit** (→ Submitted). Their task window shows everything the owner wrote, read-only, and the status (they can take a submission back while it isn't checked)
+   - **The owner** sees "Submitted · waiting for your check" (the card stands out), and presses **Mark done** or **Send back** (→ In progress). The tick on the card marks Done too. The owner can edit everything, give the task to someone else (it starts again at To do), or delete it
+   - **Overdue**: due date passed and not handed in. Handed in before the due date never shows Overdue; after it shows **Submitted late**. Finished tasks fold away under **Done**
+   - **Someone leaves or is removed** (decided 18 Dec 2026): their tasks stay in the team, marked "<name> · left the team", so the owner can give them to someone else. If they join again, the tasks still given to them come back
+   - **Live**: a task given, changed or deleted shows up on the other person's screen straight away, no refresh. How: when a team task changes, the database sends a short "something changed" message (Supabase Realtime **broadcast**) to a private channel of each person on it, `tasks:<their id>`; their app then loads the tasks again. Only you can listen to your channel
+   - Database: `tasks` gets `team_id`, `assignee_id`, `submitted_at` and the status **Submitted**; new rules (row level security + a check before every change) so only the owner gives, edits, marks Done or deletes, and the member only moves their own tasks along. Tested on a copy before going live: 70 new database checks (146 in total) and 78 browser checks (owner and members in separate browsers, live updates, overdue and late hand-ins, removing a member, phones), plus the live site with the old database (before `schema.sql` is run): Personal mode works as before, and Team pages say what to do
 4. ⬜ Files on tasks: upload, preview, download
 5. ⬜ Task chat (live)
 6. ⬜ Personal chats between team members
@@ -101,7 +110,7 @@ Give tasks to friends, they do them, you check them. Planned together on 14 Dec 
 
 **To discuss later**: file version history (keep v1 and v2 when work is uploaded again) · bigger team features (dashboard, workload view, …) only if a real need shows up while building
 
-**Behind the scenes**: new database tables `profiles`, `teams`, `team_members`, `task_files`, `messages`, `notifications`. Team tasks reuse the existing `tasks` table (plus a team and an assignee), so task cards, filters and views work in both modes. Every rule above (only the owner marks Done, people only see their own teams) is enforced by the database itself (RLS + triggers), not just by hiding buttons. Files live in a private Supabase Storage bucket; live chat uses Supabase Realtime, and the online dots use Realtime Presence on private channels.
+**Behind the scenes**: new database tables `profiles`, `teams`, `team_members`, `task_files`, `messages`, `notifications`. Team tasks reuse the existing `tasks` table (plus a team and an assignee), so task cards and dates work the same in both modes. Every rule above (only the owner marks Done, people only see their own teams) is enforced by the database itself (RLS + triggers), not just by hiding buttons. Files live in a private Supabase Storage bucket; live chat uses Supabase Realtime, and the online dots use Realtime Presence on private channels.
 
 ## ⬜ Phase 4 — Organizing tasks  *(~1–2 weeks)*
 - Projects / lists (e.g. Work, Personal, Study)

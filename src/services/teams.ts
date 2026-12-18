@@ -16,7 +16,8 @@ export function inviteUrl(code: string): string {
   return `${window.location.origin}/join/${code}`;
 }
 
-function fail(error: { message: string; code?: string }, client: Client): never {
+/** Turns a Supabase error into a message for people. Also used by services/teamTasks.ts. */
+export function fail(error: { message: string; code?: string }, client: Client): never {
   // P0001: one of our own messages from schema.sql ("This invite link is switched off…"), already in plain words.
   if (error.code === 'P0001') throw new Error(error.message);
   // The function or table isn't there: schema.sql hasn't been run since Team mode step 2.

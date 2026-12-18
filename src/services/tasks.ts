@@ -67,6 +67,8 @@ const localTasks: TaskService = {
 interface TaskRow {
   id: string;
   user_id: string;
+  /** Set on team tasks (Team mode); those are loaded by services/teamTasks.ts instead. */
+  team_id?: string | null;
   title: string;
   description: string;
   status: TaskStatus;
@@ -109,6 +111,8 @@ function toRow(input: Partial<TaskInput>): Partial<TaskRow> {
 }
 
 function fail(error: { message: string; code?: string }): never {
+  // P0001: one of our own messages from schema.sql, already in plain words.
+  if (error.code === 'P0001') throw new Error(error.message);
   // 23503 = the task points at a user that no longer exists: the account was deleted while still logged in here.
   if (error.code === '23503' && supabase) {
     void signOutDeletedAccount(supabase);
@@ -125,10 +129,12 @@ function fail(error: { message: string; code?: string }): never {
 function cloudTasks(client: NonNullable<typeof supabase>): TaskService {
   return {
     async list() {
-      // Row-level security already limits this to the logged-in user's tasks.
+      // Row-level security already limits this to the logged-in user's tasks, plus the team tasks they gave
+      // or were given. Those belong to Team mode, so they're left out here (filtered in the browser, which
+      // also works on a database from before Team tasks, where the team_id column doesn't exist yet).
       const { data, error } = await client.from('tasks').select('*').order('created_at');
       if (error) fail(error);
-      return (data as TaskRow[]).map(fromRow);
+      return (data as TaskRow[]).filter((r) => !r.team_id).map(fromRow);
     },
 
     async create(_userId, input) {
