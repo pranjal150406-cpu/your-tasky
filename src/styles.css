@@ -1468,6 +1468,10 @@ html:not(.reveal-shrink)::view-transition-new(root) {
   mask-position: left center, 0 0;
   -webkit-mask-size: auto 128px, 100% 100%;
   mask-size: auto 128px, 100% 100%;
+  /* Tall cards (phones, team tasks): the lines grow to fill the card's whole height.
+     Short cards keep 128 px. Browsers without max() keep the line above. */
+  -webkit-mask-size: auto max(128px, 100%), 100% 100%;
+  mask-size: auto max(128px, 100%), 100% 100%;
   -webkit-mask-composite: source-in;
   mask-composite: intersect;
   transition: opacity 0.25s;
