@@ -30,11 +30,19 @@ export function circleReveal(from: Element, update: () => void, { shrink = false
   const x = rect.left + rect.width / 2;
   const y = rect.top + rect.height / 2;
   const radius = Math.hypot(Math.max(x, window.innerWidth - x), Math.max(y, window.innerHeight - y));
-  const small = `circle(0px at ${x}px ${y}px)`;
-  const big = `circle(${radius}px at ${x}px ${y}px)`;
 
   const root = document.documentElement;
   const id = ++latest;
+  // Phones draw the animation on a layer that also covers the space behind the address bar, so its
+  // top can sit higher than the page's top, and a circle placed by page position would land too high.
+  // An invisible marker on the button's centre gets captured on its own; once the animation is
+  // ready, the browser says where the marker sits on that layer, and the circle is centred there.
+  const marker = document.createElement('div');
+  marker.setAttribute('aria-hidden', 'true');
+  marker.style.cssText = `position:fixed;left:${x}px;top:${y}px;width:0;height:0;pointer-events:none`;
+  marker.style.setProperty('view-transition-name', `reveal-origin-${id}`);
+  document.body.appendChild(marker);
+
   root.classList.add('theme-switching'); // pause colour fades so the circle's edge stays crisp
   root.classList.toggle('reveal-shrink', shrink); // puts the old look on top (see styles.css)
   const transition = document.startViewTransition(() => {
@@ -43,6 +51,11 @@ export function circleReveal(from: Element, update: () => void, { shrink = false
   let circle: Animation | undefined;
   transition.ready
     .then(() => {
+      const [cx, cy] = positionOnLayer(`reveal-origin-${id}`) ?? [x, y];
+      // The layer can be a little bigger than the screen: grow the circle by the shift so it still covers it.
+      const r = radius + Math.hypot(cx - x, cy - y);
+      const small = `circle(0px at ${cx}px ${cy}px)`;
+      const big = `circle(${r}px at ${cx}px ${cy}px)`;
       circle = root.animate(
         { clipPath: shrink ? [big, small] : [small, big] },
         {
@@ -58,7 +71,23 @@ export function circleReveal(from: Element, update: () => void, { shrink = false
     // Remove the finished circle. Because it holds its last frame, it would otherwise
     // also clip the next switch (the next one would jump instead of animating).
     circle?.cancel();
+    marker.remove();
     if (id !== latest) return; // a newer switch is running and tidies up after itself
     root.classList.remove('theme-switching', 'reveal-shrink');
   });
+}
+
+/**
+ * Where an element with this view-transition-name sits on the animation layer, or null if the
+ * browser doesn't say (then the page position is used, which is right on computers).
+ */
+function positionOnLayer(name: string): [number, number] | null {
+  try {
+    const transform = getComputedStyle(document.documentElement, `::view-transition-group(${name})`).transform;
+    if (!transform || transform === 'none') return null;
+    const m = new DOMMatrixReadOnly(transform);
+    return Number.isFinite(m.m41) && Number.isFinite(m.m42) ? [m.m41, m.m42] : null;
+  } catch {
+    return null;
+  }
 }
