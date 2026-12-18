@@ -2,8 +2,8 @@ import { ArrowUpDown, Check, ChevronsRight, ClipboardList, Flag, Inbox, ListChec
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useMatch, useNavigate } from 'react-router-dom';
 import { modeOf, type Mode } from '../components/ModeSwitch';
-import ProfileModal from '../components/ProfileModal';
 import SaveAccountModal from '../components/SaveAccountModal';
+import SettingsPage from '../components/SettingsPage';
 import Sidebar, { VIEWS, type TeamTaskCounts } from '../components/Sidebar';
 import TaskItem from '../components/TaskItem';
 import TaskModal, { type GiveChoice } from '../components/TaskModal';
@@ -66,9 +66,14 @@ export default function TasksPage({ user }: { user: User }) {
   const toMeMatch = useMatch('/team/to-me');
   const byMeMatch = useMatch('/team/by-me');
   const listPage = toMeMatch ? 'to-me' : byMeMatch ? 'by-me' : null;
+  // Settings: /settings in Personal mode, /team/settings in Team mode (opened from your name in the sidebar).
+  const personalSettings = useMatch('/settings');
+  const teamSettings = useMatch('/team/settings');
+  const onSettings = Boolean(personalSettings ?? teamSettings);
+  const settingsPath = mode === 'team' ? '/team/settings' : '/settings';
   const teamPageMatch = useMatch('/team/:teamId');
   const membersPageMatch = useMatch('/team/:teamId/members'); // "See all … members"
-  const teamId = listPage ? null : ((teamPageMatch ?? membersPageMatch)?.params.teamId ?? null);
+  const teamId = listPage || onSettings ? null : ((teamPageMatch ?? membersPageMatch)?.params.teamId ?? null);
   const { tasks, loading, error, setError, createTask, updateTask, deleteTask } = useTasks(user.id);
   const { teams, error: teamsError, setError: setTeamsError, reload: reloadTeams } = useTeams();
   const inTeams = Boolean(teams?.length);
@@ -113,7 +118,6 @@ export default function TasksPage({ user }: { user: User }) {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => localStorage.getItem(COLLAPSED_KEY) === '1'); // desktop
   const [searchFocused, setSearchFocused] = useState(false);
   const [savingAccount, setSavingAccount] = useState(false); // guest's "Save your account" window
-  const [profileOpen, setProfileOpen] = useState(false); // "Your profile" window (change name)
   const isMobile = useMediaQuery(MOBILE_QUERY);
   useScrollLock(isMobile && sidebarOpen); // the page behind the phone menu doesn't scroll either
 
@@ -182,11 +186,11 @@ export default function TasksPage({ user }: { user: User }) {
 
   // Press "N" anywhere (outside a text field) to add a task. In Team mode: to give one, where you can.
   useEffect(() => {
-    if (mode !== 'personal' && !giveTeamId) return;
+    if (onSettings || (mode !== 'personal' && !giveTeamId)) return;
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement;
       const typing = el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable;
-      const windowOpen = modalTask || savingAccount || profileOpen || newTeamOpen || teamWindow;
+      const windowOpen = modalTask || savingAccount || newTeamOpen || teamWindow;
       if (!typing && !windowOpen && e.key.toLowerCase() === 'n' && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault();
         if (mode === 'personal') setModalTask('new');
@@ -195,7 +199,7 @@ export default function TasksPage({ user }: { user: User }) {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [mode, giveTeamId, modalTask, savingAccount, profileOpen, newTeamOpen, teamWindow]);
+  }, [mode, onSettings, giveTeamId, modalTask, savingAccount, newTeamOpen, teamWindow]);
 
   // A guest has no email or password, so once they log out there's no way back into their tasks.
   const handleSignOut = () => {
@@ -255,13 +259,14 @@ export default function TasksPage({ user }: { user: User }) {
         teamCounts={teamCounts}
         open={sidebarOpen}
         collapsed={!isMobile && sidebarCollapsed}
-        onSelect={setView}
+        onSettings={onSettings}
+        settingsPath={settingsPath}
+        onSelect={(v) => {
+          setView(v);
+          if (onSettings) navigate('/'); // from Settings, a Personal view takes you back to your tasks
+        }}
         onClose={() => setSidebarOpen(false)}
         onHide={hideSidebar}
-        onOpenProfile={() => {
-          setSidebarOpen(false);
-          setProfileOpen(true);
-        }}
         onSignOut={handleSignOut}
       />
 
@@ -282,7 +287,12 @@ export default function TasksPage({ user }: { user: User }) {
               {greeting()}, {firstName}
               <span className="eyebrow-date"> · {today}</span>
             </p>
-            {mode === 'team' && listPage === 'to-me' ? (
+            {onSettings ? (
+              <>
+                <h1>Settings</h1>
+                <p className="muted">Your profile, the look, your password and your account</p>
+              </>
+            ) : mode === 'team' && listPage === 'to-me' ? (
               <>
                 <h1>Given to me</h1>
                 <p className="muted">
@@ -336,7 +346,7 @@ export default function TasksPage({ user }: { user: User }) {
               </>
             )}
           </div>
-          {mode === 'personal' && (
+          {mode === 'personal' && !onSettings && (
             <button className="btn btn-primary" onClick={() => setModalTask('new')} title="New task (N)">
               <Plus size={18} />
               <span>New task</span>
@@ -353,7 +363,7 @@ export default function TasksPage({ user }: { user: User }) {
             </button>
           )}
           {/* With no teams yet, the page's own "Make your first team" button does this instead. */}
-          {mode === 'team' && !teamId && !listPage && Boolean(teams?.length) && (
+          {mode === 'team' && !teamId && !listPage && !onSettings && Boolean(teams?.length) && (
             <button className="btn btn-primary" onClick={() => setNewTeamOpen(true)}>
               <Plus size={18} />
               <span>New team</span>
@@ -362,7 +372,7 @@ export default function TasksPage({ user }: { user: User }) {
         </header>
 
         {/* On small screens the filters shrink to icons, and hide while you search. */}
-        {mode === 'personal' && (
+        {mode === 'personal' && !onSettings && (
           <div className={`toolbar ${searchFocused ? 'searching' : ''}`}>
             <div className="search">
               <Search size={16} />
@@ -436,7 +446,7 @@ export default function TasksPage({ user }: { user: User }) {
           </div>
         )}
 
-        {user.isGuest && (
+        {user.isGuest && !onSettings && (
           <div className="guest-banner" role="status">
             <UserRound size={18} className="guest-banner-icon" />
             <p>
@@ -450,7 +460,9 @@ export default function TasksPage({ user }: { user: User }) {
           </div>
         )}
 
-        {mode === 'team' ? (
+        {onSettings ? (
+          <SettingsPage user={user} teams={teams} onTeamsChanged={reloadTeams} onSaveAccount={() => setSavingAccount(true)} />
+        ) : mode === 'team' ? (
           !teamService ? (
             <div className="empty">
               <UsersRound size={40} strokeWidth={1.5} />
@@ -475,7 +487,7 @@ export default function TasksPage({ user }: { user: User }) {
                 </div>
               )}
               {!teamId && !listPage ? (
-                <TeamHome user={user} teams={teams} onNewTeam={() => setNewTeamOpen(true)} onEditName={() => setProfileOpen(true)} />
+                <TeamHome user={user} teams={teams} onNewTeam={() => setNewTeamOpen(true)} onEditName={() => navigate('/team/settings')} />
               ) : !teams ? (
                 <div className="center"><div className="spinner" /></div>
               ) : listPage && !teams.length ? (
@@ -643,7 +655,6 @@ export default function TasksPage({ user }: { user: User }) {
         />
       )}
       {savingAccount && user.isGuest && <SaveAccountModal onClose={() => setSavingAccount(false)} />}
-      {profileOpen && <ProfileModal user={user} onClose={() => setProfileOpen(false)} />}
       {newTeamOpen && teamService && (
         <TeamNameModal
           onSave={async (name) => {

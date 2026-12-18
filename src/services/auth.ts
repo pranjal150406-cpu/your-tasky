@@ -40,8 +40,14 @@ interface AuthService {
   getCurrentUser(): Promise<User | null>;
   /** Emails a link that opens /reset-password. Succeeds even when no account has that email. */
   sendPasswordReset(email: string): Promise<void>;
-  /** Sets a new password for the logged-in user (e.g. after opening the reset link). */
+  /** Sets a new password for the logged-in user (e.g. after opening the reset link, or adding one to a Google login). */
   updatePassword(password: string): Promise<void>;
+  /** Settings: checks the current password first, then sets the new one. */
+  changePassword(current: string, next: string): Promise<void>;
+  /** Logs out on every device (this one too). */
+  signOutEverywhere(): Promise<void>;
+  /** Deletes the account for good (refused while it owns a team), then logs out. */
+  deleteAccount(): Promise<void>;
   /**
    * Calls back when the user logs in or out elsewhere (e.g. email link, other tab). Returns an unsubscribe.
    * `passwordRecovery` is true when they just opened a password-reset link.
@@ -51,7 +57,7 @@ interface AuthService {
 
 // ---------------------------------------------------------------- local ----
 
-interface StoredUser extends Omit<User, 'isGuest'> {
+interface StoredUser extends Omit<User, 'isGuest' | 'hasPassword' | 'usesGoogle'> {
   passwordHash: string;
   salt: string;
 }
@@ -68,7 +74,16 @@ async function hashPassword(password: string, salt: string): Promise<string> {
 }
 
 function toPublicUser({ id, name, email, createdAt }: StoredUser): User {
-  return { id, name, email, createdAt, isGuest: false };
+  return { id, name, email, createdAt, isGuest: false, hasPassword: true, usesGoogle: false };
+}
+
+/** The logged-in browser-only account, with every saved account (to change or remove it). */
+function localSession(): { users: StoredUser[]; user: StoredUser } {
+  const session = read<{ userId: string } | null>(SESSION_KEY, null);
+  const users = read<StoredUser[]>(USERS_KEY, []);
+  const user = users.find((u) => u.id === session?.userId);
+  if (!user) throw new AuthError('Please log in again.');
+  return { users, user };
 }
 
 const localAuth: AuthService = {
@@ -119,10 +134,7 @@ const localAuth: AuthService = {
   },
 
   async updateName(name) {
-    const session = read<{ userId: string } | null>(SESSION_KEY, null);
-    const users = read<StoredUser[]>(USERS_KEY, []);
-    const user = users.find((u) => u.id === session?.userId);
-    if (!user) throw new AuthError('Please log in again.');
+    const { users, user } = localSession();
     user.name = name.trim();
     write(USERS_KEY, users);
     return toPublicUser(user);
@@ -145,6 +157,27 @@ const localAuth: AuthService = {
 
   async updatePassword() {
     throw new AuthError('Password reset needs cloud accounts. Browser-only accounts can’t receive emails.');
+  },
+
+  async changePassword(current, next) {
+    const { users, user } = localSession();
+    if ((await hashPassword(current, user.salt)) !== user.passwordHash) {
+      throw new AuthError('That isn’t your current password.', 'wrong_password');
+    }
+    user.salt = newId();
+    user.passwordHash = await hashPassword(next, user.salt);
+    write(USERS_KEY, users);
+  },
+
+  async signOutEverywhere() {
+    remove(SESSION_KEY); // browser-only accounts are only ever logged in here
+  },
+
+  async deleteAccount() {
+    const { users, user } = localSession();
+    write(USERS_KEY, users.filter((u) => u.id !== user.id));
+    write('tasks', read<{ userId: string }[]>('tasks', []).filter((t) => t.userId !== user.id));
+    remove(SESSION_KEY);
   },
 
   onChange() {
@@ -172,12 +205,16 @@ function displayName(meta: Record<string, unknown> | undefined, email: string): 
 function fromSupabaseUser(u: SupabaseUser): User {
   const email = u.email ?? '';
   const isGuest = u.is_anonymous ?? false;
+  // How they log in: 'email' (email + password) and/or 'google'.
+  const providers: unknown[] = Array.isArray(u.app_metadata?.providers) ? u.app_metadata.providers : [u.app_metadata?.provider];
   return {
     id: u.id,
     name: displayName(u.user_metadata, email),
     email,
     createdAt: u.created_at,
     isGuest,
+    hasPassword: !isGuest && providers.includes('email'),
+    usesGoogle: !isGuest && providers.includes('google'),
   };
 }
 
@@ -213,6 +250,8 @@ function friendlyError(err: { code?: string; message: string; name?: string }): 
       return new AuthError('New sign-ups are turned off right now.');
     case 'anonymous_provider_disabled':
       return new AuthError('Guest access is turned off right now. Please sign up or log in instead.');
+    case 'reauthentication_needed':
+      return new AuthError('For safety, please log out and in again, then change your password.');
   }
   if (err.name === 'AuthRetryableFetchError') {
     return new AuthError('Can’t reach the server. Check your internet connection and try again.');
@@ -223,8 +262,11 @@ function friendlyError(err: { code?: string; message: string; name?: string }): 
 const SIGNED_OUT_REASON_KEY = 'signedOutReason';
 
 /** Logs out on this device only and leaves a note for the log-in page to explain why. */
-export async function signOutDeletedAccount(client: NonNullable<typeof supabase>): Promise<void> {
-  sessionStorage.setItem(SIGNED_OUT_REASON_KEY, 'This account no longer exists, so you’ve been logged out.');
+export async function signOutDeletedAccount(
+  client: NonNullable<typeof supabase>,
+  reason = 'This account no longer exists, so you’ve been logged out.',
+): Promise<void> {
+  sessionStorage.setItem(SIGNED_OUT_REASON_KEY, reason);
   await client.auth.signOut({ scope: 'local' });
 }
 
@@ -307,8 +349,14 @@ function cloudAuth(client: NonNullable<typeof supabase>): AuthService {
       if (!data.session) return null;
       // The saved login can outlive the account (e.g. it was deleted on the server), so ask the server too.
       const { error } = await client.auth.getUser();
-      if (error?.code === 'user_not_found' || error?.code === 'session_not_found') {
+      if (error?.code === 'user_not_found') {
         await signOutDeletedAccount(client);
+        return null;
+      }
+      // The login itself was ended elsewhere ("Log out everywhere" on another device). Supabase answers
+      // `session_not_found`, which supabase-js turns into this error (and forgets the login by itself).
+      if (error?.code === 'session_not_found' || error?.name === 'AuthSessionMissingError') {
+        await signOutDeletedAccount(client, 'You’ve been logged out on this device (for example with “Log out everywhere”). Please log in again.');
         return null;
       }
       // Any other error (e.g. offline): keep the saved login so the app still opens.
@@ -325,6 +373,45 @@ function cloudAuth(client: NonNullable<typeof supabase>): AuthService {
     async updatePassword(password) {
       const { error } = await client.auth.updateUser({ password });
       if (error) throw friendlyError(error);
+    },
+
+    async changePassword(current, next) {
+      // Supabase only checks the current password if a project setting asks for it, so check it here:
+      // logging in with it again only works when it's right (and it's the same account, same id).
+      const { data } = await client.auth.getSession();
+      const email = data.session?.user.email;
+      if (!email) throw new AuthError('Please log in again.');
+      const check = await client.auth.signInWithPassword({ email, password: current });
+      if (check.error) {
+        if (check.error.code === 'invalid_credentials') {
+          throw new AuthError('That isn’t your current password.', 'wrong_password');
+        }
+        throw friendlyError(check.error);
+      }
+      const { error } = await client.auth.updateUser({ password: next });
+      if (error) throw friendlyError(error);
+    },
+
+    async signOutEverywhere() {
+      // Ends every login of this account (other phones and computers too), then this one.
+      const { error } = await client.auth.signOut({ scope: 'global' });
+      if (error) throw friendlyError(error);
+    },
+
+    async deleteAccount() {
+      const { error } = await client.rpc('delete_my_account');
+      if (error) {
+        if (error.code === 'P0001') throw new AuthError(error.message); // our own message, e.g. "You still own a team…"
+        if (error.code === 'PGRST202' || error.code === '42883') {
+          throw new AuthError('Deleting accounts isn’t set up in the database yet. Run supabase/schema.sql again in Supabase’s SQL Editor.');
+        }
+        if (/fetch/i.test(error.message)) {
+          throw new AuthError('Can’t reach the server. Check your internet connection and try again.');
+        }
+        throw new AuthError(`Something went wrong: ${error.message}`);
+      }
+      // The account (and with it this login) is gone on the server: forget it here too.
+      await signOutDeletedAccount(client, 'Your account has been deleted. Thanks for trying Your Tasky.');
     },
 
     onChange(callback) {

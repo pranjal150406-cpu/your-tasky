@@ -39,7 +39,11 @@ begin
     new.submitted_at := case when new.status = 'submitted' then now() else null end;
   else
     new.created_at := old.created_at;
-    new.user_id := old.user_id;
+    -- A task keeps its owner. The one exception: a team task follows its team's owner, when the team
+    -- is handed over (hand_over_team() further down). Nothing else can move a task to someone else.
+    if old.team_id is null or new.user_id is distinct from (select t.owner_id from public.teams t where t.id = old.team_id) then
+      new.user_id := old.user_id;
+    end if;
     if new.status = 'done' then
       new.completed_at := coalesce(old.completed_at, now());
     else
@@ -737,7 +741,8 @@ begin
   if tg_op = 'INSERT' then
     people := array[new.user_id, new.assignee_id];
   elsif tg_op = 'UPDATE' then
-    people := array[new.user_id, new.assignee_id, old.assignee_id];
+    -- old.user_id too: when a team is handed over, its tasks move to the new owner, and the old one's list changes.
+    people := array[new.user_id, old.user_id, new.assignee_id, old.assignee_id];
   else
     people := array[old.user_id, old.assignee_id];
   end if;
@@ -770,3 +775,68 @@ create policy "You hear about your team tasks"
     realtime.messages.extension = 'broadcast'
     and (select realtime.topic()) = 'tasks:' || (select auth.uid())::text
   );
+
+-- ───────────────────────────────────────────── Settings: hand over a team, delete your account ─────
+-- Hands a team you own to one of its members. They become the owner: they get the invite link, Rename / Delete,
+-- and every task given in the team (they're the one who checks them now). You stay in the team as a member.
+create or replace function public.hand_over_team(team uuid, new_owner uuid)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  me uuid := (select auth.uid());
+begin
+  if me is null then
+    raise exception 'Please log in first.';
+  end if;
+  if not exists (select 1 from public.teams t where t.id = team and t.owner_id = me) then
+    raise exception 'Only the team owner can hand the team over.';
+  end if;
+  if new_owner is null or not exists (
+    select 1 from public.team_members m where m.team_id = team and m.user_id = new_owner and m.role = 'member'
+  ) then
+    raise exception 'Pick someone in the team to hand it over to.';
+  end if;
+  if (select count(*) from public.teams t where t.owner_id = new_owner) >= 20 then
+    raise exception 'They already own 20 teams, the most anyone can. Pick someone else.';
+  end if;
+
+  update public.teams set owner_id = new_owner where id = team;
+  update public.team_members set role = 'member' where team_id = team and user_id = me;
+  update public.team_members set role = 'owner' where team_id = team and user_id = new_owner;
+  -- The tasks given in the team are the new owner's now. (Tasks that were given to the new owner stay
+  -- with them: they can mark them done, or give them to someone else.)
+  update public.tasks set user_id = new_owner where team_id = team;
+end;
+$$;
+
+-- Deletes your own account, for good: your personal tasks, your profile, your place in your teams.
+-- Tasks given to you stay in their team for its owner (they show "account deleted").
+-- Not while you own a team: hand it over (above) or delete it first, so nobody loses a team by surprise.
+create or replace function public.delete_my_account()
+returns void
+language plpgsql
+security definer -- the account itself lives in Supabase's auth schema, which the app can't touch directly
+set search_path = ''
+as $$
+declare
+  me uuid := (select auth.uid());
+  owned int;
+begin
+  if me is null then
+    raise exception 'Please log in first.';
+  end if;
+  select count(*) into owned from public.teams t where t.owner_id = me;
+  if owned = 1 then
+    raise exception 'You still own a team. Hand it over to someone in it, or delete it, before deleting your account.';
+  elsif owned > 1 then
+    raise exception 'You still own % teams. Hand each one over to someone in it, or delete it, before deleting your account.', owned;
+  end if;
+  delete from auth.users where id = me;
+end;
+$$;
+
+revoke execute on function public.hand_over_team(uuid, uuid), public.delete_my_account() from public, anon;
+grant execute on function public.hand_over_team(uuid, uuid), public.delete_my_account() to authenticated;

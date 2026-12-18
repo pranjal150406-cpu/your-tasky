@@ -1,5 +1,5 @@
-import { CalendarDays, CircleAlert, CircleCheckBig, Crown, Inbox, LayoutGrid, ListTodo, LogOut, Plus, Send, SunMedium, UsersRound, type LucideIcon } from 'lucide-react';
-import { NavLink } from 'react-router-dom';
+import { CalendarDays, CircleAlert, CircleCheckBig, Crown, Inbox, LayoutGrid, ListTodo, LogOut, Plus, Send, Settings, SunMedium, UsersRound, type LucideIcon } from 'lucide-react';
+import { Link, NavLink } from 'react-router-dom';
 import type { Team, User } from '../types';
 import type { View } from '../utils/taskFilters';
 import Avatar, { initials } from './Avatar';
@@ -44,12 +44,14 @@ interface Props {
   onClose: () => void;
   /** Called when the tick logo is pressed. */
   onHide?: () => void;
-  /** Called when the name at the bottom is pressed. */
-  onOpenProfile: () => void;
+  /** Settings is open (no task view is highlighted then). */
+  onSettings: boolean;
+  /** Where your name at the bottom leads: Settings, in the current mode. */
+  settingsPath: string;
   onSignOut: () => void;
 }
 
-export default function Sidebar({ user, mode, view, counts, teams, onNewTeam, teamCounts, open, collapsed = false, onSelect, onClose, onHide, onOpenProfile, onSignOut }: Props) {
+export default function Sidebar({ user, mode, view, counts, teams, onNewTeam, teamCounts, open, collapsed = false, onSelect, onClose, onHide, onSettings, settingsPath, onSignOut }: Props) {
   return (
     <>
       <div className={`sidebar-backdrop ${open ? 'show' : ''}`} onClick={onClose} />
@@ -65,7 +67,7 @@ export default function Sidebar({ user, mode, view, counts, teams, onNewTeam, te
             {VIEWS.map(({ id, label, icon: Icon }) => (
               <button
                 key={id}
-                className={`nav-item ${view === id ? 'active' : ''} ${id === 'overdue' && counts.overdue > 0 ? 'warn' : ''}`}
+                className={`nav-item ${view === id && !onSettings ? 'active' : ''} ${id === 'overdue' && counts.overdue > 0 ? 'warn' : ''}`}
                 onClick={() => {
                   onSelect(id);
                   onClose();
@@ -138,13 +140,20 @@ export default function Sidebar({ user, mode, view, counts, teams, onNewTeam, te
         )}
 
         <div className="sidebar-footer">
-          <button type="button" className="user-chip" onClick={onOpenProfile} title="Your profile">
+          <Link
+            to={settingsPath}
+            className={`user-chip ${onSettings ? 'active' : ''}`}
+            onClick={onClose}
+            title="Settings"
+            aria-current={onSettings ? 'page' : undefined}
+          >
             <Avatar name={user.name} />
             <span className="user-info">
               <span className="user-name">{user.name}</span>
               <span className="user-email">{user.isGuest ? 'Guest account' : user.email}</span>
             </span>
-          </button>
+            <Settings size={16} className="user-chip-gear" aria-hidden="true" />
+          </Link>
           <button className="icon-btn" onClick={onSignOut} title="Sign out" aria-label="Sign out">
             <LogOut size={18} />
           </button>

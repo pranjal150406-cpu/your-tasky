@@ -1186,7 +1186,7 @@ html:not(.reveal-shrink)::view-transition-new(root) {
   padding-top: 16px;
   border-top: 1px solid var(--sidebar-border);
 }
-/* Your name and email; press it to open "Your profile". */
+/* Your name and email; a link to Settings (the gear says so). */
 .user-chip {
   flex: 1;
   display: flex;
@@ -1196,11 +1196,30 @@ html:not(.reveal-shrink)::view-transition-new(root) {
   padding: 6px;
   min-width: 0;
   border-radius: var(--radius-sm);
+  color: inherit;
+  font-weight: inherit;
   text-align: left;
   transition: background-color 0.15s;
 }
 .user-chip:hover {
   background: var(--sidebar-hover);
+  text-decoration: none;
+}
+.user-chip.active {
+  background: var(--accent-soft);
+}
+.user-chip-gear {
+  flex-shrink: 0;
+  margin-left: auto;
+  color: var(--text-subtle);
+  transition: transform 0.3s ease, color 0.15s;
+}
+.user-chip:hover .user-chip-gear {
+  color: var(--text-muted);
+  transform: rotate(45deg);
+}
+.user-chip.active .user-chip-gear {
+  color: var(--accent);
 }
 .avatar {
   display: grid;
@@ -2088,33 +2107,11 @@ kbd {
   margin-top: 2px;
 }
 
-/* ───────── Your profile window ───────── */
+/* ───────── Big avatar, field hints, invalid boxes ───────── */
 .avatar-lg {
   width: 48px;
   height: 48px;
   font-size: 17px;
-}
-.profile-card {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 14px;
-  border-radius: var(--radius);
-  background: var(--surface-2);
-}
-.profile-card-info {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-.profile-card-info > * {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.profile-card-info .muted {
-  font-size: 13px;
 }
 .field-hint {
   font-size: 12px;
@@ -3031,4 +3028,210 @@ kbd {
 }
 @media (prefers-reduced-motion: reduce) {
   .done-toggle svg { transition: none; }
+}
+
+/* ───────── Settings (/settings, /team/settings) ───────── */
+.settings {
+  max-width: 760px;
+}
+.settings-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.settings-card .team-card-title {
+  margin-bottom: 0;
+}
+.settings-text {
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--text-muted);
+}
+.settings-text strong {
+  color: var(--text);
+}
+.settings .input[aria-invalid='true'] {
+  border-color: var(--red);
+}
+.settings .input[aria-invalid='true']:focus {
+  box-shadow: 0 0 0 3px var(--red-soft);
+}
+.settings .page-error {
+  margin-bottom: 0;
+}
+
+/* Profile: avatar, name and email, then the name box with its Save button. */
+.settings-profile {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px;
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+.settings-profile-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.settings-profile-info > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.settings-profile-info .muted {
+  font-size: 13px;
+}
+.settings-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.settings-inline {
+  display: flex;
+  align-items: stretch;
+  gap: 10px;
+}
+.settings-inline .input {
+  flex: 1;
+  min-width: 0;
+}
+.settings-inline .btn {
+  flex-shrink: 0;
+}
+.settings-password {
+  max-width: 440px;
+}
+/* "How you log in": a chip per way in. */
+.settings-signin {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+.settings-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.settings-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-2);
+  font-size: 13px;
+  font-weight: 500;
+}
+.settings-chip svg {
+  color: var(--text-muted);
+}
+.settings-theme {
+  max-width: 480px;
+}
+.settings-theme button {
+  padding: 8px 10px;
+}
+.settings-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 18px;
+}
+.settings-forgot {
+  font-size: 13px;
+}
+
+/* Delete account: a red edge, a red title icon, and a solid red button for the last step. */
+.settings-danger {
+  border-color: color-mix(in srgb, var(--red) 35%, var(--border));
+}
+.settings-danger .team-card-title svg {
+  color: var(--red);
+}
+.btn-danger {
+  background: var(--red);
+  color: #ffffff;
+  border: 1px solid transparent;
+}
+.btn-danger:hover:not(:disabled) {
+  filter: brightness(1.07);
+}
+/* Teams you own: hand each one over, or delete it, before the account can go. */
+.handover {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.handover-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.handover-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+.handover-info {
+  flex: 1 1 140px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.handover-info strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.handover-info .muted,
+.handover-none {
+  font-size: 12.5px;
+}
+.handover-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.handover-actions .select {
+  min-width: 150px;
+  max-width: 220px;
+}
+/* Narrow page (phone, or a small window): buttons under the boxes, full width. */
+@container (max-width: 620px) {
+  .settings-inline {
+    flex-direction: column;
+  }
+  .settings-inline .btn,
+  .settings-actions .btn {
+    width: 100%;
+  }
+  .settings-theme button span {
+    white-space: normal;
+    text-align: center;
+  }
+  .handover-actions {
+    width: 100%;
+  }
+  .handover-actions .select {
+    flex: 1 1 100%;
+    max-width: none;
+  }
+  .handover-actions .btn {
+    flex: 1;
+  }
 }

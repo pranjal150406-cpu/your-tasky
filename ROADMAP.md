@@ -50,7 +50,12 @@ The basic framework everything else builds on.
 - ✅ **Continue as guest** (14 Dec 2026): one click, no email. A guest's tasks are saved in the cloud; a banner offers "Save account" (add name, email, password) and keeps every task. Guests are warned before logging out. Tested on the live site with Supabase "Allow anonymous sign-ins" on
   - Before a public launch: turn on CAPTCHA for sign-ins so bots can't create piles of guest accounts
 - ⬜ Move tasks from browser-only mode into the cloud account
-- 🟡 Profile & settings (name, password change, delete account). Name ✅ (the "Your profile" window, Team mode step 1); password change and delete account still to do
+- 🟡 Profile & settings (built 18 Dec 2026; waiting for `schema.sql` to be run again, then a live test). A **Settings page** (your name at the bottom of the sidebar, with a gear; `/settings`, or `/team/settings` in Team mode so the colours stay) replaces the "Your profile" window:
+  - **Profile**: your name (teammates see it), your email, and how you log in (email and password / Google / guest)
+  - **Appearance**: Light / Dark / **Match my device** (follows the phone's or computer's own setting, also when it changes by itself). New visitors start on Match my device
+  - **Password**: change it (the current one is checked first; "Forgot it? Email me a reset link"). Google accounts can add a password; guests get "Save account"
+  - **Logged-in devices**: **Log out everywhere** (other devices are logged out the next time they open the app, with a note saying why)
+  - **Delete account** (type DELETE): your personal tasks, your name and your place in your teams go; tasks a team owner gave you stay with them. Not while you own a team: **hand it over** to a member first (they become the owner, with the invite link and every task given in the team; you stay in as a member), or delete it (decided 18 Dec 2026)
 - ⬜ Live updates between open devices (Supabase Realtime). Team mode needs this, so it gets built there
 
 ## 🔜 Phase 3 — Team mode  *(started 14 Dec 2026, ~4–6 weeks part-time)*

@@ -20,6 +20,12 @@ interface AuthContextValue {
   signOut: () => Promise<void>;
   sendPasswordReset: (email: string) => Promise<void>;
   updatePassword: (password: string) => Promise<void>;
+  /** Settings: checks the current password, then sets the new one. */
+  changePassword: (current: string, next: string) => Promise<void>;
+  /** Logs out on every phone and computer, this one too. */
+  signOutEverywhere: () => Promise<void>;
+  /** Deletes the account for good (refused while it owns a team), then logs out. */
+  deleteAccount: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -43,7 +49,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     document.addEventListener('visibilitychange', onVisible);
     const unsubscribe = authService.onChange((u, recovery) => {
       setUser((prev) =>
-        prev?.id === u?.id && prev?.name === u?.name && prev?.email === u?.email && prev?.isGuest === u?.isGuest ? prev : u,
+        prev?.id === u?.id &&
+        prev?.name === u?.name &&
+        prev?.email === u?.email &&
+        prev?.isGuest === u?.isGuest &&
+        prev?.hasPassword === u?.hasPassword &&
+        prev?.usesGoogle === u?.usesGoogle
+          ? prev
+          : u,
       );
       if (recovery) setPasswordRecovery(true);
     });
@@ -81,6 +94,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       updatePassword: async (password) => {
         await authService.updatePassword(password);
         setPasswordRecovery(false);
+      },
+      changePassword: (current, next) => authService.changePassword(current, next),
+      signOutEverywhere: async () => {
+        await authService.signOutEverywhere();
+        setUser(null);
+      },
+      deleteAccount: async () => {
+        await authService.deleteAccount();
+        setUser(null);
       },
     }),
     [user, loading, passwordRecovery],

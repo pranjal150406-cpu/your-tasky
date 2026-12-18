@@ -111,6 +111,18 @@ function cloudTeams(client: Client) {
       }));
     },
 
+    /**
+     * Owner only: makes a member the team's owner (with its invite link and every task given in it).
+     * You stay in the team as a member.
+     */
+    async handOver(teamId: string, userId: string): Promise<void> {
+      const { error } = await client.rpc('hand_over_team', { team: teamId, new_owner: userId });
+      if (error?.code === 'PGRST202' || error?.code === '42883') {
+        throw new Error('Handing over teams isn’t set up in the database yet. Run supabase/schema.sql again in Supabase’s SQL Editor.');
+      }
+      if (error) fail(error, client);
+    },
+
     /** The owner removes someone, or you leave (pass your own id). */
     async removeMember(teamId: string, userId: string): Promise<void> {
       const { data, error } = await client

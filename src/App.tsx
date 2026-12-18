@@ -69,6 +69,9 @@ export default function App() {
         {/* "Given to me" and "Tasks I gave" (fixed names win over a team id). */}
         <Route path="team/to-me" element={null} />
         <Route path="team/by-me" element={null} />
+        {/* Settings, in the mode you opened it from (so the colours and the sidebar stay the same). */}
+        <Route path="settings" element={null} />
+        <Route path="team/settings" element={null} />
         <Route path="team/:teamId" element={null} />
         <Route path="team/:teamId/members" element={null} />
       </Route>

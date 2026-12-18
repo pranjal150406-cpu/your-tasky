@@ -9,6 +9,7 @@
       // Apply the saved theme (and Team mode's colours on /team, /team/… and /join/…) before first paint to avoid a flash.
       // Same rule as modeOf() in src/components/ModeSwitch.tsx.
       (function () {
+        // 'light' or 'dark' as picked; 'system' (Match my device) or nothing saved yet: the device's own setting.
         var t = localStorage.getItem('tm.theme');
         if (t !== 'light' && t !== 'dark') {
           t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';

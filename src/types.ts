@@ -9,6 +9,10 @@ export interface User {
   createdAt: string;
   /** A guest: signed in with one click, no email or password yet. */
   isGuest: boolean;
+  /** Logs in with an email and password (signed up that way). */
+  hasPassword: boolean;
+  /** Logs in with Google. */
+  usesGoogle: boolean;
 }
 
 export interface Task {
