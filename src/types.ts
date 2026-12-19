@@ -54,6 +54,29 @@ export interface TeamTask extends Task {
   assigneeInTeam: boolean;
   /** When the member last handed it in. Kept once it's Done, so "submitted late" is still known. */
   submittedAt: string | null;
+  /** Chat messages the person doing it can read (the owner may share them when giving the task to someone else). */
+  chatCount: number;
+  /** Chat messages you haven't read yet (the number on the card's chat button). */
+  chatUnread: number;
+}
+
+/**
+ * Team mode: a message in a task's chat. Each one belongs to the conversation between the owner and one
+ * member (`memberId`): whoever was doing the task when it was written.
+ */
+export interface ChatMessage {
+  id: string;
+  taskId: string;
+  /** Whose conversation it's in: the member doing the task when it was written. */
+  memberId: string;
+  memberName: string;
+  /** null once the sender's account is deleted. */
+  senderId: string | null;
+  senderName: string;
+  body: string;
+  createdAt: string;
+  /** The person doing the task now can read it (the owner's window marks older conversations they can't). */
+  memberSees: boolean;
 }
 
 /** Team mode: the owner made the team and gives the tasks; members joined with the invite link. */

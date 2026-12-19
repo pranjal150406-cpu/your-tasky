@@ -18,6 +18,10 @@ interface Props {
   /** A button next to the title (e.g. "Give a task"). */
   action?: ReactNode;
   onOpen: (task: TeamTask) => void;
+  /** Opens a task's chat. */
+  onChat: (task: TeamTask) => void;
+  /** The task whose chat is open (its unread number shows 0). */
+  chatTaskId: string | null;
   onStatus: (task: TeamTask, status: TaskStatus) => void;
   onDelete: (task: TeamTask) => void;
   /** The owner: deletes all the done tasks they gave in this list (the button at the end of the "Done" row). */
@@ -25,7 +29,7 @@ interface Props {
 }
 
 /** A card with team tasks: the open ones first (in the order that needs you most), then "Done" folded away. */
-export default function TeamTaskList({ tasks, userId, now, title, empty, showTeam, action, onOpen, onStatus, onDelete, onDeleteDone }: Props) {
+export default function TeamTaskList({ tasks, userId, now, title, empty, showTeam, action, onOpen, onChat, chatTaskId, onStatus, onDelete, onDeleteDone }: Props) {
   const [showDone, setShowDone] = useState(false);
   const viewerOf = (t: TeamTask) => (t.ownerId === userId ? 'owner' : 'member');
   // A list holds either tasks you gave or tasks given to you (a team page shows one or the other), so sort for that.
@@ -43,6 +47,8 @@ export default function TeamTaskList({ tasks, userId, now, title, empty, showTea
       viewer={viewerOf(t)}
       showTeam={showTeam}
       onOpen={() => onOpen(t)}
+      onChat={() => onChat(t)}
+      unread={t.id === chatTaskId ? 0 : t.chatUnread}
       onStatus={(status) => onStatus(t, status)}
       onDelete={viewerOf(t) === 'owner' ? () => onDelete(t) : undefined}
     />

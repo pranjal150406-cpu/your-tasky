@@ -17,12 +17,16 @@ export interface GiveTo {
   assigneeId?: string | null;
   /** Their name, in case they've left the team (then they're not in its member list). */
   assigneeName?: string | null;
+  /** Chat messages the person doing it can read (offered to the next person when it changes hands). */
+  chatCount?: number;
 }
 
 /** Who the task goes to, picked in the window. */
 export interface GiveChoice {
   teamId: string;
   assigneeId: string;
+  /** Giving it to someone else: let them read the chat so far. */
+  shareChat?: boolean;
 }
 
 interface Props {
@@ -104,6 +108,12 @@ export default function TaskModal({ task, giveTo, onClose, onSave, onDelete }: P
   const leftName = giveTo?.assigneeId && members && !members.some((m) => m.userId === giveTo.assigneeId)
     ? `${giveTo.assigneeName ?? 'Someone'} (left the team)`
     : null;
+  // Giving a task that has a chat to someone else: the owner picks whether they may read it (decided 19 Dec 2026).
+  const [shareChat, setShareChat] = useState(false);
+  const chatCount = giveTo?.chatCount ?? 0;
+  const newPerson = members?.find((m) => m.userId === assigneeId)?.name ?? 'They';
+  const oldPerson = giveTo?.assigneeName ?? 'the person before';
+  const offerShare = Boolean(task && giveTo?.assigneeId && assigneeId && assigneeId !== giveTo.assigneeId && chatCount > 0);
 
   // A task is marked done with the tick on its card, so "Done" only shows here for a task that's
   // already done (to see it, or to undo it). A new task can't be done yet.
@@ -152,7 +162,7 @@ export default function TaskModal({ task, giveTo, onClose, onSave, onDelete }: P
           startDate: fromInputValue(start),
           dueDate: fromInputValue(due),
         },
-        giveTo && teamId ? { teamId, assigneeId } : undefined,
+        giveTo && teamId ? { teamId, assigneeId, shareChat: offerShare && shareChat } : undefined,
       );
       onClose();
     } catch (err) {
@@ -243,6 +253,22 @@ export default function TaskModal({ task, giveTo, onClose, onSave, onDelete }: P
                   <span className="field-hint">They left the team, so they can’t see it. Pick someone else to give it to.</span>
                 )}
               </label>
+            </div>
+          )}
+          {offerShare && (
+            <div className="share-chat">
+              <label className="switch">
+                <input type="checkbox" role="switch" checked={shareChat} onChange={(e) => setShareChat(e.target.checked)} />
+                <span className="switch-track" aria-hidden="true" />
+                <span>
+                  Let {newPerson} see the chat so far ({chatCount} message{chatCount === 1 ? '' : 's'})
+                </span>
+              </label>
+              <span className="field-hint">
+                {shareChat
+                  ? `${newPerson} will see what you and ${oldPerson} wrote, and carries on from there.`
+                  : `${newPerson} starts with an empty chat. Your chat with ${oldPerson} isn’t deleted: it comes back if you give the task back.`}
+              </span>
             </div>
           )}
 

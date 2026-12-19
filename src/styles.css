@@ -3315,3 +3315,369 @@ kbd {
 .handover-pick ~ .form-error {
   margin-top: 14px;
 }
+
+/* ───────── Task chat (Team mode, step 5) ───────── */
+/* The chat button on a team task's card: always in sight. With new messages it fills in and shows how many. */
+.chat-btn {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  align-self: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  color: var(--text-muted);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-sm);
+  transition: color 0.15s, border-color 0.15s, background-color 0.15s, transform 0.15s;
+}
+.chat-btn:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+  transform: scale(1.06);
+}
+.chat-btn.has-unread {
+  color: var(--accent-contrast);
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.chat-btn-count {
+  position: absolute;
+  top: -6px;
+  right: -7px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--red);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+  box-shadow: 0 0 0 2px var(--surface);
+  animation: online-pop 0.3s cubic-bezier(0.3, 1.5, 0.5, 1);
+}
+
+/* "New messages here": a dot next to "Given to me" / "Tasks I gave", and on the Team side of the switch. */
+.nav-chat-dot,
+.mode-switch-dot {
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #ff5d7a;
+  box-shadow: 0 0 0 3px rgba(255, 93, 122, 0.22);
+  animation: online-pop 0.3s cubic-bezier(0.3, 1.5, 0.5, 1);
+}
+.mode-switch-dot {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  width: 7px;
+  height: 7px;
+}
+
+/* The chat window: a fixed height on computers (it doesn't jump as messages load), the whole screen on phones. */
+.chat-modal {
+  position: relative;
+  max-width: 520px;
+  height: min(680px, calc(100vh - 32px));
+  height: min(680px, calc(100dvh - 32px));
+  overflow: hidden;
+}
+.chat-header {
+  gap: 12px;
+  padding: 14px 16px 14px 18px;
+  border-bottom: 1px solid var(--border);
+}
+.chat-head-text {
+  flex: 1;
+  min-width: 0;
+}
+.chat-head-text h2,
+.chat-head-sub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-head-text h2 {
+  line-height: 1.3;
+}
+.chat-head-sub {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.chat-online {
+  color: var(--green);
+  font-weight: 600;
+}
+.chat-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 12px 16px 16px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--surface-2);
+}
+.chat-body > .center {
+  margin: auto;
+}
+.chat-older {
+  align-self: center;
+  margin-bottom: 6px;
+  background: var(--surface);
+}
+.chat-empty {
+  margin: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 24px;
+  text-align: center;
+  font-weight: 600;
+}
+.chat-empty .muted {
+  font-weight: 400;
+  font-size: 13px;
+}
+.chat-empty svg {
+  margin-bottom: 6px;
+  color: var(--text-subtle);
+}
+/* "Today", "Yesterday", "15 Dec": where a new day starts. */
+.chat-day {
+  align-self: center;
+  margin: 12px 0 4px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+/* "Chat with Ann · Ben can't see this": where a conversation with someone else starts. */
+.chat-thread {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 14px 0 2px;
+  color: var(--text-subtle);
+  font-size: 11px;
+  font-weight: 600;
+  text-align: center;
+}
+.chat-thread::before,
+.chat-thread::after {
+  content: '';
+  flex: 1;
+  min-width: 16px;
+  height: 1px;
+  background: var(--border-strong);
+}
+.chat-thread.hidden-from-doer {
+  color: var(--amber);
+}
+.chat-msg {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  max-width: 80%;
+  margin-top: 8px;
+}
+.chat-msg.run {
+  margin-top: 3px;
+}
+.chat-msg.mine {
+  align-self: flex-end;
+  align-items: flex-end;
+}
+.chat-name {
+  margin: 0 12px 2px;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+/* The time sits at the end of the last line when there's room, else under the text on the right. */
+.chat-bubble {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  column-gap: 8px;
+  padding: 7px 10px 5px 12px;
+  border-radius: 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-sm);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.chat-msg.theirs .chat-bubble {
+  border-bottom-left-radius: 6px;
+}
+.chat-msg.mine .chat-bubble {
+  background: var(--accent);
+  border-color: transparent;
+  color: var(--accent-contrast);
+  border-bottom-right-radius: 6px;
+}
+.chat-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: pre-wrap;
+}
+.chat-text a {
+  color: inherit;
+  text-decoration: underline;
+}
+.chat-time {
+  display: inline-flex;
+  align-items: center;
+  margin-left: auto;
+  padding-bottom: 1px;
+  font-size: 10.5px;
+  opacity: 0.7;
+  white-space: nowrap;
+}
+.chat-msg.sending .chat-bubble {
+  opacity: 0.6;
+}
+.chat-msg.failed .chat-bubble {
+  background: var(--red-soft);
+  border-color: color-mix(in srgb, var(--red) 40%, transparent);
+  color: var(--text);
+}
+.chat-failed {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px 12px;
+  margin-top: 4px;
+  color: var(--red);
+  font-size: 12px;
+  text-align: right;
+}
+.chat-failed .link-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+}
+.chat-error {
+  margin-top: 12px;
+}
+/* Scrolled up to read, and a message came in. */
+.chat-new-below {
+  position: absolute;
+  left: 50%;
+  bottom: 82px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-contrast);
+  font-size: 12px;
+  font-weight: 600;
+  box-shadow: var(--shadow);
+  transform: translateX(-50%);
+  animation: fade-in 0.2s ease;
+}
+.chat-compose {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 12px 14px;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+.chat-input-wrap {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+textarea.chat-input {
+  display: block;
+  min-height: 42px;
+  max-height: 140px;
+  padding: 10px 14px;
+  border-radius: 21px;
+  line-height: 1.4;
+  resize: none;
+}
+.chat-counter {
+  position: absolute;
+  top: -18px;
+  right: 10px;
+  font-size: 11px;
+  color: var(--text-subtle);
+}
+.chat-counter.over {
+  color: var(--red);
+  font-weight: 600;
+}
+.chat-send {
+  flex-shrink: 0;
+  width: 42px;
+  height: 42px;
+  padding: 0;
+  border-radius: 50%;
+}
+.chat-closed {
+  margin: 0;
+  padding: 14px 18px;
+  border-top: 1px solid var(--border);
+  background: var(--amber-soft);
+  color: var(--amber);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+@media (max-width: 560px) {
+  .chat-overlay {
+    padding: 0;
+  }
+  .chat-modal {
+    max-width: none;
+    height: 100vh;
+    height: 100dvh;
+    max-height: none;
+    border: 0;
+    border-radius: 0;
+  }
+  .chat-msg {
+    max-width: 86%;
+  }
+  /* 16px text, so phones don't zoom in when you tap the box. */
+  textarea.chat-input {
+    font-size: 16px;
+  }
+}
+
+/* The task window (owner): give the task to someone else, with or without the chat so far. */
+.share-chat {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  border-radius: var(--radius);
+  background: var(--accent-soft);
+  border: 1px solid color-mix(in srgb, var(--accent) 25%, transparent);
+}
+.share-chat .switch {
+  color: var(--text);
+}
+@media (prefers-reduced-motion: reduce) {
+  .chat-btn-count,
+  .nav-chat-dot,
+  .mode-switch-dot,
+  .chat-new-below { animation: none; }
+}

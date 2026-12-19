@@ -24,6 +24,17 @@ export interface TeamTaskCounts {
   waiting: number;
   /** You own at least one team (so you give tasks). */
   ownsTeam: boolean;
+  /** Chat messages you haven't read, on tasks given to you… */
+  unreadToMe: number;
+  /** …and on tasks you gave. */
+  unreadByMe: number;
+}
+
+/** A small dot that says "new chat messages here". */
+function ChatDot({ count }: { count: number }) {
+  if (!count) return null;
+  const text = `${count} new message${count === 1 ? '' : 's'}`;
+  return <span className="nav-chat-dot" role="img" aria-label={text} title={text} />;
 }
 
 interface Props {
@@ -60,7 +71,7 @@ export default function Sidebar({ user, mode, view, counts, teams, onNewTeam, te
           <Logo onMarkClick={onHide} />
         </div>
 
-        <ModeSwitch mode={mode} onSwitch={onClose} />
+        <ModeSwitch mode={mode} onSwitch={onClose} teamUnread={teamCounts.unreadToMe + teamCounts.unreadByMe} />
 
         {mode === 'personal' ? (
           <nav className="nav" aria-label="Task views">
@@ -90,6 +101,7 @@ export default function Sidebar({ user, mode, view, counts, teams, onNewTeam, te
                 <NavLink to="/team/to-me" className={`nav-item ${teamCounts.overdue ? 'warn' : ''}`} onClick={onClose}>
                   <Inbox size={18} />
                   <span>Given to me</span>
+                  <ChatDot count={teamCounts.unreadToMe} />
                   {teamCounts.toDo > 0 && (
                     <span className="nav-count" title={`${teamCounts.toDo} to do`}>{teamCounts.toDo}</span>
                   )}
@@ -98,6 +110,7 @@ export default function Sidebar({ user, mode, view, counts, teams, onNewTeam, te
                   <NavLink to="/team/by-me" className="nav-item" onClick={onClose}>
                     <Send size={18} />
                     <span>Tasks I gave</span>
+                    <ChatDot count={teamCounts.unreadByMe} />
                     {teamCounts.waiting > 0 && (
                       <span className="nav-count nav-count-waiting" title={`${teamCounts.waiting} waiting for your check`}>
                         {teamCounts.waiting}

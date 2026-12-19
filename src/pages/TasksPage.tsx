@@ -5,6 +5,7 @@ import { modeOf, type Mode } from '../components/ModeSwitch';
 import SaveAccountModal from '../components/SaveAccountModal';
 import SettingsPage from '../components/SettingsPage';
 import Sidebar, { VIEWS, type TeamTaskCounts } from '../components/Sidebar';
+import TaskChat from '../components/TaskChat';
 import TaskItem from '../components/TaskItem';
 import TaskModal, { type GiveChoice } from '../components/TaskModal';
 import TeamHome from '../components/TeamHome';
@@ -33,19 +34,26 @@ import { teamTaskState } from '../utils/teamTasks';
 const MOBILE_QUERY = '(max-width: 860px)';
 const COLLAPSED_KEY = 'tm.sidebarCollapsed';
 
-/** Team mode's open task window: giving a new task, or one task (the owner edits it, the member sees it). */
+/**
+ * Team mode's open window: giving a new task, one task (the owner edits it, the member sees it),
+ * or a task's chat.
+ */
 type TeamWindow =
   | { kind: 'give'; teamId: string }
   // `opened`: the task as it was when the window opened, so saving only sends what the owner changed
   // (not, say, an older status, if the member submitted it in the meantime).
-  | { kind: 'task'; id: string; opened: TeamTask };
+  | { kind: 'task'; id: string; opened: TeamTask }
+  | { kind: 'chat'; id: string };
 
 /** What the owner changed in the task window. */
 function teamChanges(opened: TeamTask, input: TaskInput, give?: GiveChoice): TeamTaskChanges {
   const { status, ...details } = input;
   const changes: TeamTaskChanges = { ...details };
   if (status !== opened.status) changes.status = status;
-  if (give && give.assigneeId !== opened.assigneeId) changes.assigneeId = give.assigneeId;
+  if (give && give.assigneeId !== opened.assigneeId) {
+    changes.assigneeId = give.assigneeId;
+    if (give.shareChat) changes.shareChat = true;
+  }
   return changes;
 }
 
@@ -95,19 +103,26 @@ export default function TasksPage({ user }: { user: User }) {
     update: updateTeamTask,
     remove: removeTeamTask,
     removeMany: removeTeamTasks,
+    reload: reloadTeamTasks,
   } = useTeamTasks(user.id, inTeams);
   const [teamWindow, setTeamWindow] = useState<TeamWindow | null>(null);
-  const windowTask = teamWindow?.kind === 'task' ? (teamTasks?.find((t) => t.id === teamWindow.id) ?? null) : null;
+  const windowTask =
+    teamWindow?.kind === 'task' || teamWindow?.kind === 'chat' ? (teamTasks?.find((t) => t.id === teamWindow.id) ?? null) : null;
+  const chatTaskId = teamWindow?.kind === 'chat' ? teamWindow.id : null;
   const reportTeam = (p: Promise<unknown>) =>
     p.catch((err: unknown) => setTeamTasksError(err instanceof Error ? err.message : 'Something went wrong.'));
 
   // The open task was deleted (by the owner, on another device) or you left the team: close its window.
   useEffect(() => {
-    if (teamWindow?.kind === 'task' && teamTasks && !windowTask) {
+    if ((teamWindow?.kind === 'task' || teamWindow?.kind === 'chat') && teamTasks && !windowTask) {
       setTeamWindow(null);
       setTeamTasksError('That task isn’t there any more: it was deleted, or you’re no longer in its team.');
     }
   }, [teamWindow, teamTasks, windowTask, setTeamTasksError]);
+
+  const closeChat = () => setTeamWindow(null);
+  // Once a chat is marked read, load the tasks again, so its number goes (also without live updates).
+  const onChatRead = () => void reloadTeamTasks();
 
   const [view, setView] = useState<View>('all');
   const [search, setSearch] = useState('');
@@ -136,13 +151,17 @@ export default function TasksPage({ user }: { user: User }) {
   const byMeTasks = useMemo(() => teamTasks?.filter((t) => t.ownerId === user.id) ?? null, [teamTasks, user.id]);
   const teamCounts: TeamTaskCounts = useMemo(() => {
     const toDo = (toMeTasks ?? []).filter((t) => t.status === 'todo' || t.status === 'in_progress');
+    // New chat messages (not counting the chat that's open: you're reading it).
+    const unread = (list: TeamTask[] | null) => (list ?? []).reduce((n, t) => n + (t.id === chatTaskId ? 0 : t.chatUnread), 0);
     return {
       toDo: toDo.length,
       overdue: toDo.some((t) => teamTaskState(t, now) === 'overdue'),
       waiting: (byMeTasks ?? []).filter((t) => t.status === 'submitted').length,
       ownsTeam: ownedTeams.length > 0,
+      unreadToMe: unread(toMeTasks),
+      unreadByMe: unread(byMeTasks),
     };
-  }, [toMeTasks, byMeTasks, ownedTeams.length, now]);
+  }, [toMeTasks, byMeTasks, ownedTeams.length, now, chatTaskId]);
 
   // Where "Give a task" (and the N key) gives one: the team page you own, or your first team on "Tasks I gave".
   const giveTeamId =
@@ -171,6 +190,8 @@ export default function TasksPage({ user }: { user: User }) {
     userId: user.id,
     now,
     onOpen: (task: TeamTask) => setTeamWindow({ kind: 'task', id: task.id, opened: task }),
+    onChat: (task: TeamTask) => setTeamWindow({ kind: 'chat', id: task.id }),
+    chatTaskId,
     onStatus: (task: TeamTask, status: TaskStatus) => void reportTeam(updateTeamTask(task.id, { status })),
     onDelete: (task: TeamTask) => void reportTeam(deleteTeamTask(task)),
   };
@@ -653,6 +674,7 @@ export default function TasksPage({ user }: { user: User }) {
             teamId: windowTask.teamId,
             assigneeId: teamWindow.opened.assigneeId,
             assigneeName: teamWindow.opened.assigneeName,
+            chatCount: windowTask.chatCount,
           }}
           onClose={() => setTeamWindow(null)}
           onSave={(input, choice) => updateTeamTask(windowTask.id, teamChanges(teamWindow.opened, input, choice))}
@@ -667,6 +689,7 @@ export default function TasksPage({ user }: { user: User }) {
           onStatus={(status) => updateTeamTask(windowTask.id, { status })}
         />
       )}
+      {teamWindow?.kind === 'chat' && windowTask && <TaskChat key={windowTask.id} task={windowTask} user={user} onClose={closeChat} onRead={onChatRead} />}
       {savingAccount && user.isGuest && <SaveAccountModal onClose={() => setSavingAccount(false)} />}
       {newTeamOpen && teamService && (
         <TeamNameModal

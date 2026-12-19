@@ -693,36 +693,8 @@ $$;
 revoke execute on function public.task_assignee_name(uuid) from public, anon;
 grant execute on function public.task_assignee_name(uuid) to authenticated;
 
--- The team tasks you can see (the ones you gave, and the ones given to you), with the names the app shows:
--- the team, its owner, and the person doing it. Runs with your own permissions, so the rules above apply.
--- assignee_in_team is false when that person has left the team.
-drop function if exists public.team_tasks();
-create function public.team_tasks()
-returns table (
-  id uuid, team_id uuid, team_name text, owner_id uuid, owner_name text,
-  assignee_id uuid, assignee_name text, assignee_in_team boolean,
-  title text, description text, status text, priority text,
-  start_date timestamptz, due_date timestamptz, submitted_at timestamptz, completed_at timestamptz,
-  created_at timestamptz, updated_at timestamptz
-)
-language sql
-stable
-set search_path = ''
-as $$
-  select t.id, t.team_id, tm.name, tm.owner_id, coalesce(op.name, 'Someone'),
-         t.assignee_id, public.task_assignee_name(t.id),
-         exists (select 1 from public.team_members m where m.team_id = t.team_id and m.user_id = t.assignee_id),
-         t.title, t.description, t.status, t.priority,
-         t.start_date, t.due_date, t.submitted_at, t.completed_at,
-         t.created_at, t.updated_at
-  from public.tasks t
-  join public.teams tm on tm.id = t.team_id
-  left join public.profiles op on op.id = tm.owner_id
-  where t.team_id is not null
-  order by t.created_at;
-$$;
-revoke execute on function public.team_tasks() from public, anon;
-grant execute on function public.team_tasks() to authenticated;
+-- (team_tasks(), the list of team tasks the app loads, is at the end of this file: it also counts each task's
+-- chat messages, so it comes after the chat tables.)
 
 -- Live updates: when a team task is given, changed or deleted, the database tells the people on it
 -- (the owner, and whoever does it, before and after a change) through Supabase Realtime, in a private
@@ -840,3 +812,334 @@ $$;
 
 revoke execute on function public.hand_over_team(uuid, uuid), public.delete_my_account() from public, anon;
 grant execute on function public.hand_over_team(uuid, uuid), public.delete_my_account() to authenticated;
+
+-- ───────────────────────────────────────────── Task chat (Team mode, step 5) ─────
+-- Every team task has a chat between the team owner and the member doing it. Messages show up live.
+-- Each message belongs to the conversation with one member: member_id, whoever was doing the task when it
+-- was written. When the owner gives the task to someone else, that person starts with an empty chat, unless
+-- the owner lets them see the chat so far (task_chat_shares). Nothing is deleted when a task changes hands:
+-- if it goes back to someone, their old conversation comes back. The owner always sees every message.
+-- The app never reads or writes these tables directly: it goes through the functions below, which check
+-- who you are first. (Row level security is on with no rules, so a direct request gets nothing.)
+
+create table if not exists public.task_messages (
+  id         uuid primary key default gen_random_uuid(),
+  task_id    uuid not null references public.tasks (id) on delete cascade,
+  member_id  uuid not null references auth.users (id) on delete cascade,
+  sender_id  uuid references auth.users (id) on delete set null, -- null once the sender's account is deleted
+  body       text not null check (char_length(body) between 1 and 2000),
+  created_at timestamptz not null default now()
+);
+create index if not exists task_messages_task_idx on public.task_messages (task_id, created_at);
+create index if not exists task_messages_sender_idx on public.task_messages (sender_id, created_at);
+create index if not exists task_messages_member_idx on public.task_messages (member_id);
+
+-- viewer may read the conversation the owner had with member on this task (given when the task changed hands).
+create table if not exists public.task_chat_shares (
+  task_id   uuid not null references public.tasks (id) on delete cascade,
+  viewer_id uuid not null references auth.users (id) on delete cascade,
+  member_id uuid not null references auth.users (id) on delete cascade,
+  primary key (task_id, viewer_id, member_id)
+);
+create index if not exists task_chat_shares_viewer_idx on public.task_chat_shares (viewer_id);
+create index if not exists task_chat_shares_member_idx on public.task_chat_shares (member_id);
+
+-- When you last read a task's chat: messages after that are "new" for you.
+create table if not exists public.task_chat_reads (
+  task_id      uuid not null references public.tasks (id) on delete cascade,
+  user_id      uuid not null references auth.users (id) on delete cascade,
+  last_read_at timestamptz not null default now(),
+  primary key (task_id, user_id)
+);
+create index if not exists task_chat_reads_user_idx on public.task_chat_reads (user_id);
+
+alter table public.task_messages enable row level security;
+alter table public.task_chat_shares enable row level security;
+alter table public.task_chat_reads enable row level security;
+revoke all on public.task_messages, public.task_chat_shares, public.task_chat_reads from anon, authenticated;
+
+-- Who you are in a task's chat: 'owner' (you gave the task), 'member' (it's given to you and you're in its
+-- team), or null (not yours: no chat for you).
+create or replace function public.task_chat_role(task uuid)
+returns text
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select case
+    when t.user_id = (select auth.uid()) then 'owner'
+    when t.assignee_id = (select auth.uid())
+         and exists (select 1 from public.team_members m where m.team_id = t.team_id and m.user_id = t.assignee_id)
+      then 'member'
+  end
+  from public.tasks t
+  where t.id = task and t.team_id is not null;
+$$;
+
+-- True when `person` may read the conversation with `member` on this task: it's theirs, or it was shared with them.
+create or replace function public.task_chat_is_open_to(task uuid, person uuid, member uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select person is not null and (
+    member = person
+    or exists (
+      select 1 from public.task_chat_shares s
+      where s.task_id = task and s.viewer_id = person and s.member_id = member
+    )
+  );
+$$;
+revoke execute on function public.task_chat_is_open_to(uuid, uuid, uuid) from public, anon, authenticated;
+
+-- A task's messages, newest first (the app turns them round), 50 at a time. For more, pass the id of the
+-- oldest message you have as older_than. The owner gets every conversation on the task; the member gets
+-- their own and the ones shared with them. member_sees: whether the person doing the task now can read it
+-- (the owner's window says so next to older conversations).
+drop function if exists public.task_chat(uuid, uuid, int);
+create function public.task_chat(task uuid, older_than uuid default null, max_rows int default 50)
+returns table (
+  id uuid, member_id uuid, member_name text, sender_id uuid, sender_name text,
+  body text, created_at timestamptz, member_sees boolean
+)
+language plpgsql
+stable
+security definer -- reads the chat tables, which the app can't (see above); the checks below decide what you get
+set search_path = ''
+as $$
+declare
+  me uuid := (select auth.uid());
+  my_role text := public.task_chat_role(task);
+  doer uuid;
+  cursor_at timestamptz;
+  cursor_id uuid;
+begin
+  if my_role is null then
+    raise exception 'This chat isn’t open to you. The task may have been deleted, or you’re no longer on it.';
+  end if;
+  select t.assignee_id into doer from public.tasks t where t.id = task;
+  if older_than is not null then
+    select m.created_at, m.id into cursor_at, cursor_id from public.task_messages m where m.id = older_than and m.task_id = task;
+  end if;
+  return query
+    select m.id, m.member_id, coalesce(mp.name, 'Someone'), m.sender_id, coalesce(sp.name, 'Someone'),
+           m.body, m.created_at, public.task_chat_is_open_to(task, doer, m.member_id)
+    from public.task_messages m
+    left join public.profiles mp on mp.id = m.member_id
+    left join public.profiles sp on sp.id = m.sender_id
+    where m.task_id = task
+      and (my_role = 'owner' or public.task_chat_is_open_to(task, me, m.member_id))
+      and (cursor_id is null or (m.created_at, m.id) < (cursor_at, cursor_id))
+    order by m.created_at desc, m.id desc
+    limit least(greatest(coalesce(max_rows, 50), 1), 200);
+end;
+$$;
+
+-- Sends a message in a task's chat, from the owner or the member doing it, into the conversation with
+-- whoever does the task now. Returns the message as saved (spaces at the start and end are trimmed).
+drop function if exists public.send_task_message(uuid, text);
+create function public.send_task_message(task uuid, message text)
+returns table (id uuid, body text, created_at timestamptz)
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  me uuid := (select auth.uid());
+  my_role text := public.task_chat_role(task);
+  doer uuid;
+  team uuid;
+  clean text := regexp_replace(coalesce(message, ''), '^\s+|\s+$', '', 'g');
+begin
+  if my_role is null then
+    raise exception 'You can’t write in this chat. The task may have been deleted, or you’re no longer on it.';
+  end if;
+  if clean = '' then
+    raise exception 'Write a message first.';
+  end if;
+  if char_length(clean) > 2000 then
+    raise exception 'That message is too long. Keep it under 2,000 characters.';
+  end if;
+  select t.assignee_id, t.team_id into doer, team from public.tasks t where t.id = task;
+  if doer is null then
+    raise exception 'Nobody is doing this task now (their account was deleted). Give it to someone to chat with them.';
+  end if;
+  if not exists (select 1 from public.team_members m where m.team_id = team and m.user_id = doer) then
+    raise exception 'They left the team, so they can’t read this chat. Give the task to someone else to chat with them.';
+  end if;
+  -- A brake on runaway sending (a stuck key, a loop): 30 messages a minute is plenty for a person.
+  if (select count(*) from public.task_messages m where m.sender_id = me and m.created_at > now() - interval '1 minute') >= 30 then
+    raise exception 'That’s a lot of messages in one minute. Wait a moment, then send it again.';
+  end if;
+  return query
+    insert into public.task_messages as m (task_id, member_id, sender_id, body)
+    values (task, doer, me, clean)
+    returning m.id, m.body, m.created_at;
+end;
+$$;
+
+-- Marks a task's chat as read up to now, for you. Your other devices hear about it, so their numbers go too.
+create or replace function public.read_task_chat(task uuid)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  me uuid := (select auth.uid());
+begin
+  if public.task_chat_role(task) is null then
+    return; -- not your chat: nothing to mark
+  end if;
+  insert into public.task_chat_reads as r (task_id, user_id, last_read_at)
+  values (task, me, now())
+  on conflict (task_id, user_id) do update set last_read_at = greatest(r.last_read_at, excluded.last_read_at);
+  begin
+    perform realtime.send(jsonb_build_object('task', task), 'tasks_changed', 'tasks:' || me::text, true);
+  exception when others then
+    null; -- Realtime isn't there: the numbers update when the other device loads the tasks again
+  end;
+end;
+$$;
+
+-- Owner only, just before giving a task to someone else: lets `viewer` (the person it's going to) read the chat
+-- so far, i.e. everything the person doing it now can read. Without this, the new person starts with an empty chat.
+create or replace function public.share_task_chat(task uuid, viewer uuid)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  doer uuid;
+  team uuid;
+begin
+  if public.task_chat_role(task) is distinct from 'owner' then
+    raise exception 'Only the team owner can share this task’s chat.';
+  end if;
+  select t.assignee_id, t.team_id into doer, team from public.tasks t where t.id = task;
+  if viewer is null or not public.can_be_given_tasks(team, viewer) then
+    raise exception 'Pick someone in the team to give this task to.';
+  end if;
+  if doer is null or doer = viewer then
+    return; -- nothing to share
+  end if;
+  insert into public.task_chat_shares (task_id, viewer_id, member_id)
+  select task, viewer, doer
+  union
+  select task, viewer, s.member_id
+  from public.task_chat_shares s
+  where s.task_id = task and s.viewer_id = doer and s.member_id <> viewer
+  on conflict do nothing;
+end;
+$$;
+
+-- How many messages the person doing a task can read (the owner's window offers to share them when giving
+-- the task to someone else), and how many you haven't read yet (the number on the task's chat button).
+create or replace function public.task_chat_counts(task uuid)
+returns table (total int, unread int)
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  with me as (
+    select (select auth.uid()) as id, public.task_chat_role(task) as role,
+           (select t.assignee_id from public.tasks t where t.id = task) as doer,
+           coalesce((select r.last_read_at from public.task_chat_reads r
+                     where r.task_id = task and r.user_id = (select auth.uid())), '-infinity'::timestamptz) as read_at
+  )
+  select
+    count(*) filter (where public.task_chat_is_open_to(task, me.doer, m.member_id))::int,
+    count(*) filter (
+      where (me.role = 'owner' or public.task_chat_is_open_to(task, me.id, m.member_id))
+        and m.sender_id is distinct from me.id
+        and m.created_at > me.read_at
+    )::int
+  from me
+  join public.task_messages m on m.task_id = task
+  where me.role is not null;
+$$;
+
+revoke execute on function public.task_chat_role(uuid), public.task_chat(uuid, uuid, int), public.send_task_message(uuid, text),
+  public.read_task_chat(uuid), public.share_task_chat(uuid, uuid), public.task_chat_counts(uuid) from public, anon;
+grant execute on function public.task_chat_role(uuid), public.task_chat(uuid, uuid, int), public.send_task_message(uuid, text),
+  public.read_task_chat(uuid), public.share_task_chat(uuid, uuid), public.task_chat_counts(uuid) to authenticated;
+
+-- Live: a new message goes straight to the owner and to the member it's for, in their own private channel
+-- ('tasks:<id>', the one the task list already listens to), as a 'task_message' with the whole message.
+create or replace function public.task_messages_tell_people()
+returns trigger
+language plpgsql
+security definer -- writes to Realtime's messages table, reads names
+set search_path = ''
+as $$
+declare
+  owner_id uuid;
+  person uuid;
+  message jsonb;
+begin
+  select t.user_id into owner_id from public.tasks t where t.id = new.task_id;
+  message := jsonb_build_object(
+    'id', new.id,
+    'task_id', new.task_id,
+    'member_id', new.member_id,
+    'member_name', coalesce((select p.name from public.profiles p where p.id = new.member_id), 'Someone'),
+    'sender_id', new.sender_id,
+    'sender_name', coalesce((select p.name from public.profiles p where p.id = new.sender_id), 'Someone'),
+    'body', new.body,
+    'created_at', new.created_at,
+    'member_sees', true -- a new message always goes into the conversation with the person doing the task
+  );
+  for person in select distinct p from unnest(array[owner_id, new.member_id]) as p where p is not null loop
+    begin
+      perform realtime.send(message, 'task_message', 'tasks:' || person::text, true);
+    exception when others then
+      null; -- Realtime isn't there: never stop the message itself (the app loads the chat again when you come back)
+    end;
+  end loop;
+  return null;
+end;
+$$;
+
+drop trigger if exists task_messages_tell_people on public.task_messages;
+create trigger task_messages_tell_people
+  after insert on public.task_messages
+  for each row execute function public.task_messages_tell_people();
+
+-- The team tasks you can see (the ones you gave, and the ones given to you), with the names the app shows:
+-- the team, its owner, and the person doing it, and the chat numbers. Runs with your own permissions, so the
+-- task rules above apply. assignee_in_team is false when that person has left the team.
+drop function if exists public.team_tasks();
+create function public.team_tasks()
+returns table (
+  id uuid, team_id uuid, team_name text, owner_id uuid, owner_name text,
+  assignee_id uuid, assignee_name text, assignee_in_team boolean,
+  title text, description text, status text, priority text,
+  start_date timestamptz, due_date timestamptz, submitted_at timestamptz, completed_at timestamptz,
+  created_at timestamptz, updated_at timestamptz,
+  chat_count int, chat_unread int
+)
+language sql
+stable
+set search_path = ''
+as $$
+  select t.id, t.team_id, tm.name, tm.owner_id, coalesce(op.name, 'Someone'),
+         t.assignee_id, public.task_assignee_name(t.id),
+         exists (select 1 from public.team_members m where m.team_id = t.team_id and m.user_id = t.assignee_id),
+         t.title, t.description, t.status, t.priority,
+         t.start_date, t.due_date, t.submitted_at, t.completed_at,
+         t.created_at, t.updated_at,
+         coalesce(c.total, 0), coalesce(c.unread, 0)
+  from public.tasks t
+  join public.teams tm on tm.id = t.team_id
+  left join public.profiles op on op.id = tm.owner_id
+  left join lateral public.task_chat_counts(t.id) c on true
+  where t.team_id is not null
+  order by t.created_at;
+$$;
+revoke execute on function public.team_tasks() from public, anon;
+grant execute on function public.team_tasks() to authenticated;

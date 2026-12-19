@@ -1,4 +1,4 @@
-import { CalendarClock, Check, CircleCheckBig, Flag, Pencil, Play, Send, Trash2, Undo2, UsersRound } from 'lucide-react';
+import { CalendarClock, Check, CircleCheckBig, Flag, MessageCircle, Pencil, Play, Send, Trash2, Undo2, UsersRound } from 'lucide-react';
 import { PRIORITY_LABELS, STATUS_LABELS } from '../constants';
 import type { TaskStatus, TeamTask } from '../types';
 import { formatDateTime } from '../utils/dates';
@@ -14,6 +14,10 @@ interface Props {
   /** Show which team it's from (lists with tasks from several teams). */
   showTeam?: boolean;
   onOpen: () => void;
+  /** Opens the task's chat. */
+  onChat: () => void;
+  /** Chat messages you haven't read (0 while its chat is open). */
+  unread: number;
   onStatus: (status: TaskStatus) => void;
   /** Owner only. */
   onDelete?: () => void;
@@ -54,7 +58,7 @@ function Person({ task }: { task: TeamTask }) {
 }
 
 /** A team task's card: the owner sees who does it and checks the work; the member moves it along. */
-export default function TeamTaskItem({ task, now, viewer, showTeam = false, onOpen, onStatus, onDelete }: Props) {
+export default function TeamTaskItem({ task, now, viewer, showTeam = false, onOpen, onChat, unread, onStatus, onDelete }: Props) {
   const state = teamTaskState(task, now);
   const done = state === 'done';
   const overdue = state === 'overdue';
@@ -136,6 +140,18 @@ export default function TeamTaskItem({ task, now, viewer, showTeam = false, onOp
           )}
         </div>
       </div>
+
+      {/* The task's chat (owner ↔ the member doing it), always in sight; the number = messages you haven't read. */}
+      <button
+        type="button"
+        className={`chat-btn ${unread ? 'has-unread' : ''}`}
+        onClick={onChat}
+        aria-label={unread ? `Chat: ${unread} new message${unread === 1 ? '' : 's'}` : 'Chat'}
+        title={unread ? `${unread} new message${unread === 1 ? '' : 's'}` : 'Chat about this task'}
+      >
+        <MessageCircle size={17} />
+        {unread > 0 && <span className="chat-btn-count">{unread > 99 ? '99+' : unread}</span>}
+      </button>
 
       {/* The next step, always in sight (not only on hover). */}
       {viewer === 'member' && (task.status === 'todo' || task.status === 'in_progress') && (

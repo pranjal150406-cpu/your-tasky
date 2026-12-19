@@ -9,8 +9,11 @@ import { fail as teamFail } from './teams';
 
 type Client = NonNullable<typeof supabase>;
 
-/** What the owner can change on a team task (the member only changes `status`). */
-export type TeamTaskChanges = Partial<TaskInput> & { assigneeId?: string };
+/**
+ * What the owner can change on a team task (the member only changes `status`).
+ * `shareChat`: when giving it to someone else, let them read the chat so far.
+ */
+export type TeamTaskChanges = Partial<TaskInput> & { assigneeId?: string; shareChat?: boolean };
 
 interface TeamTaskRow {
   id: string;
@@ -31,6 +34,9 @@ interface TeamTaskRow {
   completed_at: string | null;
   created_at: string;
   updated_at: string;
+  /** Missing until schema.sql is run again for the chat (step 5). */
+  chat_count?: number;
+  chat_unread?: number;
 }
 
 // Postgres sends "2026-12-05T06:00:00+00:00"; the app compares dates as ISO strings, so normalise.
@@ -57,6 +63,8 @@ function fromRow(r: TeamTaskRow): TeamTask {
     completedAt: iso(r.completed_at),
     createdAt: iso(r.created_at)!,
     updatedAt: iso(r.updated_at)!,
+    chatCount: r.chat_count ?? 0,
+    chatUnread: r.chat_unread ?? 0,
   };
 }
 
@@ -101,6 +109,17 @@ function cloudTeamTasks(client: Client) {
 
     /** The owner changes anything; the member only the status. */
     async update(id: string, changes: TeamTaskChanges): Promise<void> {
+      // Giving it to someone else with the chat so far: share first, while the database still knows who
+      // does it now (what that person can read is what gets shared).
+      if (changes.assigneeId && changes.shareChat) {
+        const shared = await client.rpc('share_task_chat', { task: id, viewer: changes.assigneeId });
+        if (shared.error) {
+          if (shared.error.code === 'PGRST202') {
+            throw new Error('Chat isn’t set up in the database yet. Run supabase/schema.sql again in Supabase’s SQL Editor.');
+          }
+          fail(shared.error, client);
+        }
+      }
       const { data, error } = await client.from('tasks').update(toRow(changes)).eq('id', id).select('id');
       if (error) fail(error, client);
       // The security rules quietly skip tasks you can't change any more (deleted, or you left the team).
@@ -138,11 +157,23 @@ export const teamTaskService: TeamTaskService | null = supabase ? cloudTeamTasks
  * Live updates. When a team task you're on is given, changed or deleted, the database sends a short
  * "tasks_changed" message to your own private channel, 'tasks:<your id>' (only you can listen to it).
  * The message only says that something changed; the app then loads the tasks again.
+ * A new chat message comes down the same channel as a "task_message", with the whole message in it:
+ * an open chat shows it straight away, and the task lists load again (for the unread numbers).
  *
  * One channel for the whole page, shared and counted here (outside React), because Supabase hands back
  * the same channel object for the same name: React's double start-up in development must not open and
  * close it twice. A channel nobody needs stays open a few seconds, in case the page wants it straight back.
  */
+
+/** What a part of the page wants to hear from the channel. */
+interface Listener {
+  /** A team task changed, or a chat message came (load the tasks again). */
+  onChange?: () => void;
+  /** A chat message came (the raw message from the database; services/taskChat.ts reads it). */
+  onMessage?: (payload: Record<string, unknown>) => void;
+  /** Back after a break (lost connection, closed channel): something may have been missed. */
+  onResync?: () => void;
+}
 const KEEP_OPEN_MS = 5000;
 const RETRY_FIRST_MS = 2000;
 const RETRY_MAX_MS = 60 * 1000;
@@ -156,18 +187,26 @@ let retries = 0;
 let closeTimer: ReturnType<typeof setTimeout> | undefined;
 let retryTimer: ReturnType<typeof setTimeout> | undefined;
 let closing: Promise<unknown> | null = null;
-const listeners = new Set<() => void>();
+const listeners = new Set<Listener>();
 
-const tellListeners = () => listeners.forEach((listener) => listener());
+const tellListeners = () => listeners.forEach((l) => l.onChange?.());
 
 function connect(userId: string) {
   const ch = supabase!.channel(`tasks:${userId}`, { config: { private: true } });
   channel = ch;
-  ch.on('broadcast', { event: 'tasks_changed' }, tellListeners).subscribe((status, err) => {
+  ch.on('broadcast', { event: 'tasks_changed' }, tellListeners);
+  ch.on('broadcast', { event: 'task_message' }, ({ payload }) => {
+    listeners.forEach((l) => l.onMessage?.(payload as Record<string, unknown>));
+    tellListeners();
+  });
+  ch.subscribe((status, err) => {
     if (channel !== ch) return;
     if (status === REALTIME_SUBSCRIBE_STATES.SUBSCRIBED) {
       // Back after a break (lost connection, closed channel): changes may have been missed, so load again.
-      if (joinedBefore) tellListeners();
+      if (joinedBefore) {
+        tellListeners();
+        listeners.forEach((l) => l.onResync?.());
+      }
       joinedBefore = true;
       joinedAt = Date.now();
       return;
@@ -212,8 +251,24 @@ function stop() {
 
 /** Calls `onChange` whenever one of your team tasks changes (on any device). Returns a function that stops it. */
 export function watchTeamTasks(userId: string, onChange: () => void): () => void {
+  return watchChannel(userId, { onChange });
+}
+
+/**
+ * Calls `onMessage` with each new chat message on your team tasks (yours too, from your other devices),
+ * and `onResync` when the connection is back after a break. Returns a function that stops it.
+ */
+export function watchTaskMessages(
+  userId: string,
+  onMessage: (payload: Record<string, unknown>) => void,
+  onResync: () => void,
+): () => void {
+  return watchChannel(userId, { onMessage, onResync });
+}
+
+function watchChannel(userId: string, listener: Listener): () => void {
   if (!supabase) return () => {};
-  listeners.add(onChange);
+  listeners.add(listener);
   users++;
   clearTimeout(closeTimer);
   if (channelUser !== userId) {
@@ -227,7 +282,7 @@ export function watchTeamTasks(userId: string, onChange: () => void): () => void
     else start();
   }
   return () => {
-    listeners.delete(onChange);
+    listeners.delete(listener);
     users = Math.max(0, users - 1);
     if (users > 0) return;
     clearTimeout(closeTimer);
