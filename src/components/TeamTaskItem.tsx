@@ -1,5 +1,6 @@
-import { CalendarClock, Check, CircleCheckBig, Flag, MessageCircle, Pencil, Play, Send, Trash2, Undo2, UsersRound } from 'lucide-react';
+import { CalendarClock, Check, CircleCheckBig, Flag, MessageCircle, Paperclip, Pencil, Play, Send, Trash2, Undo2, UsersRound } from 'lucide-react';
 import { PRIORITY_LABELS, STATUS_LABELS } from '../constants';
+import { useUploads } from '../hooks/useTaskFiles';
 import type { TaskStatus, TeamTask } from '../types';
 import { formatDateTime } from '../utils/dates';
 import { isWaiting, teamTaskState, type TeamTaskState } from '../utils/teamTasks';
@@ -57,6 +58,42 @@ function Person({ task }: { task: TeamTask }) {
   );
 }
 
+/**
+ * 📎 on the card: how many files the task has, how far your uploads to it are, or that some failed
+ * (open the task to try them again). Nothing when there are none.
+ */
+function FilesMeta({ task }: { task: TeamTask }) {
+  const uploads = useUploads(task.id);
+  const failed = uploads.filter((u) => u.error).length;
+  const going = uploads.filter((u) => !u.error);
+  if (!task.fileCount && !uploads.length) return null;
+  const files = `${task.fileCount} file${task.fileCount === 1 ? '' : 's'}`;
+  if (failed) {
+    return (
+      <span className="meta overdue files-meta" title="Open the task to try again">
+        <Paperclip size={12} />
+        {failed} file{failed === 1 ? '' : 's'} not added
+      </span>
+    );
+  }
+  if (going.length) {
+    const size = going.reduce((n, u) => n + u.size, 0);
+    const pct = Math.min(99, Math.floor((going.reduce((n, u) => n + u.loaded, 0) / Math.max(size, 1)) * 100));
+    return (
+      <span className="meta files-meta uploading" title={`Uploading ${going.length} file${going.length === 1 ? '' : 's'}`}>
+        <Paperclip size={12} />
+        {task.fileCount ? `${task.fileCount} · ` : ''}uploading {pct}%
+      </span>
+    );
+  }
+  return (
+    <span className="meta files-meta" title={files} aria-label={files}>
+      <Paperclip size={12} />
+      {task.fileCount}
+    </span>
+  );
+}
+
 /** A team task's card: the owner sees who does it and checks the work; the member moves it along. */
 export default function TeamTaskItem({ task, now, viewer, showTeam = false, onOpen, onChat, unread, onStatus, onDelete }: Props) {
   const state = teamTaskState(task, now);
@@ -104,6 +141,7 @@ export default function TeamTaskItem({ task, now, viewer, showTeam = false, onOp
             {PRIORITY_LABELS[task.priority]}
           </span>
           <span className={`badge ${badge.className}`}>{badge.text}</span>
+          <FilesMeta task={task} />
           {viewer === 'owner' && <Person task={task} />}
           {/* On a team page every task is from its owner; lists from several teams say who gave it. */}
           {viewer === 'member' && showTeam && <span className="meta">From {task.ownerName}</span>}

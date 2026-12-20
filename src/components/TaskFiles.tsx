@@ -1,0 +1,301 @@
+import { Download, Paperclip, RotateCw, Trash2, X } from 'lucide-react';
+import { useRef, useState, type DragEvent, type RefObject } from 'react';
+import { useMediaQuery } from '../hooks/useMediaQuery';
+import { useTaskFiles, useUploads } from '../hooks/useTaskFiles';
+import { addFiles, cancelUpload, retryUpload, type Upload } from '../services/fileUploads';
+import type { TaskFile, TeamTask, User } from '../types';
+import { formatDateTime } from '../utils/dates';
+import { FILE_ACCEPT, FILE_TYPES_TEXT, fileProblem, formatSize, previewOf } from '../utils/files';
+import { downloadFile, FileIcon, useFileOpener } from './FileViewer';
+
+const firstName = (name: string) => name.trim().split(/\s+/)[0] || name;
+const TOUCH = '(hover: none) and (pointer: coarse)';
+/** The most files a task holds (the database says the same). */
+const TASK_FILES_MAX = 30;
+
+/** Files dragged in from the computer: `over` while they're above the area, `props` go on it. */
+export function useFileDrop(enabled: boolean, onFiles: (files: File[]) => void) {
+  const [over, setOver] = useState(false);
+  const depth = useRef(0); // entering a child counts as entering again
+  const withFiles = (e: DragEvent) => Array.from(e.dataTransfer.types).includes('Files');
+  const props = enabled
+    ? {
+        onDragEnter: (e: DragEvent) => {
+          if (!withFiles(e)) return;
+          e.preventDefault();
+          depth.current++;
+          setOver(true);
+        },
+        onDragOver: (e: DragEvent) => {
+          if (!withFiles(e)) return;
+          e.preventDefault();
+          e.dataTransfer.dropEffect = 'copy';
+        },
+        onDragLeave: (e: DragEvent) => {
+          if (!withFiles(e)) return;
+          depth.current = Math.max(0, depth.current - 1);
+          if (!depth.current) setOver(false);
+        },
+        onDrop: (e: DragEvent) => {
+          if (!withFiles(e)) return;
+          e.preventDefault();
+          depth.current = 0;
+          setOver(false);
+          onFiles(Array.from(e.dataTransfer.files));
+        },
+      }
+    : {};
+  return { over: enabled && over, props };
+}
+
+/** The hidden file picker behind an "Add files" button. */
+function Picker({ onFiles, inputRef }: { onFiles: (files: File[]) => void; inputRef: RefObject<HTMLInputElement | null> }) {
+  return (
+    <input
+      ref={inputRef}
+      type="file"
+      multiple
+      accept={FILE_ACCEPT}
+      hidden
+      onChange={(e) => {
+        const list = Array.from(e.target.files ?? []);
+        e.target.value = ''; // so the same file can be picked again
+        if (list.length) onFiles(list);
+      }}
+    />
+  );
+}
+
+/** How far an upload is, 0–100. */
+export const percentOf = (u: Upload) => Math.min(100, Math.round((u.loaded / Math.max(u.size, 1)) * 100));
+
+/** A file on its way (with a bar), or one that failed (why, Try again, Remove). */
+function UploadRow({ upload }: { upload: Upload }) {
+  const pct = percentOf(upload);
+  return (
+    <li className={`file-row upload-row ${upload.error ? 'failed' : ''}`}>
+      <FileIcon mime={null} name={upload.name} />
+      <div className="file-main">
+        <span className="file-name-text" title={upload.name}>{upload.name}</span>
+        {upload.error ? (
+          <span className="file-error" role="alert">Not added. {upload.error}</span>
+        ) : (
+          <>
+            <span className="file-progress" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label={`Uploading ${upload.name}`}>
+              <span style={{ width: `${pct}%` }} />
+            </span>
+            <span className="file-meta">Uploading · {pct}% of {formatSize(upload.size)}</span>
+          </>
+        )}
+      </div>
+      <div className="file-actions">
+        {upload.error && upload.canRetry && (
+          <button type="button" className="icon-btn" onClick={() => retryUpload(upload.key)} title="Try again" aria-label={`Try again: ${upload.name}`}>
+            <RotateCw size={16} />
+          </button>
+        )}
+        <button
+          type="button"
+          className="icon-btn"
+          onClick={() => cancelUpload(upload.key)}
+          title={upload.error ? 'Take it off the list' : 'Stop uploading'}
+          aria-label={upload.error ? `Take ${upload.name} off the list` : `Stop uploading ${upload.name}`}
+        >
+          <X size={16} />
+        </button>
+      </div>
+    </li>
+  );
+}
+
+/**
+ * A team task's files, in its window (the owner's and the member's): open, download, add (button, or drop them
+ * here on a computer), remove. Uploads carry on if the window is closed; they show here, in the chat and on the card.
+ */
+export default function TaskFiles({ task, user }: { task: TeamTask; user: User }) {
+  const { files, error, setError, remove } = useTaskFiles(task.id, user.id);
+  const uploads = useUploads(task.id);
+  const opener = useFileOpener();
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [removing, setRemoving] = useState<string | null>(null);
+  const touch = useMediaQuery(TOUCH);
+  const isOwner = task.ownerId === user.id;
+  // The member adds files until the owner marks the task Done; the owner always can.
+  const canAdd = isOwner || task.status !== 'done';
+  const add = (list: File[]) => {
+    setError('');
+    addFiles(task.id, list);
+  };
+  const drop = useFileDrop(canAdd, add);
+  const doer = task.assigneeId && task.assigneeName ? firstName(task.assigneeName) : '';
+  const full = (files?.length ?? 0) + uploads.filter((u) => !u.error).length >= TASK_FILES_MAX;
+
+  async function removeFile(file: TaskFile) {
+    const whose = isOwner && !file.fromOwner && file.uploadedBy !== user.id ? ` It’s ${file.uploaderName}’s work.` : '';
+    if (!window.confirm(`Remove “${file.name}”?${whose}\n\nNobody on the task will see it any more. This can’t be undone.`)) return;
+    setError('');
+    setRemoving(file.id);
+    try {
+      await remove(file);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'The file couldn’t be removed.');
+    } finally {
+      setRemoving(null);
+    }
+  }
+
+  function download(file: TaskFile) {
+    setError('');
+    downloadFile(file).catch((err: unknown) => setError(err instanceof Error ? err.message : 'The file couldn’t be downloaded.'));
+  }
+
+  const count = files?.length ?? 0;
+  return (
+    <section className={`task-files ${drop.over ? 'drop-over' : ''}`} aria-labelledby={`files-${task.id}`} {...drop.props}>
+      <div className="task-files-head">
+        <h3 id={`files-${task.id}`} className="label">
+          Files
+          {count > 0 && <span className="task-files-count">{count}</span>}
+        </h3>
+        {canAdd && (
+          <>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => inputRef.current?.click()}
+              disabled={full}
+              title={full ? `A task holds ${TASK_FILES_MAX} files at most` : `${FILE_TYPES_TEXT}, up to 10 MB each`}
+            >
+              <Paperclip size={14} />
+              <span>Add files</span>
+            </button>
+            <Picker inputRef={inputRef} onFiles={add} />
+          </>
+        )}
+      </div>
+
+      {files === null ? (
+        <div className="task-files-loading">
+          <span className="btn-spinner" />
+        </div>
+      ) : count || uploads.length ? (
+        <ul className="file-list">
+          {files.map((f) => (
+            <li key={f.id} className={`file-row ${removing === f.id ? 'removing' : ''}`}>
+              <FileIcon mime={f.mime} name={f.name} />
+              <div className="file-main">
+                <button
+                  type="button"
+                  className="file-name"
+                  onClick={() => opener.open(f)}
+                  title={previewOf(f.mime) ? `Open ${f.name}` : `Download ${f.name} (it can’t be shown here)`}
+                >
+                  {f.name}
+                </button>
+                <span className="file-meta">
+                  {f.uploadedBy === user.id ? 'You' : f.uploaderName} · {formatSize(f.size)} · {formatDateTime(f.addedAt)}
+                  {/* The owner's list: an earlier member's work that the person doing the task now can't see. */}
+                  {isOwner && doer && !f.memberSees && <span className="file-hidden"> · {doer} can’t see this</span>}
+                </span>
+              </div>
+              <div className="file-actions">
+                <button type="button" className="icon-btn" onClick={() => download(f)} title="Download" aria-label={`Download ${f.name}`}>
+                  <Download size={16} />
+                </button>
+                {f.canRemove && (
+                  <button
+                    type="button"
+                    className="icon-btn danger"
+                    onClick={() => void removeFile(f)}
+                    disabled={removing === f.id}
+                    title="Remove"
+                    aria-label={`Remove ${f.name}`}
+                  >
+                    {removing === f.id ? <span className="btn-spinner" /> : <Trash2 size={16} />}
+                  </button>
+                )}
+              </div>
+            </li>
+          ))}
+          {uploads.map((u) => (
+            <UploadRow key={u.key} upload={u} />
+          ))}
+        </ul>
+      ) : (
+        <p className="task-files-empty">
+          {canAdd
+            ? `No files yet. ${touch ? '' : 'Drop them here, or press Add files. '}${FILE_TYPES_TEXT}, up to 10 MB each.`
+            : 'No files.'}
+        </p>
+      )}
+
+      {drop.over && <div className="drop-hint" aria-hidden="true">Drop to add</div>}
+      {(error || opener.error) && <p className="form-error">{error || opener.error}</p>}
+      {opener.viewer}
+    </section>
+  );
+}
+
+/**
+ * Files picked while giving a new task (it doesn't exist yet, so they can't upload yet): they upload as soon as
+ * the task is given, and show on its card while they go.
+ */
+export function StagedFiles({ files, onChange }: { files: File[]; onChange: (files: File[]) => void }) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [problem, setProblem] = useState('');
+  const touch = useMediaQuery(TOUCH);
+
+  function add(list: File[]) {
+    const bad = list.filter((f) => fileProblem(f));
+    setProblem(bad.map((f) => `“${f.name}”: ${fileProblem(f)}`).join(' '));
+    const room = TASK_FILES_MAX - files.length;
+    onChange([...files, ...list.filter((f) => !fileProblem(f)).slice(0, Math.max(room, 0))]);
+  }
+  const drop = useFileDrop(true, add);
+
+  return (
+    <section className={`task-files ${drop.over ? 'drop-over' : ''}`} aria-labelledby="staged-files" {...drop.props}>
+      <div className="task-files-head">
+        <h3 id="staged-files" className="label">
+          Files <span className="optional">(optional)</span>
+        </h3>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={() => inputRef.current?.click()} disabled={files.length >= TASK_FILES_MAX}>
+          <Paperclip size={14} />
+          <span>Add files</span>
+        </button>
+        <Picker inputRef={inputRef} onFiles={add} />
+      </div>
+      {files.length ? (
+        <ul className="file-list">
+          {files.map((f, i) => (
+            <li key={`${f.name}-${f.size}-${f.lastModified}-${i}`} className="file-row">
+              <FileIcon mime={null} name={f.name} />
+              <div className="file-main">
+                <span className="file-name-text" title={f.name}>{f.name}</span>
+                <span className="file-meta">{formatSize(f.size)} · uploads when you give the task</span>
+              </div>
+              <div className="file-actions">
+                <button
+                  type="button"
+                  className="icon-btn"
+                  onClick={() => onChange(files.filter((_, j) => j !== i))}
+                  title="Take it off"
+                  aria-label={`Take ${f.name} off`}
+                >
+                  <X size={16} />
+                </button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="task-files-empty">
+          Instructions, examples, anything that helps. {touch ? '' : 'Drop them here, or press Add files. '}
+          {FILE_TYPES_TEXT}, up to 10 MB each.
+        </p>
+      )}
+      {drop.over && <div className="drop-hint" aria-hidden="true">Drop to add</div>}
+      {problem && <p className="form-error">{problem}</p>}
+    </section>
+  );
+}

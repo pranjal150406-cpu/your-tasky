@@ -1,11 +1,12 @@
 import { Clock, X } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { PRIORITIES, PRIORITY_LABELS, STATUSES, STATUS_LABELS } from '../constants';
 import { useNow } from '../hooks/useNow';
 import { teamService } from '../services/teams';
 import type { Priority, Task, TaskInput, TaskStatus, Team, TeamMember } from '../types';
 import { atHour, formatDateTime, fromInputValue, toInputValue } from '../utils/dates';
 import { useScrollLock } from '../hooks/useScrollLock';
+import { StagedFiles } from './TaskFiles';
 
 /** Team mode (the owner): the task goes to someone in one of your teams. */
 export interface GiveTo {
@@ -19,14 +20,18 @@ export interface GiveTo {
   assigneeName?: string | null;
   /** Chat messages the person doing it can read (offered to the next person when it changes hands). */
   chatCount?: number;
+  /** The member's files the person doing it can see (offered with the chat). */
+  fileShare?: number;
 }
 
 /** Who the task goes to, picked in the window. */
 export interface GiveChoice {
   teamId: string;
   assigneeId: string;
-  /** Giving it to someone else: let them read the chat so far. */
+  /** Giving it to someone else: let them read the chat and see the member's files so far. */
   shareChat?: boolean;
+  /** A new task: files to upload once it's given. */
+  files?: File[];
 }
 
 interface Props {
@@ -37,6 +42,8 @@ interface Props {
   onClose: () => void;
   onSave: (input: TaskInput, give?: GiveChoice) => Promise<void>;
   onDelete?: () => void;
+  /** Editing a team task: its files (the Files section), under the details. */
+  files?: ReactNode;
 }
 
 /** A team's members (the owner can't give tasks to themselves). Loaded when the window opens or the team changes. */
@@ -86,7 +93,7 @@ function quickRange(option: Quick): { start: string; due: string } {
   return { start: toInputValue(now.toISOString()), due: toInputValue(due.toISOString()) };
 }
 
-export default function TaskModal({ task, giveTo, onClose, onSave, onDelete }: Props) {
+export default function TaskModal({ task, giveTo, onClose, onSave, onDelete, files }: Props) {
   useScrollLock(); // the page behind the window doesn't scroll
   const [title, setTitle] = useState(task?.title ?? '');
   const [description, setDescription] = useState(task?.description ?? '');
@@ -108,12 +115,22 @@ export default function TaskModal({ task, giveTo, onClose, onSave, onDelete }: P
   const leftName = giveTo?.assigneeId && members && !members.some((m) => m.userId === giveTo.assigneeId)
     ? `${giveTo.assigneeName ?? 'Someone'} (left the team)`
     : null;
-  // Giving a task that has a chat to someone else: the owner picks whether they may read it (decided 19 Dec 2026).
+  // Giving a task that has a chat or files to someone else: the owner picks whether they may see them (decided
+  // 19 Dec 2026 for the chat; the member's files go with it, 20 Dec 2026). The owner's own files always go.
   const [shareChat, setShareChat] = useState(false);
   const chatCount = giveTo?.chatCount ?? 0;
+  const fileShare = giveTo?.fileShare ?? 0;
   const newPerson = members?.find((m) => m.userId === assigneeId)?.name ?? 'They';
   const oldPerson = giveTo?.assigneeName ?? 'the person before';
-  const offerShare = Boolean(task && giveTo?.assigneeId && assigneeId && assigneeId !== giveTo.assigneeId && chatCount > 0);
+  const offerShare = Boolean(
+    task && giveTo?.assigneeId && assigneeId && assigneeId !== giveTo.assigneeId && (chatCount > 0 || fileShare > 0),
+  );
+  const shareWhat = [
+    chatCount ? `${chatCount} message${chatCount === 1 ? '' : 's'}` : '',
+    fileShare ? `${fileShare} file${fileShare === 1 ? '' : 's'}` : '',
+  ].filter(Boolean).join(' · ');
+  // A new team task: files to upload once it's given.
+  const [staged, setStaged] = useState<File[]>([]);
 
   // A task is marked done with the tick on its card, so "Done" only shows here for a task that's
   // already done (to see it, or to undo it). A new task can't be done yet.
@@ -162,7 +179,7 @@ export default function TaskModal({ task, giveTo, onClose, onSave, onDelete }: P
           startDate: fromInputValue(start),
           dueDate: fromInputValue(due),
         },
-        giveTo && teamId ? { teamId, assigneeId, shareChat: offerShare && shareChat } : undefined,
+        giveTo && teamId ? { teamId, assigneeId, shareChat: offerShare && shareChat, files: task ? undefined : staged } : undefined,
       );
       onClose();
     } catch (err) {
@@ -261,13 +278,13 @@ export default function TaskModal({ task, giveTo, onClose, onSave, onDelete }: P
                 <input type="checkbox" role="switch" checked={shareChat} onChange={(e) => setShareChat(e.target.checked)} />
                 <span className="switch-track" aria-hidden="true" />
                 <span>
-                  Let {newPerson} see the chat so far ({chatCount} message{chatCount === 1 ? '' : 's'})
+                  Let {newPerson} see the chat and files so far ({shareWhat})
                 </span>
               </label>
               <span className="field-hint">
                 {shareChat
-                  ? `${newPerson} will see what you and ${oldPerson} wrote, and carries on from there.`
-                  : `${newPerson} starts with an empty chat. Your chat with ${oldPerson} isn’t deleted: it comes back if you give the task back.`}
+                  ? `${newPerson} will see what you and ${oldPerson} wrote and the files ${oldPerson} added, and carries on from there.`
+                  : `${newPerson} starts with an empty chat and only your files. Nothing is deleted: your chat with ${oldPerson} and their files come back if you give the task back.`}
               </span>
             </div>
           )}
@@ -302,6 +319,10 @@ export default function TaskModal({ task, giveTo, onClose, onSave, onDelete }: P
               onChange={(e) => setDescription(e.target.value)}
             />
           </label>
+
+          {/* Team tasks: the task's files (editing), or files to send with it (giving a new one). */}
+          {files}
+          {giveTo && !task && <StagedFiles files={staged} onChange={setStaged} />}
 
           <div className="field-grid">
             {showStatus && (

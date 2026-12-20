@@ -58,6 +58,42 @@ export interface TeamTask extends Task {
   chatCount: number;
   /** Chat messages you haven't read yet (the number on the card's chat button). */
   chatUnread: number;
+  /** Files on the task that you can see (the 📎 number on its card). */
+  fileCount: number;
+  /** The member's files the person doing it can see (passed on with "…see the chat and files so far"). */
+  fileShare: number;
+}
+
+/** Team mode: a file on a team task (in Supabase Storage; only the people on the task can open it). */
+export interface TaskFile {
+  id: string;
+  taskId: string;
+  /** Where it is in the storage bucket. */
+  path: string;
+  name: string;
+  mime: string;
+  size: number;
+  /** The owner's file (it goes with the task), not a member's work. */
+  fromOwner: boolean;
+  /** A member's file: whose work it is. */
+  memberId: string | null;
+  uploadedBy: string | null;
+  uploaderName: string;
+  addedAt: string;
+  /** You may remove it. */
+  canRemove: boolean;
+  /** The person doing the task now can see it (the owner's list marks the ones they can't). */
+  memberSees: boolean;
+}
+
+/** The file a chat line is about ("Ann added report.pdf"). */
+export interface ChatFile {
+  /** null once the file was removed (the line stays). */
+  id: string | null;
+  path: string | null;
+  name: string;
+  mime: string | null;
+  size: number | null;
 }
 
 /**
@@ -77,6 +113,8 @@ export interface ChatMessage {
   createdAt: string;
   /** The person doing the task now can read it (the owner's window marks older conversations they can't). */
   memberSees: boolean;
+  /** A file added to the task (then `body` is its name), not a typed message. */
+  file: ChatFile | null;
 }
 
 /** Team mode: the owner made the team and gives the tasks; members joined with the invite link. */

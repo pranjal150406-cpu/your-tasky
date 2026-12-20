@@ -1734,6 +1734,8 @@ kbd {
   inset: 0;
   z-index: 50;
   display: grid;
+  /* One column exactly as wide as the screen: a window never grows past it to fit long text (it wraps or shortens). */
+  grid-template-columns: minmax(0, 1fr);
   place-items: center;
   padding: 16px;
   background: rgba(10, 10, 14, 0.45);
@@ -3680,4 +3682,402 @@ textarea.chat-input {
   .nav-chat-dot,
   .mode-switch-dot,
   .chat-new-below { animation: none; }
+}
+
+/* ───────── Files on team tasks (Team mode step 4) ───────── */
+/* The Files part of a task window: a list of files, uploads with a bar, and a drop area on computers. */
+.task-files {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.task-files-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 32px;
+}
+.task-files-head .label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.task-files-count {
+  min-width: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 11px;
+  line-height: 18px;
+  text-align: center;
+}
+.task-files-empty {
+  padding: 12px 14px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius);
+  color: var(--text-subtle);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.task-files-loading {
+  display: grid;
+  place-items: center;
+  padding: 10px;
+  color: var(--text-subtle);
+}
+/* Files dragged over: the whole part lights up. */
+.task-files.drop-over .file-list,
+.task-files.drop-over .task-files-empty {
+  opacity: 0.35;
+}
+.drop-hint {
+  position: absolute;
+  inset: 32px 0 0;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  min-height: 56px;
+  border: 2px dashed var(--accent);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--accent-soft) 70%, var(--surface));
+  color: var(--accent);
+  font-size: 14px;
+  font-weight: 700;
+  pointer-events: none;
+  animation: fade-in 0.12s ease;
+}
+.file-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+  list-style: none;
+}
+.file-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+  padding: 8px 6px 8px 12px;
+  background: var(--surface);
+}
+.file-row + .file-row {
+  border-top: 1px solid var(--border);
+}
+.file-row.removing {
+  opacity: 0.5;
+}
+.file-row.failed {
+  background: var(--red-soft);
+}
+.file-icon {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  background: var(--gray-soft);
+  color: var(--text-muted);
+}
+.file-icon.file-pdf { background: var(--red-soft); color: var(--red); }
+.file-icon.file-word { background: rgba(43, 108, 223, 0.12); color: #2b6cdf; }
+.file-icon.file-excel { background: var(--green-soft); color: var(--green); }
+.file-icon.file-powerpoint { background: var(--amber-soft); color: var(--amber); }
+.file-icon.file-image { background: var(--accent-soft); color: var(--accent); }
+[data-theme='dark'] .file-icon.file-word { background: rgba(120, 170, 255, 0.15); color: #8db6ff; }
+.file-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+.file-name,
+.file-name-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+  text-align: left;
+}
+.file-name {
+  max-width: 100%;
+  padding: 0;
+  cursor: pointer;
+}
+.file-name:hover {
+  color: var(--accent);
+  text-decoration: underline;
+}
+.file-meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+/* The owner's list: an earlier member's work that the person doing the task now can't see. */
+.file-hidden {
+  color: var(--amber);
+  font-weight: 600;
+}
+.file-error {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--red);
+  line-height: 1.4;
+}
+.file-actions {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+.file-progress {
+  display: block;
+  height: 5px;
+  margin: 3px 0 1px;
+  border-radius: 999px;
+  background: var(--gray-soft);
+  overflow: hidden;
+}
+.file-progress > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--brand-gradient);
+  transition: width 0.2s ease;
+}
+
+/* 📎 on a team task's card. */
+.meta.files-meta.uploading {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+/* A file opened in the app: over everything else (windows are 50), the whole screen on phones. */
+.viewer-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  place-items: center;
+  padding: 16px;
+  background: rgba(10, 10, 14, 0.7);
+  animation: overlay-in 0.15s ease;
+}
+.viewer {
+  display: flex;
+  flex-direction: column;
+  width: min(100%, 720px);
+  max-height: calc(100vh - 32px);
+  max-height: calc(100dvh - 32px);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+  overflow: hidden;
+  animation: modal-in 0.18s ease;
+}
+/* PDFs get a tall window: the browser's own PDF viewer fills it. */
+.viewer.viewer--pdf {
+  width: min(100%, 960px);
+  height: calc(100vh - 32px);
+  height: calc(100dvh - 32px);
+}
+.viewer-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 10px 10px 14px;
+  border-bottom: 1px solid var(--border);
+}
+.viewer-title {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+.viewer-title h2 {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 15px;
+}
+.viewer-title span {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.viewer-body {
+  display: grid;
+  place-items: center;
+  flex: 1;
+  min-height: 160px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--surface-2);
+}
+.viewer-image {
+  display: block;
+  max-width: 100%;
+  max-height: calc(100dvh - 120px);
+  object-fit: contain;
+}
+.viewer.viewer--pdf .viewer-body {
+  display: block;
+}
+iframe.viewer-pdf {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: #fff;
+}
+.viewer-text {
+  align-self: stretch;
+  justify-self: stretch;
+  margin: 0;
+  padding: 16px 18px;
+  font: 13px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color: var(--text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--surface);
+}
+.viewer-message {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  margin: 24px;
+  max-width: 320px;
+  text-align: center;
+  font-size: 13px;
+}
+.viewer-message .file-icon {
+  width: 64px;
+  height: 64px;
+  border-radius: 16px;
+}
+@media (max-width: 560px) {
+  .viewer-overlay {
+    padding: 0;
+  }
+  .viewer,
+  .viewer.viewer--pdf {
+    width: 100%;
+    height: 100vh;
+    height: 100dvh;
+    max-height: none;
+    border: 0;
+    border-radius: 0;
+  }
+  .viewer-image {
+    max-height: none;
+  }
+  .viewer-download-text {
+    display: none;
+  }
+}
+
+/* Files in the chat: a card in the bubble ("Ann added report.pdf"), press it to open. */
+.chat-file-bubble {
+  flex-direction: column;
+  align-items: stretch;
+  padding: 6px 6px 4px;
+  min-width: 200px;
+}
+.chat-file-bubble .chat-time {
+  margin: 2px 6px 0 auto;
+}
+.chat-file {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px 6px 6px;
+  border-radius: 11px;
+  background: var(--surface-2);
+  color: var(--text);
+  text-align: left;
+}
+button.chat-file:hover {
+  background: var(--surface-hover);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+.chat-msg.mine .chat-file {
+  background: rgba(255, 255, 255, 0.18);
+  color: inherit;
+}
+.chat-msg.mine button.chat-file:hover {
+  background: rgba(255, 255, 255, 0.26);
+  box-shadow: none;
+}
+[data-theme='dark'] .chat-msg.mine .chat-file {
+  background: rgba(0, 0, 0, 0.14);
+}
+.chat-msg.mine .chat-file .file-icon {
+  background: rgba(255, 255, 255, 0.92);
+}
+.chat-file-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.chat-file-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.chat-file-size {
+  font-size: 11.5px;
+  opacity: 0.75;
+}
+.chat-file.removed {
+  opacity: 0.7;
+}
+.chat-file.removed .chat-file-name {
+  text-decoration: line-through;
+}
+.chat-upload .file-progress {
+  margin: 6px 4px 2px;
+  background: rgba(255, 255, 255, 0.3);
+}
+.chat-upload .file-progress > span {
+  background: currentColor;
+}
+.chat-upload.failed .file-progress {
+  display: none;
+}
+.chat-upload-stop {
+  margin-top: 4px;
+  font-size: 12px;
+}
+.chat-attach {
+  flex-shrink: 0;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+}
+.chat-modal.drop-over .chat-body {
+  opacity: 0.4;
+}
+.drop-hint.chat-drop-hint {
+  inset: 72px 12px 76px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .drop-hint,
+  .viewer-overlay,
+  .viewer { animation: none; }
+  .file-progress > span { transition: none; }
 }

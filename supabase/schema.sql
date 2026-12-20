@@ -899,11 +899,14 @@ revoke execute on function public.task_chat_is_open_to(uuid, uuid, uuid) from pu
 -- oldest message you have as older_than. The owner gets every conversation on the task; the member gets
 -- their own and the ones shared with them. member_sees: whether the person doing the task now can read it
 -- (the owner's window says so next to older conversations).
+-- kind 'file': "<someone> added a file" (see "Files on tasks" below): body is the file's name, and file_id
+-- its file, or null once the file was removed.
 drop function if exists public.task_chat(uuid, uuid, int);
 create function public.task_chat(task uuid, older_than uuid default null, max_rows int default 50)
 returns table (
   id uuid, member_id uuid, member_name text, sender_id uuid, sender_name text,
-  body text, created_at timestamptz, member_sees boolean
+  body text, created_at timestamptz, member_sees boolean,
+  kind text, file_id uuid, file_path text, file_mime text, file_size bigint
 )
 language plpgsql
 stable
@@ -926,10 +929,12 @@ begin
   end if;
   return query
     select m.id, m.member_id, coalesce(mp.name, 'Someone'), m.sender_id, coalesce(sp.name, 'Someone'),
-           m.body, m.created_at, public.task_chat_is_open_to(task, doer, m.member_id)
+           m.body, m.created_at, public.task_chat_is_open_to(task, doer, m.member_id),
+           m.kind, f.id, f.path, f.mime, f.size
     from public.task_messages m
     left join public.profiles mp on mp.id = m.member_id
     left join public.profiles sp on sp.id = m.sender_id
+    left join public.task_files f on f.id = m.file_id
     where m.task_id = task
       and (my_role = 'owner' or public.task_chat_is_open_to(task, me, m.member_id))
       and (cursor_id is null or (m.created_at, m.id) < (cursor_at, cursor_id))
@@ -1081,8 +1086,15 @@ declare
   owner_id uuid;
   person uuid;
   message jsonb;
+  f_id uuid;
+  f_path text;
+  f_mime text;
+  f_size bigint;
 begin
   select t.user_id into owner_id from public.tasks t where t.id = new.task_id;
+  if new.file_id is not null then
+    select f.id, f.path, f.mime, f.size into f_id, f_path, f_mime, f_size from public.task_files f where f.id = new.file_id;
+  end if;
   message := jsonb_build_object(
     'id', new.id,
     'task_id', new.task_id,
@@ -1092,7 +1104,12 @@ begin
     'sender_name', coalesce((select p.name from public.profiles p where p.id = new.sender_id), 'Someone'),
     'body', new.body,
     'created_at', new.created_at,
-    'member_sees', true -- a new message always goes into the conversation with the person doing the task
+    'member_sees', true, -- a new message always goes into the conversation with the person doing the task
+    'kind', new.kind,
+    'file_id', f_id,
+    'file_path', f_path,
+    'file_mime', f_mime,
+    'file_size', f_size
   );
   for person in select distinct p from unnest(array[owner_id, new.member_id]) as p where p is not null loop
     begin
@@ -1110,9 +1127,410 @@ create trigger task_messages_tell_people
   after insert on public.task_messages
   for each row execute function public.task_messages_tell_people();
 
+-- ───────────────────────────────────────────── Files on tasks (Team mode, step 4) ─────
+-- PDFs, pictures, and Word, Excel, PowerPoint or text files (up to 10 MB each) on a team task: the owner's
+-- (instructions, they go with the task) and the work of the member doing it. The files themselves are in a
+-- private Supabase Storage bucket, 'task-files', at '<task id>/<file id>.<ext>'; task_files keeps their names
+-- and who added them, and the Storage rules further down check it before anyone uploads, opens or removes one.
+-- Who sees what follows the chat: the owner sees every file; the member doing the task sees the owner's files,
+-- their own, and the ones shared with them when the task was given to them ("…see the chat and files so far").
+-- Adding a file also puts a line in the chat ("<name> added report.pdf"), so the other person hears about it.
+--
+-- Supabase's database can't delete a stored file by itself (only the Storage service can), so before a task
+-- or a team is deleted, the app removes its files first (task_file_paths() below says which).
+-- An upload takes three steps: new_task_file() (checks, and says where to put it), the upload to Storage
+-- (allowed only for that place, by that person, for an hour), then task_file_added() (shows it, chat line).
+
+-- The bucket: private (no public links), 10 MB a file, only these kinds of files.
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('task-files', 'task-files', false, 10485760, array[
+  'application/pdf',
+  'image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/heic', 'image/heif',
+  'application/msword', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.ms-excel', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'text/csv',
+  'application/vnd.ms-powerpoint', 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  'text/plain'
+])
+on conflict (id) do update
+  set public = false, file_size_limit = excluded.file_size_limit, allowed_mime_types = excluded.allowed_mime_types;
+
+create table if not exists public.task_files (
+  id          uuid primary key default gen_random_uuid(),
+  task_id     uuid not null references public.tasks (id) on delete cascade,
+  path        text not null unique, -- where the file is in the bucket
+  name        text not null check (char_length(name) between 1 and 120), -- its name, as the app shows it
+  mime        text not null,
+  size        bigint not null check (size between 1 and 10485760),
+  from_owner  boolean not null, -- the owner's file: whoever does the task sees it
+  member_id   uuid references auth.users (id) on delete set null, -- a member's file: whose work it is
+  uploaded_by uuid references auth.users (id) on delete set null,
+  created_at  timestamptz not null default now(),
+  added_at    timestamptz -- null while it's still uploading (nobody sees it yet)
+);
+create index if not exists task_files_task_idx on public.task_files (task_id, added_at);
+create index if not exists task_files_uploader_idx on public.task_files (uploaded_by, created_at);
+create index if not exists task_files_member_idx on public.task_files (member_id);
+
+-- Like the chat, the app never touches this table directly: only through the functions below.
+alter table public.task_files enable row level security;
+revoke all on public.task_files from anon, authenticated;
+
+-- A chat line for each file added: kind 'file', the file's name as the text, and the file (null once removed).
+alter table public.task_messages add column if not exists kind text not null default 'text';
+alter table public.task_messages drop constraint if exists task_messages_kind_check;
+alter table public.task_messages add constraint task_messages_kind_check check (kind in ('text', 'file'));
+alter table public.task_messages add column if not exists file_id uuid references public.task_files (id) on delete set null;
+create index if not exists task_messages_file_idx on public.task_messages (file_id);
+
+-- True when you may open this stored file: it's on a task of yours and you can see it (the rules at the top).
+-- An upload that hasn't finished: only the person uploading it, and the task's owner (who removes it with the task:
+-- Storage only removes files you can see).
+create or replace function public.can_open_task_file(file_path text)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1 from public.task_files f
+    where f.path = file_path
+      and case
+        when f.added_at is null then f.uploaded_by = (select auth.uid()) or public.task_chat_role(f.task_id) = 'owner'
+        else public.task_chat_role(f.task_id) = 'owner'
+          or (public.task_chat_role(f.task_id) = 'member'
+              and (f.from_owner or coalesce(public.task_chat_is_open_to(f.task_id, (select auth.uid()), f.member_id), false)))
+      end
+  );
+$$;
+
+-- True when you may upload this file now: new_task_file() made its place for you less than an hour ago, it isn't
+-- uploaded yet, and you're still on the task (the owner, or the member doing it while it isn't Done).
+create or replace function public.can_upload_task_file(file_path text)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1 from public.task_files f
+    join public.tasks t on t.id = f.task_id
+    where f.path = file_path
+      and f.added_at is null
+      and f.uploaded_by = (select auth.uid())
+      and f.created_at > now() - interval '1 hour'
+      and (public.task_chat_role(f.task_id) = 'owner'
+           or (public.task_chat_role(f.task_id) = 'member' and t.status <> 'done'))
+  );
+$$;
+
+-- True when you may remove this file: the owner removes any file on their task; the member removes the ones
+-- they added, until the task is Done.
+create or replace function public.can_remove_task_file(file_path text)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1 from public.task_files f
+    join public.tasks t on t.id = f.task_id
+    where f.path = file_path
+      and (public.task_chat_role(f.task_id) = 'owner'
+           or (public.task_chat_role(f.task_id) = 'member' and f.uploaded_by = (select auth.uid()) and t.status <> 'done'))
+  );
+$$;
+
+-- Storage's own rules for the bucket. Nobody can replace a stored file (no update rule): a new version is a new file.
+drop policy if exists "Task files: open" on storage.objects;
+create policy "Task files: open" on storage.objects
+  for select to authenticated
+  using (bucket_id = 'task-files' and public.can_open_task_file(name));
+drop policy if exists "Task files: upload" on storage.objects;
+create policy "Task files: upload" on storage.objects
+  for insert to authenticated
+  with check (bucket_id = 'task-files' and public.can_upload_task_file(name));
+drop policy if exists "Task files: remove" on storage.objects;
+create policy "Task files: remove" on storage.objects
+  for delete to authenticated
+  using (bucket_id = 'task-files' and public.can_remove_task_file(name));
+
+-- Tells the owner and the person doing a task that its files changed ('task_files_changed' on their channels):
+-- open windows load the files again, and the task lists their numbers.
+create or replace function public.tell_about_task_files(task uuid)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  person uuid;
+begin
+  for person in
+    select distinct p from public.tasks t, unnest(array[t.user_id, t.assignee_id]) as p
+    where t.id = task and p is not null
+  loop
+    begin
+      perform realtime.send(jsonb_build_object('task', task), 'task_files_changed', 'tasks:' || person::text, true);
+    exception when others then
+      null; -- Realtime isn't there: the app loads the files again when you come back to it
+    end;
+  end loop;
+end;
+$$;
+revoke execute on function public.tell_about_task_files(uuid) from public, anon, authenticated;
+
+-- Step 1 of an upload: checks the file and makes its place. Returns where to upload it and its type.
+-- The type comes from the name's ending, so it's always one of the bucket's.
+drop function if exists public.new_task_file(uuid, text, bigint);
+create function public.new_task_file(task uuid, file_name text, file_size bigint)
+returns table (id uuid, path text, mime text)
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  me uuid := (select auth.uid());
+  my_role text := public.task_chat_role(task);
+  task_status text;
+  clean text := btrim(regexp_replace(coalesce(file_name, ''), '[[:cntrl:]/\\]+', '', 'g'));
+  ext text;
+  file_mime text;
+  fid uuid := gen_random_uuid();
+begin
+  if my_role is null then
+    raise exception 'You can’t add files to this task. It may have been deleted, or you’re no longer on it.';
+  end if;
+  select t.status into task_status from public.tasks t where t.id = task;
+  if my_role = 'member' and task_status = 'done' then
+    raise exception 'This task is done, so files can’t be added to it any more.';
+  end if;
+  ext := lower(substring(clean from '\.([A-Za-z0-9]+)$'));
+  file_mime := case ext
+    when 'pdf' then 'application/pdf'
+    when 'jpg' then 'image/jpeg'
+    when 'jpeg' then 'image/jpeg'
+    when 'png' then 'image/png'
+    when 'webp' then 'image/webp'
+    when 'gif' then 'image/gif'
+    when 'heic' then 'image/heic'
+    when 'heif' then 'image/heif'
+    when 'doc' then 'application/msword'
+    when 'docx' then 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+    when 'xls' then 'application/vnd.ms-excel'
+    when 'xlsx' then 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    when 'csv' then 'text/csv'
+    when 'ppt' then 'application/vnd.ms-powerpoint'
+    when 'pptx' then 'application/vnd.openxmlformats-officedocument.presentationml.presentation'
+    when 'txt' then 'text/plain'
+  end;
+  if file_mime is null then
+    raise exception 'Only PDFs, pictures, and Word, Excel, PowerPoint or text files can be added.';
+  end if;
+  if char_length(clean) > 120 then
+    raise exception 'That file’s name is too long. Rename it to under 120 characters.';
+  end if;
+  if coalesce(file_size, 0) < 1 then
+    raise exception 'That file is empty.';
+  end if;
+  if file_size > 10485760 then
+    raise exception 'That file is bigger than 10 MB, the most a file can be.';
+  end if;
+  if (select count(*) from public.task_files f
+      where f.task_id = task and (f.added_at is not null or f.created_at > now() - interval '1 hour')) >= 30 then
+    raise exception 'This task has 30 files, the most it can have. Remove one to add another.';
+  end if;
+  -- A brake on runaway uploading (a loop, a stuck button): 20 files in 10 minutes is plenty for a person.
+  if (select count(*) from public.task_files f where f.uploaded_by = me and f.created_at > now() - interval '10 minutes') >= 20 then
+    raise exception 'That’s a lot of files in a few minutes. Wait a little, then add it again.';
+  end if;
+
+  return query
+    insert into public.task_files as f (id, task_id, path, name, mime, size, from_owner, member_id, uploaded_by)
+    values (fid, task, task::text || '/' || fid::text || '.' || ext, clean, file_mime, file_size,
+            my_role = 'owner', case when my_role = 'member' then me end, me)
+    returning f.id, f.path, f.mime;
+end;
+$$;
+
+-- Step 3 of an upload: the file is in Storage, so show it to the people on the task, and say so in the chat
+-- (when someone is doing the task). Returns that chat message (nothing without one). Safe to call twice.
+drop function if exists public.task_file_added(uuid);
+create function public.task_file_added(file uuid)
+returns table (message_id uuid, created_at timestamptz)
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  me uuid := (select auth.uid());
+  f public.task_files;
+  doer uuid;
+  team uuid;
+  msg_id uuid;
+  msg_at timestamptz;
+begin
+  select * into f from public.task_files x where x.id = file and x.uploaded_by = me;
+  if not found then
+    raise exception 'That file isn’t there any more. Add it again.';
+  end if;
+  if f.added_at is not null then
+    return; -- already done
+  end if;
+  if not public.can_upload_task_file(f.path) then
+    raise exception 'You can’t add files to this task any more.';
+  end if;
+  update public.task_files x set added_at = now() where x.id = f.id;
+  select t.assignee_id, t.team_id into doer, team from public.tasks t where t.id = f.task_id;
+  if doer is not null and exists (select 1 from public.team_members m where m.team_id = team and m.user_id = doer) then
+    insert into public.task_messages as m (task_id, member_id, sender_id, body, kind, file_id)
+    values (f.task_id, doer, me, f.name, 'file', f.id)
+    returning m.id, m.created_at into msg_id, msg_at;
+  end if;
+  perform public.tell_about_task_files(f.task_id);
+  if msg_id is not null then
+    return query select msg_id, msg_at;
+  end if;
+end;
+$$;
+
+-- After the app removed a file from Storage: forget it (its chat line stays, marked removed).
+create or replace function public.remove_task_file(file uuid)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  me uuid := (select auth.uid());
+  f public.task_files;
+  my_role text;
+  task_status text;
+  still_there boolean := false;
+begin
+  select * into f from public.task_files x where x.id = file;
+  if not found then
+    return; -- already gone
+  end if;
+  my_role := public.task_chat_role(f.task_id);
+  select t.status into task_status from public.tasks t where t.id = f.task_id;
+  if my_role is null then
+    raise exception 'This task isn’t open to you any more.';
+  end if;
+  if my_role = 'member' and f.uploaded_by is distinct from me then
+    raise exception 'Only the person who added this file, or the team owner, can remove it.';
+  end if;
+  if my_role = 'member' and task_status = 'done' then
+    raise exception 'This task is done. Only the team owner can remove its files now.';
+  end if;
+  -- The app removes the stored file first. If it's still there, forgetting it would leave it taking up space.
+  -- (If this database may not look into Storage's table, carry on: the app has just removed it.)
+  begin
+    select exists (select 1 from storage.objects o where o.bucket_id = 'task-files' and o.name = f.path) into still_there;
+  exception when insufficient_privilege then
+    still_there := false;
+  end;
+  if still_there then
+    raise exception 'The file couldn’t be removed. Try again.';
+  end if;
+  delete from public.task_files x where x.id = f.id;
+  perform public.tell_about_task_files(f.task_id);
+end;
+$$;
+
+-- A task's files that you can see, oldest first. can_remove: you may remove it. member_sees: the person doing the
+-- task now can see it (the owner's window marks the ones they can't, e.g. an earlier member's work).
+drop function if exists public.task_files(uuid);
+create function public.task_files(task uuid)
+returns table (
+  id uuid, path text, name text, mime text, size bigint, from_owner boolean,
+  member_id uuid, uploaded_by uuid, uploader_name text, added_at timestamptz,
+  can_remove boolean, member_sees boolean
+)
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  me uuid := (select auth.uid());
+  my_role text := public.task_chat_role(task);
+  doer uuid;
+  task_status text;
+begin
+  if my_role is null then
+    raise exception 'These files aren’t open to you. The task may have been deleted, or you’re no longer on it.';
+  end if;
+  select t.assignee_id, t.status into doer, task_status from public.tasks t where t.id = task;
+  return query
+    select f.id, f.path, f.name, f.mime, f.size, f.from_owner, f.member_id, f.uploaded_by,
+           coalesce(p.name, 'Someone'), f.added_at,
+           my_role = 'owner' or (f.uploaded_by = me and task_status <> 'done'),
+           doer is not null and (f.from_owner or coalesce(public.task_chat_is_open_to(task, doer, f.member_id), false))
+    from public.task_files f
+    left join public.profiles p on p.id = f.uploaded_by
+    where f.task_id = task
+      and f.added_at is not null
+      and (my_role = 'owner' or f.from_owner or coalesce(public.task_chat_is_open_to(task, me, f.member_id), false))
+    order by f.added_at, f.id;
+end;
+$$;
+
+-- How many files you can see on a task (the 📎 number on its card), and how many of the member's files the
+-- person doing it can see (shared with the next person if the owner says so when giving the task to someone else).
+create or replace function public.task_file_counts(task uuid)
+returns table (total int, doer_work int)
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  with me as (
+    select (select auth.uid()) as id, public.task_chat_role(task) as role,
+           (select t.assignee_id from public.tasks t where t.id = task) as doer
+  )
+  select
+    count(*) filter (
+      where me.role = 'owner' or f.from_owner or coalesce(public.task_chat_is_open_to(task, me.id, f.member_id), false)
+    )::int,
+    count(*) filter (
+      where not f.from_owner and coalesce(public.task_chat_is_open_to(task, me.doer, f.member_id), false)
+    )::int
+  from me
+  join public.task_files f on f.task_id = task and f.added_at is not null
+  where me.role is not null;
+$$;
+
+-- Owner only: where the files of these tasks (or of every task in this team) are stored, uploads not finished
+-- included. The app removes them from Storage just before deleting the tasks or the team.
+drop function if exists public.task_file_paths(uuid[], uuid);
+create function public.task_file_paths(task_ids uuid[] default null, team uuid default null)
+returns table (path text)
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select f.path
+  from public.task_files f
+  join public.tasks t on t.id = f.task_id
+  where t.user_id = (select auth.uid())
+    and t.team_id is not null
+    and (t.id = any(coalesce(task_ids, '{}')) or t.team_id = team);
+$$;
+
+revoke execute on function public.can_open_task_file(text), public.can_upload_task_file(text), public.can_remove_task_file(text),
+  public.new_task_file(uuid, text, bigint), public.task_file_added(uuid), public.remove_task_file(uuid),
+  public.task_files(uuid), public.task_file_counts(uuid), public.task_file_paths(uuid[], uuid) from public, anon;
+grant execute on function public.can_open_task_file(text), public.can_upload_task_file(text), public.can_remove_task_file(text),
+  public.new_task_file(uuid, text, bigint), public.task_file_added(uuid), public.remove_task_file(uuid),
+  public.task_files(uuid), public.task_file_counts(uuid), public.task_file_paths(uuid[], uuid) to authenticated;
+
 -- The team tasks you can see (the ones you gave, and the ones given to you), with the names the app shows:
--- the team, its owner, and the person doing it, and the chat numbers. Runs with your own permissions, so the
--- task rules above apply. assignee_in_team is false when that person has left the team.
+-- the team, its owner, and the person doing it, and the chat and file numbers. Runs with your own permissions, so
+-- the task rules above apply. assignee_in_team is false when that person has left the team.
 drop function if exists public.team_tasks();
 create function public.team_tasks()
 returns table (
@@ -1121,7 +1539,8 @@ returns table (
   title text, description text, status text, priority text,
   start_date timestamptz, due_date timestamptz, submitted_at timestamptz, completed_at timestamptz,
   created_at timestamptz, updated_at timestamptz,
-  chat_count int, chat_unread int
+  chat_count int, chat_unread int,
+  file_count int, file_share int
 )
 language sql
 stable
@@ -1133,11 +1552,13 @@ as $$
          t.title, t.description, t.status, t.priority,
          t.start_date, t.due_date, t.submitted_at, t.completed_at,
          t.created_at, t.updated_at,
-         coalesce(c.total, 0), coalesce(c.unread, 0)
+         coalesce(c.total, 0), coalesce(c.unread, 0),
+         coalesce(fc.total, 0), coalesce(fc.doer_work, 0)
   from public.tasks t
   join public.teams tm on tm.id = t.team_id
   left join public.profiles op on op.id = tm.owner_id
   left join lateral public.task_chat_counts(t.id) c on true
+  left join lateral public.task_file_counts(t.id) fc on true
   where t.team_id is not null
   order by t.created_at;
 $$;

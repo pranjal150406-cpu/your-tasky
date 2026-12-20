@@ -1,13 +1,15 @@
 import { Check, Send, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { MEMBER_STATUSES, PRIORITY_LABELS, STATUS_LABELS } from '../constants';
-import type { TaskStatus, TeamTask } from '../types';
+import type { TaskStatus, TeamTask, User } from '../types';
 import { formatDateTime } from '../utils/dates';
 import { teamTaskState } from '../utils/teamTasks';
 import { useScrollLock } from '../hooks/useScrollLock';
+import TaskFiles from './TaskFiles';
 
 interface Props {
   task: TeamTask;
+  user: User;
   now: Date;
   onClose: () => void;
   /** Saves a new status straight away. */
@@ -19,7 +21,7 @@ interface Props {
  * They can't change the details, only move it along: To do → In progress → Submitted (and take a
  * submission back while the owner hasn't checked it). Only the owner marks it Done.
  */
-export default function TeamTaskDetails({ task, now, onClose, onStatus }: Props) {
+export default function TeamTaskDetails({ task, user, now, onClose, onStatus }: Props) {
   useScrollLock(); // the page behind the window doesn't scroll
   const [saving, setSaving] = useState<TaskStatus | null>(null);
   const [error, setError] = useState('');
@@ -75,6 +77,9 @@ export default function TeamTaskDetails({ task, now, onClose, onStatus }: Props)
             )}
           </div>
 
+          {/* The owner's files (instructions) and your work: add them here, in the chat, or drop them on this window. */}
+          <TaskFiles task={task} user={user} />
+
           <dl className="timeline-info details-info">
             {rows.map(([label, value]) => (
               <div key={label} className={label === 'Due' && state === 'overdue' ? 'overdue' : undefined}>
@@ -111,7 +116,7 @@ export default function TeamTaskDetails({ task, now, onClose, onStatus }: Props)
                 <span className="field-hint">
                   {task.status === 'submitted'
                     ? `${task.ownerName} will check it and mark it Done, or send it back. Changed your mind? Pick In progress.`
-                    : `Finished? Pick Submitted, and ${task.ownerName} will check it.`}
+                    : `Finished? Add your work under Files, then pick Submitted, and ${task.ownerName} will check it.`}
                 </span>
               </>
             )}

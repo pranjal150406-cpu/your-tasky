@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { dropUploads } from '../services/fileUploads';
+import { taskFileService } from '../services/taskFiles';
 import { teamTaskService, watchTeamTasks, type TeamTaskChanges } from '../services/teamTasks';
 import type { TaskInput, TeamTask } from '../types';
 
@@ -54,11 +56,12 @@ export function useTeamTasks(userId: string, enabled: boolean) {
     };
   }, [enabled, userId, reload]);
 
-  /** The owner gives a task to someone in the team. */
+  /** The owner gives a task to someone in the team. Resolves to its id. */
   const give = useCallback(
     async (teamId: string, assigneeId: string, input: TaskInput) => {
-      await teamTaskService!.give(teamId, assigneeId, input);
+      const id = await teamTaskService!.give(teamId, assigneeId, input);
       await reload();
+      return id;
     },
     [reload],
   );
@@ -80,9 +83,14 @@ export function useTeamTasks(userId: string, enabled: boolean) {
     [reload],
   );
 
-  /** Owner only. */
+  /**
+   * Owner only. Its files go first: the database can't remove stored files by itself, and if they can't be
+   * removed (no connection), the task stays, so nothing is left behind taking up space.
+   */
   const remove = useCallback(
     async (id: string) => {
+      dropUploads([id]);
+      await taskFileService?.removeStored({ taskIds: [id] });
       await teamTaskService!.remove(id);
       setTasks((prev) => prev?.filter((t) => t.id !== id) ?? prev);
       void reload();
@@ -94,6 +102,8 @@ export function useTeamTasks(userId: string, enabled: boolean) {
   const removeMany = useCallback(
     async (ids: string[]) => {
       try {
+        dropUploads(ids);
+        await taskFileService?.removeStored({ taskIds: ids });
         await teamTaskService!.removeMany(ids);
         const gone = new Set(ids);
         setTasks((prev) => prev?.filter((t) => !gone.has(t.id)) ?? prev);

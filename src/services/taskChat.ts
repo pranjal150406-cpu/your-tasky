@@ -23,6 +23,12 @@ interface MessageRow {
   body: string;
   created_at: string;
   member_sees: boolean;
+  /** Missing until schema.sql is run again for files (step 4): then every message is typed text. */
+  kind?: 'text' | 'file';
+  file_id?: string | null;
+  file_path?: string | null;
+  file_mime?: string | null;
+  file_size?: number | string | null;
 }
 
 function fromRow(r: MessageRow, taskId: string): ChatMessage {
@@ -37,6 +43,17 @@ function fromRow(r: MessageRow, taskId: string): ChatMessage {
     // Postgres sends "2026-12-19T06:00:00.123456+00:00"; the app compares times as ISO strings, so normalise.
     createdAt: new Date(r.created_at).toISOString(),
     memberSees: r.member_sees,
+    // "Ann added report.pdf": the text is the file's name; no file any more once it was removed.
+    file:
+      r.kind === 'file'
+        ? {
+            id: r.file_id ?? null,
+            path: r.file_path ?? null,
+            name: r.body,
+            mime: r.file_mime ?? null,
+            size: r.file_size == null ? null : Number(r.file_size),
+          }
+        : null,
   };
 }
 
@@ -56,6 +73,11 @@ export function messageFromEvent(payload: Record<string, unknown>): ChatMessage 
       body: r.body,
       created_at: r.created_at,
       member_sees: r.member_sees ?? true,
+      kind: r.kind,
+      file_id: r.file_id,
+      file_path: r.file_path,
+      file_mime: r.file_mime,
+      file_size: r.file_size,
     },
     r.task_id,
   );

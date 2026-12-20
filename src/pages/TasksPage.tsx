@@ -6,6 +6,7 @@ import SaveAccountModal from '../components/SaveAccountModal';
 import SettingsPage from '../components/SettingsPage';
 import Sidebar, { VIEWS, type TeamTaskCounts } from '../components/Sidebar';
 import TaskChat from '../components/TaskChat';
+import TaskFiles from '../components/TaskFiles';
 import TaskItem from '../components/TaskItem';
 import TaskModal, { type GiveChoice } from '../components/TaskModal';
 import TeamHome from '../components/TeamHome';
@@ -24,6 +25,7 @@ import { useAnnounceOnline } from '../hooks/usePresence';
 import { useTasks } from '../hooks/useTasks';
 import { useTeamTasks } from '../hooks/useTeamTasks';
 import { useTeams } from '../hooks/useTeams';
+import { addFiles } from '../services/fileUploads';
 import type { TeamTaskChanges } from '../services/teamTasks';
 import { teamService } from '../services/teams';
 import type { Priority, Task, TaskInput, TaskStatus, TeamTask, User } from '../types';
@@ -663,7 +665,11 @@ export default function TasksPage({ user }: { user: User }) {
           task={null}
           giveTo={{ teams: ownedTeams, teamId: teamWindow.teamId }}
           onClose={() => setTeamWindow(null)}
-          onSave={(input, choice) => give(choice!.teamId, choice!.assigneeId, input)}
+          onSave={async (input, choice) => {
+            const id = await give(choice!.teamId, choice!.assigneeId, input);
+            // The files picked in the window upload now (the task exists); they show on its card while they go.
+            if (choice!.files?.length) addFiles(id, choice!.files);
+          }}
         />
       )}
       {teamWindow?.kind === 'task' && windowTask && windowTask.ownerId === user.id && (
@@ -675,7 +681,9 @@ export default function TasksPage({ user }: { user: User }) {
             assigneeId: teamWindow.opened.assigneeId,
             assigneeName: teamWindow.opened.assigneeName,
             chatCount: windowTask.chatCount,
+            fileShare: windowTask.fileShare,
           }}
+          files={<TaskFiles task={windowTask} user={user} />}
           onClose={() => setTeamWindow(null)}
           onSave={(input, choice) => updateTeamTask(windowTask.id, teamChanges(teamWindow.opened, input, choice))}
           onDelete={() => void reportTeam(deleteTeamTask(windowTask))}
@@ -684,6 +692,7 @@ export default function TasksPage({ user }: { user: User }) {
       {teamWindow?.kind === 'task' && windowTask && windowTask.ownerId !== user.id && (
         <TeamTaskDetails
           task={windowTask}
+          user={user}
           now={now}
           onClose={() => setTeamWindow(null)}
           onStatus={(status) => updateTeamTask(windowTask.id, { status })}

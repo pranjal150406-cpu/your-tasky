@@ -1,13 +1,18 @@
-import { ArrowDown, Clock, MessageCircle, RotateCw, SendHorizontal, Trash2, X } from 'lucide-react';
+import { ArrowDown, Clock, MessageCircle, Paperclip, RotateCw, SendHorizontal, Trash2, X } from 'lucide-react';
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import { useOnline } from '../hooks/usePresence';
 import { useScrollLock } from '../hooks/useScrollLock';
 import { useTaskChat } from '../hooks/useTaskChat';
+import { useUploads } from '../hooks/useTaskFiles';
+import { addFiles, cancelUpload, retryUpload } from '../services/fileUploads';
 import { CHAT_MAX } from '../services/taskChat';
-import type { ChatMessage, TeamTask, User } from '../types';
+import type { ChatFile, ChatMessage, TeamTask, User } from '../types';
 import { startOfDay } from '../utils/dates';
+import { FILE_ACCEPT, FILE_TYPES_TEXT, formatSize, previewOf } from '../utils/files';
 import Avatar from './Avatar';
+import { FileIcon, useFileOpener } from './FileViewer';
+import { percentOf, useFileDrop } from './TaskFiles';
 
 interface Props {
   task: TeamTask;
@@ -59,6 +64,9 @@ function withLinks(text: string): ReactNode[] {
 export default function TaskChat({ task, user, onClose, onRead }: Props) {
   useScrollLock(); // the page behind the window doesn't scroll
   const { messages, pending, loading, loadingOlder, more, error, loadOlder, send, retry, discard } = useTaskChat(task, user, onRead);
+  const uploads = useUploads(task.id);
+  const opener = useFileOpener();
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const [draft, setDraft] = useState(() => drafts.get(task.id) ?? '');
   const [newBelow, setNewBelow] = useState(false);
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -83,6 +91,10 @@ export default function TaskChat({ task, user, onClose, onRead }: Props) {
       : !task.assigneeInTeam
         ? `${otherName} left the team, so they can’t read this chat. Give the task to someone else to chat with them.`
         : '';
+  // Files from the chat too (📎, or dropped on it): the owner always, the member until the task is Done.
+  const canAttach = !closedNote && (isOwner || task.status !== 'done');
+  const attach = (files: File[]) => addFiles(task.id, files);
+  const drop = useFileDrop(canAttach, attach);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
@@ -114,11 +126,15 @@ export default function TaskChat({ task, user, onClose, onRead }: Props) {
       keepFromBottom.current = null;
       return;
     }
-    const last = pending.length ? `p:${pending[pending.length - 1].key}` : (messages[messages.length - 1]?.id ?? null);
+    const last = uploads.length
+      ? `u:${uploads[uploads.length - 1].key}`
+      : pending.length
+        ? `p:${pending[pending.length - 1].key}`
+        : (messages[messages.length - 1]?.id ?? null);
     if (last === lastSeen.current) return;
     const first = lastSeen.current === null;
     lastSeen.current = last;
-    const lastMine = pending.length > 0 || messages[messages.length - 1]?.senderId === user.id;
+    const lastMine = uploads.length > 0 || pending.length > 0 || messages[messages.length - 1]?.senderId === user.id;
     if (first || atBottom.current || lastMine) {
       el.scrollTop = el.scrollHeight;
       atBottom.current = true;
@@ -126,7 +142,7 @@ export default function TaskChat({ task, user, onClose, onRead }: Props) {
     } else {
       setNewBelow(true);
     }
-  }, [messages, pending, loading, user.id]);
+  }, [messages, pending, uploads, loading, user.id]);
 
   // Computers: the cursor goes straight into the message box. (Not on phones: the keyboard would cover the chat.)
   useEffect(() => {
@@ -193,8 +209,8 @@ export default function TaskChat({ task, user, onClose, onRead }: Props) {
         )}
         <div className={`chat-msg ${mine ? 'mine' : 'theirs'} ${sameRun ? 'run' : ''}`}>
           {!mine && !sameRun && <span className="chat-name">{m.senderName}</span>}
-          <div className="chat-bubble">
-            <span className="chat-text">{withLinks(m.body)}</span>
+          <div className={`chat-bubble ${m.file ? 'chat-file-bubble' : ''}`}>
+            {m.file ? <ChatFileCard file={m.file} onOpen={opener.open} /> : <span className="chat-text">{withLinks(m.body)}</span>}
             <time className="chat-time" dateTime={m.createdAt} title={new Date(m.createdAt).toLocaleString()}>
               {timeOf(m.createdAt)}
             </time>
@@ -208,7 +224,7 @@ export default function TaskChat({ task, user, onClose, onRead }: Props) {
 
   return (
     <div className="modal-overlay chat-overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal chat-modal" role="dialog" aria-modal="true" aria-labelledby="chat-title">
+      <div className={`modal chat-modal ${drop.over ? 'drop-over' : ''}`} role="dialog" aria-modal="true" aria-labelledby="chat-title" {...drop.props}>
         <header className="modal-header chat-header">
           <span className="avatar-wrap">
             <Avatar name={otherName} />
@@ -237,7 +253,7 @@ export default function TaskChat({ task, user, onClose, onRead }: Props) {
                   Show earlier messages
                 </button>
               )}
-              {!messages.length && !pending.length && !error && (
+              {!messages.length && !pending.length && !uploads.length && !error && (
                 <div className="chat-empty">
                   <MessageCircle size={30} strokeWidth={1.5} />
                   <p>No messages yet.</p>
@@ -272,10 +288,49 @@ export default function TaskChat({ task, user, onClose, onRead }: Props) {
                   )}
                 </div>
               ))}
+              {/* Your files on their way (from here, the task window or the Give window), or that failed. */}
+              {uploads.map((u) => (
+                <div key={u.key} className={`chat-msg mine chat-upload ${u.error ? 'failed' : 'sending'}`}>
+                  <div className="chat-bubble chat-file-bubble">
+                    <span className="chat-file">
+                      <FileIcon mime={null} name={u.name} size={20} />
+                      <span className="chat-file-text">
+                        <span className="chat-file-name">{u.name}</span>
+                        <span className="chat-file-size">{u.error ? formatSize(u.size) : `Uploading · ${percentOf(u)}%`}</span>
+                      </span>
+                    </span>
+                    {!u.error && (
+                      <span className="file-progress" role="progressbar" aria-valuenow={percentOf(u)} aria-valuemin={0} aria-valuemax={100} aria-label={`Uploading ${u.name}`}>
+                        <span style={{ width: `${percentOf(u)}%` }} />
+                      </span>
+                    )}
+                  </div>
+                  {u.error ? (
+                    <div className="chat-failed" role="alert">
+                      <span>Not added. {u.error}</span>
+                      {u.canRetry && (
+                        <button type="button" className="link-btn" onClick={() => retryUpload(u.key)}>
+                          <RotateCw size={12} /> Try again
+                        </button>
+                      )}
+                      <button type="button" className="link-btn" onClick={() => cancelUpload(u.key)}>
+                        <Trash2 size={12} /> Remove
+                      </button>
+                    </div>
+                  ) : (
+                    <button type="button" className="link-btn chat-upload-stop" onClick={() => cancelUpload(u.key)}>
+                      Stop
+                    </button>
+                  )}
+                </div>
+              ))}
             </>
           )}
           {error && <p className="form-error chat-error">{error}</p>}
+          {opener.error && <p className="form-error chat-error">{opener.error}</p>}
         </div>
+        {drop.over && <div className="drop-hint chat-drop-hint" aria-hidden="true">Drop to send to {firstName(otherName)}</div>}
+        {opener.viewer}
 
         {newBelow && (
           <button type="button" className="chat-new-below" onClick={toBottom}>
@@ -293,6 +348,31 @@ export default function TaskChat({ task, user, onClose, onRead }: Props) {
               submit();
             }}
           >
+            {canAttach && (
+              <>
+                <button
+                  type="button"
+                  className="icon-btn chat-attach"
+                  onClick={() => fileInputRef.current?.click()}
+                  aria-label="Add files"
+                  title={`Add files: ${FILE_TYPES_TEXT}, up to 10 MB each`}
+                >
+                  <Paperclip size={19} />
+                </button>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  multiple
+                  accept={FILE_ACCEPT}
+                  hidden
+                  onChange={(e) => {
+                    const list = Array.from(e.target.files ?? []);
+                    e.target.value = '';
+                    if (list.length) attach(list);
+                  }}
+                />
+              </>
+            )}
             <div className="chat-input-wrap">
               <textarea
                 ref={inputRef}
@@ -329,5 +409,35 @@ export default function TaskChat({ task, user, onClose, onRead }: Props) {
         )}
       </div>
     </div>
+  );
+}
+
+/** A file in the chat ("Ann added report.pdf"): press it to open it (or download it); "Removed" once it's gone. */
+function ChatFileCard({ file, onOpen }: { file: ChatFile; onOpen: (f: { path: string; name: string; mime: string | null; size: number | null }) => void }) {
+  if (!file.id || !file.path) {
+    return (
+      <span className="chat-file removed">
+        <FileIcon mime={file.mime} name={file.name} size={20} />
+        <span className="chat-file-text">
+          <span className="chat-file-name">{file.name}</span>
+          <span className="chat-file-size">Removed</span>
+        </span>
+      </span>
+    );
+  }
+  const path = file.path;
+  return (
+    <button
+      type="button"
+      className="chat-file"
+      onClick={() => onOpen({ path, name: file.name, mime: file.mime, size: file.size })}
+      title={previewOf(file.mime) ? `Open ${file.name}` : `Download ${file.name} (it can’t be shown here)`}
+    >
+      <FileIcon mime={file.mime} name={file.name} size={20} />
+      <span className="chat-file-text">
+        <span className="chat-file-name">{file.name}</span>
+        <span className="chat-file-size">{file.size != null ? formatSize(file.size) : 'File'}</span>
+      </span>
+    </button>
   );
 }

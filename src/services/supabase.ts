@@ -10,6 +10,10 @@ const key = (import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ?? import.meta.env.VI
 
 export const supabase = url && key ? createClient(url, key) : null;
 
+/** The project's address and public key, for the one request supabase-js can't make: an upload that reports progress. */
+export const supabaseUrl = url?.replace(/\/+$/, '') ?? '';
+export const supabaseKey = key ?? '';
+
 /** True when accounts and tasks live in the cloud. */
 export const isCloud = supabase !== null;
 

@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { onUploadDone } from '../services/fileUploads';
 import { taskChatService, watchChat } from '../services/taskChat';
+import { watchTaskFiles } from '../services/teamTasks';
 import type { ChatMessage, TeamTask, User } from '../types';
 
 /** A message you wrote that isn't saved yet: on its way, or it failed (then it can be sent again). */
@@ -93,10 +95,15 @@ export function useTaskChat(task: TeamTask, user: User, onRead?: () => void) {
       },
       () => void loadNewest(false),
     );
+    // A file added (its chat line) or removed (its line says so): load the newest messages again.
+    const stopFiles = watchTaskFiles(user.id, (id) => id === taskId && void loadNewest(false), () => {});
+    const stopUploads = onUploadDone((id) => id === taskId && void loadNewest(false));
     const onVisible = () => document.visibilityState === 'visible' && void loadNewest(false);
     document.addEventListener('visibilitychange', onVisible);
     return () => {
       stop();
+      stopFiles();
+      stopUploads();
       // Closing the window just after a message came in: it was seen, so say "read" now instead of dropping it.
       if (readTimer.current !== undefined) {
         clearTimeout(readTimer.current);
@@ -136,6 +143,7 @@ export function useTaskChat(task: TeamTask, user: User, onRead?: () => void) {
           body: saved.body,
           createdAt: saved.createdAt,
           memberSees: true,
+          file: null,
         };
         setPending((prev) => prev.filter((p) => p.key !== key));
         setMessages((prev) => merge(prev, [mine]));

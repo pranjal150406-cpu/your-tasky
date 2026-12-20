@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useOnline } from '../hooks/usePresence';
 import { useTeamDetails } from '../hooks/useTeams';
+import { taskFileService } from '../services/taskFiles';
 import { inviteUrl, teamService } from '../services/teams';
 import type { Team, TeamInvite, TeamMember, User } from '../types';
 import { initials } from './Avatar';
@@ -80,6 +81,8 @@ export default function TeamPage({ user, team, onTeamsChanged, tasks }: Props) {
     if (!window.confirm(`Delete “${team.name}”?\n\n${who}This can’t be undone.`)) return;
     setBusy(true);
     try {
+      // The files of the team's tasks first: the database can't remove stored files by itself.
+      await taskFileService?.removeStored({ teamId: team.id });
       await teamService!.remove(team.id);
       await onTeamsChanged();
       navigate('/team', { replace: true });

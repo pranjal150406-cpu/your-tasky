@@ -37,6 +37,9 @@ interface TeamTaskRow {
   /** Missing until schema.sql is run again for the chat (step 5). */
   chat_count?: number;
   chat_unread?: number;
+  /** Missing until schema.sql is run again for files (step 4). */
+  file_count?: number;
+  file_share?: number;
 }
 
 // Postgres sends "2026-12-05T06:00:00+00:00"; the app compares dates as ISO strings, so normalise.
@@ -65,6 +68,8 @@ function fromRow(r: TeamTaskRow): TeamTask {
     updatedAt: iso(r.updated_at)!,
     chatCount: r.chat_count ?? 0,
     chatUnread: r.chat_unread ?? 0,
+    fileCount: r.file_count ?? 0,
+    fileShare: r.file_share ?? 0,
   };
 }
 
@@ -97,14 +102,17 @@ function cloudTeamTasks(client: Client) {
       return ((data ?? []) as TeamTaskRow[]).map(fromRow);
     },
 
-    /** The owner gives a task to a member of the team. It starts at To do. */
-    async give(teamId: string, assigneeId: string, input: TaskInput): Promise<void> {
-      const { error } = await client
+    /** The owner gives a task to a member of the team. It starts at To do. Resolves to the new task's id. */
+    async give(teamId: string, assigneeId: string, input: TaskInput): Promise<string> {
+      const { data, error } = await client
         .from('tasks')
         // No status: a new team task always starts at To do.
         .insert({ ...toRow({ ...input, status: undefined }), team_id: teamId, assignee_id: assigneeId })
         .select('id');
       if (error) fail(error, client);
+      const id = (data as { id: string }[] | null)?.[0]?.id;
+      if (!id) throw new Error('The task wasn’t saved. Try again.');
+      return id;
     },
 
     /** The owner changes anything; the member only the status. */
@@ -159,6 +167,8 @@ export const teamTaskService: TeamTaskService | null = supabase ? cloudTeamTasks
  * The message only says that something changed; the app then loads the tasks again.
  * A new chat message comes down the same channel as a "task_message", with the whole message in it:
  * an open chat shows it straight away, and the task lists load again (for the unread numbers).
+ * A file added to or removed from a task comes as "task_files_changed", with the task's id: its open
+ * window loads the files again, and the task lists their numbers.
  *
  * One channel for the whole page, shared and counted here (outside React), because Supabase hands back
  * the same channel object for the same name: React's double start-up in development must not open and
@@ -171,6 +181,8 @@ interface Listener {
   onChange?: () => void;
   /** A chat message came (the raw message from the database; services/taskChat.ts reads it). */
   onMessage?: (payload: Record<string, unknown>) => void;
+  /** A task's files changed (its id). */
+  onFiles?: (taskId: string) => void;
   /** Back after a break (lost connection, closed channel): something may have been missed. */
   onResync?: () => void;
 }
@@ -197,6 +209,11 @@ function connect(userId: string) {
   ch.on('broadcast', { event: 'tasks_changed' }, tellListeners);
   ch.on('broadcast', { event: 'task_message' }, ({ payload }) => {
     listeners.forEach((l) => l.onMessage?.(payload as Record<string, unknown>));
+    tellListeners();
+  });
+  ch.on('broadcast', { event: 'task_files_changed' }, ({ payload }) => {
+    const taskId = (payload as { task?: unknown } | undefined)?.task;
+    if (typeof taskId === 'string') listeners.forEach((l) => l.onFiles?.(taskId));
     tellListeners();
   });
   ch.subscribe((status, err) => {
@@ -264,6 +281,14 @@ export function watchTaskMessages(
   onResync: () => void,
 ): () => void {
   return watchChannel(userId, { onMessage, onResync });
+}
+
+/**
+ * Calls `onFiles` with a task's id whenever its files change (added or removed, by anyone on it), and `onResync`
+ * when the connection is back after a break. Returns a function that stops it.
+ */
+export function watchTaskFiles(userId: string, onFiles: (taskId: string) => void, onResync: () => void): () => void {
+  return watchChannel(userId, { onFiles, onResync });
 }
 
 function watchChannel(userId: string, listener: Listener): () => void {
