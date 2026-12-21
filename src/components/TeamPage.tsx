@@ -1,4 +1,4 @@
-import { ArrowRight, Check, Copy, Crown, Link2, LogOut, Pencil, RefreshCw, Share2, Trash2, X } from 'lucide-react';
+import { ArrowRight, Check, Copy, Crown, Link2, LogOut, MessageCircle, Pencil, RefreshCw, Share2, Trash2, X } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useOnline } from '../hooks/usePresence';
@@ -21,12 +21,14 @@ interface Props {
   team: Team;
   /** Reloads the list of teams (after a rename, someone leaving, …). */
   onTeamsChanged: () => Promise<void>;
+  /** Opens your personal chat with someone in the team (💬 next to them). */
+  onChatWith?: (userId: string) => Promise<void>;
   /** The team's tasks (drawn by TasksPage, which also has the task windows). They come first on the page. */
   tasks: ReactNode;
 }
 
 /** One team: its tasks, the people in it, its invite link (owner), and rename / delete / leave. */
-export default function TeamPage({ user, team, onTeamsChanged, tasks }: Props) {
+export default function TeamPage({ user, team, onTeamsChanged, onChatWith, tasks }: Props) {
   const navigate = useNavigate();
   const isOwner = team.role === 'owner';
   const { members, setMembers, invite, setInvite, error, setError, reload } = useTeamDetails(team.id, isOwner);
@@ -43,6 +45,19 @@ export default function TeamPage({ user, team, onTeamsChanged, tasks }: Props) {
   // Online dots for the people on screen: the owner and the members shown here.
   const online = useOnline([team.ownerId, ...shown.map((m) => m.userId)]);
   const ownerOnline = online.has(team.ownerId);
+  const [chatting, setChatting] = useState<string | null>(null); // a chat on its way to opening
+
+  async function chatWith(userId: string) {
+    setChatting(userId);
+    setError('');
+    try {
+      await onChatWith!(userId);
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setChatting(null);
+    }
+  }
 
   async function removeMember(member: TeamMember) {
     if (!confirmRemove(team.name, member)) return;
@@ -132,6 +147,19 @@ export default function TeamPage({ user, team, onTeamsChanged, tasks }: Props) {
               <span>Hand over</span>
             </button>
           )}
+          {/* A member's way to write to the owner (picked from pictures, 21 Dec 2026: 💬 next to people). */}
+          {!isOwner && onChatWith && (
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm owner-chat"
+              onClick={() => void chatWith(team.ownerId)}
+              disabled={chatting === team.ownerId}
+              aria-label={`Chat with ${ownerName}`}
+            >
+              {chatting === team.ownerId ? <span className="btn-spinner" /> : <MessageCircle size={14} />}
+              <span>Chat</span>
+            </button>
+          )}
           {ownerOnline && <OnlineTag />}
         </div>
 
@@ -158,6 +186,8 @@ export default function TeamPage({ user, team, onTeamsChanged, tasks }: Props) {
                   member={m}
                   isMe={m.userId === user.id}
                   online={online.has(m.userId)}
+                  onChat={onChatWith ? () => void chatWith(m.userId) : undefined}
+                  chatBusy={chatting === m.userId}
                   onRemove={isOwner ? () => void removeMember(m) : undefined}
                 />
               ))}

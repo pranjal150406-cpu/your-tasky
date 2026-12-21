@@ -36,6 +36,9 @@ interface NotificationRow {
   task_personal: boolean;
   team_open: boolean;
   unread: number;
+  /** Missing until schema.sql is run again for personal chats (step 6). */
+  dm_chat_id?: string | null;
+  dm_open?: boolean;
 }
 
 const iso = (t: string | null) => (t ? new Date(t).toISOString() : null);
@@ -58,6 +61,8 @@ function fromRow(r: NotificationRow): AppNotification {
     taskOpen: Boolean(r.task_open),
     taskPersonal: Boolean(r.task_personal),
     teamOpen: Boolean(r.team_open),
+    dmChatId: r.dm_chat_id ?? null,
+    dmOpen: Boolean(r.dm_open),
   };
 }
 

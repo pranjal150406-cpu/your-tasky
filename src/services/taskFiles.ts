@@ -64,19 +64,23 @@ function fail(error: { message: string; code?: string }, client: Client): never 
 }
 
 /** What Storage said, in plain words. */
-function storageProblem(status: number, body: { error?: string; message?: string }): string {
+function storageProblem(status: number, body: { error?: string; message?: string }, denied: string): string {
   const text = `${body.error ?? ''} ${body.message ?? ''}`;
   if (status === 413 || /maximum allowed size|too large/i.test(text)) return 'It’s bigger than 10 MB, the most a file can be.';
   if (status === 415 || /mime type|invalid_mime/i.test(text)) return `Only ${FILE_TYPES_TEXT} can be added.`;
   if (/bucket not found/i.test(text)) return NOT_SET_UP;
   if (/quota/i.test(text)) return 'There’s no room left for files in this app. Ask its owner to make some.';
-  if (status === 401 || status === 403 || /row-level security|unauthori[sz]ed/i.test(text)) {
-    return 'You can’t add files to this task any more. It may have been deleted or finished.';
-  }
+  if (status === 401 || status === 403 || /row-level security|unauthori[sz]ed/i.test(text)) return denied;
   return `The upload didn’t work (${body.message || body.error || `error ${status}`}).`;
 }
 
 function cloudTaskFiles(client: Client) {
+  /** Takes a stored file out of Storage (personal chats' files too: they're in the same bucket). */
+  async function unstore(path: string): Promise<void> {
+    const { error } = await client.storage.from(BUCKET).remove([path]);
+    if (error) throw new Error(/fetch/i.test(error.message) ? OFFLINE : `The file couldn’t be removed (${error.message}).`);
+  }
+
   return {
     /** A task's files that you can see, oldest first. */
     async list(taskId: string): Promise<TaskFile[]> {
@@ -97,8 +101,15 @@ function cloudTaskFiles(client: Client) {
     /**
      * Step 2: sends the file to its place, calling onProgress with the bytes sent so far.
      * (Not through supabase-js: it can't report progress, which matters for 10 MB on a phone.)
+     * `denied`: what to say when Storage says no (personal chats say it their own way).
      */
-    async put(placed: PlacedFile, file: File, onProgress: (loaded: number) => void, signal: AbortSignal): Promise<void> {
+    async put(
+      placed: PlacedFile,
+      file: File,
+      onProgress: (loaded: number) => void,
+      signal: AbortSignal,
+      denied = 'You can’t add files to this task any more. It may have been deleted or finished.',
+    ): Promise<void> {
       const { data } = await client.auth.getSession();
       const token = data.session?.access_token;
       if (!token) throw new Error('You’re logged out. Log in again, then add the file.');
@@ -121,7 +132,7 @@ function cloudTaskFiles(client: Client) {
           }
           // Already there: an earlier try got through, only its answer was lost. Nobody else can use this place.
           if (xhr.status === 409 || /already exists|duplicate/i.test(`${body.error} ${body.message}`)) return resolve();
-          reject(new Error(storageProblem(Number(body.statusCode) || xhr.status, body)));
+          reject(new Error(storageProblem(Number(body.statusCode) || xhr.status, body, denied)));
         };
         xhr.onerror = () => reject(new Error('The upload stopped. Check your internet connection and try again.'));
         xhr.onabort = () => reject(new DOMException('Cancelled', 'AbortError'));
@@ -141,11 +152,12 @@ function cloudTaskFiles(client: Client) {
 
     /** Removes a file: from Storage first, then the database forgets it (its chat line stays, marked removed). */
     async remove(file: Pick<TaskFile, 'id' | 'path'>): Promise<void> {
-      const { error } = await client.storage.from(BUCKET).remove([file.path]);
-      if (error) throw new Error(/fetch/i.test(error.message) ? OFFLINE : `The file couldn’t be removed (${error.message}).`);
+      await unstore(file.path);
       const forget = await client.rpc('remove_task_file', { file: file.id });
       if (forget.error) fail(forget.error, client);
     },
+
+    unstore,
 
     /** A link to the file that works for 10 minutes. With `download`, it downloads under that name instead of opening. */
     async url(path: string, download?: string): Promise<string> {

@@ -1,27 +1,47 @@
-import { ArrowLeft, CircleCheck } from 'lucide-react';
-import { useEffect, useMemo, useRef } from 'react';
-import type { TeamTask, User } from '../types';
+import { ArrowLeft, CircleCheck, MessageCircle, Plus, Search, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useOnline } from '../hooks/usePresence';
+import { dmService } from '../services/dmChat';
+import type { DmChat as DmChatInfo, DmPerson, TeamTask, User } from '../types';
 import { startOfDay } from '../utils/dates';
 import Avatar from './Avatar';
+import { firstName } from './ChatView';
+import DmChat from './DmChat';
 import TaskChat from './TaskChat';
+import ThemeToggle from './ThemeToggle';
+
+/** The chat that's open on the page. */
+export type OpenChat = { kind: 'task'; task: TeamTask } | { kind: 'dm'; chat: DmChatInfo } | null;
+
+type Tab = 'people' | 'tasks';
 
 interface Props {
-  /** The open chat's task. */
-  task: TeamTask;
-  /** The chats to list: the tasks of the page the chat was opened from (a team, "Given to me", "Tasks I gave"). */
+  /** The open chat (none: only the list, on the Chats page). */
+  open: OpenChat;
+  /** The task chats to list: the tasks of the page the chat was opened from, or all of them on the Chats page. */
   tasks: TeamTask[];
-  /** That page's name, under "Chats". */
+  /** Where those tasks are from (under "Chats" on the Tasks tab). */
   where: string;
+  /** Your personal chats (null while loading). */
+  dms: DmChatInfo[] | null;
+  /** Why they couldn't load, or a chat couldn't be opened. */
+  dmError: string;
   user: User;
-  /** Another chat pressed in the list. */
-  onPick: (task: TeamTask) => void;
-  /** Back to the tasks. */
-  onClose: () => void;
-  onRead?: () => void;
+  onPickTask: (task: TeamTask) => void;
+  onPickDm: (chat: DmChatInfo) => void;
+  /** "New chat": opens your chat with this person (a new one if you have none). Throws why it couldn't. */
+  onStartDm: (personId: string) => Promise<void>;
+  /** Closes the open chat (the ← in its header, or Esc). */
+  onCloseChat: () => void;
+  /** What that ← says. */
+  closeChatLabel: string;
+  /** Leaves the chat page (the ← at the top of the list). */
+  onLeave: () => void;
+  leaveLabel: string;
+  onTaskRead?: () => void;
+  onDmRead?: () => void;
   onOpenTask?: () => void;
 }
-
-const firstName = (name: string) => name.trim().split(/\s+/)[0] || name;
 
 /** When the newest message came: the time today, then "Yesterday", the weekday this past week, else "15 Dec". */
 function whenLabel(iso: string): string {
@@ -34,84 +54,360 @@ function whenLabel(iso: string): string {
   return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', ...(sameYear ? {} : { year: 'numeric' }) });
 }
 
+/** The red number on a row or a tab. */
+function Count({ n, className = 'chat-row-count' }: { n: number; className?: string }) {
+  if (!n) return null;
+  return (
+    <span className={className} aria-label={`${n} new`}>
+      {n > 99 ? '99+' : n}
+    </span>
+  );
+}
+
 /**
- * The chat page: the chat takes the place of the page (the sidebar stays). On computers the list of chats is on
- * its left (newest message first, like WhatsApp), to go from one chat to the next; on phones, and in windows too
- * narrow for both, only the chat shows, filling the screen.
+ * The chat page (picked 21 Dec 2026: two tabs, People | Tasks). The chat takes the place of the page (the sidebar
+ * stays). On computers the list of chats is on its left, newest message first, like WhatsApp: your personal chats
+ * with people in your teams, or the chats on tasks. On phones, and in windows too narrow for both, either the list
+ * or the open chat fills the screen.
  */
-export default function ChatPage({ task, tasks, where, user, onPick, onClose, onRead, onOpenTask }: Props) {
+export default function ChatPage(props: Props) {
+  const { open, tasks, where, dms, dmError, user, onPickTask, onPickDm, onStartDm, onCloseChat, closeChatLabel, onLeave, leaveLabel } = props;
+  const openKind: Tab | null = open?.kind === 'dm' ? 'people' : open?.kind === 'task' ? 'tasks' : null;
+  const [tab, setTab] = useState<Tab>(openKind ?? 'people');
+  // Another chat opened (from a notification, a card…): show its tab.
+  const [tabFor, setTabFor] = useState(openKind);
+  if (openKind !== tabFor) {
+    setTabFor(openKind);
+    if (openKind) setTab(openKind);
+  }
+  const [picking, setPicking] = useState(false); // "New chat"
+
   // Finished tasks nobody wrote about stay out of the list (the open one always shows).
-  const rows = useMemo(() => {
-    const list = tasks.filter((t) => t.id === task.id || t.chatLast !== null || t.status !== 'done');
-    if (!list.some((t) => t.id === task.id)) list.push(task);
+  const openTask = open?.kind === 'task' ? open.task : null;
+  const taskRows = useMemo(() => {
+    const list = tasks.filter((t) => t.id === openTask?.id || t.chatLast !== null || t.status !== 'done');
+    if (openTask && !list.some((t) => t.id === openTask.id)) list.push(openTask);
     return list.sort(
       (a, b) => (b.chatLast?.at ?? '').localeCompare(a.chatLast?.at ?? '') || b.createdAt.localeCompare(a.createdAt),
     );
-  }, [tasks, task]);
+  }, [tasks, openTask]);
+  const openDm = open?.kind === 'dm' ? open.chat : null;
+  const dmRows = useMemo(() => {
+    const list = dms ?? [];
+    return openDm && !list.some((c) => c.id === openDm.id) ? [openDm, ...list] : list;
+  }, [dms, openDm]);
+
+  // The numbers on the tabs: new messages (not counting the open chat: you're reading it).
+  const peopleNew = dmRows.reduce((n, c) => n + (c.id === openDm?.id ? 0 : c.unread), 0);
+  const tasksNew = taskRows.reduce((n, t) => n + (t.id === openTask?.id ? 0 : t.chatUnread), 0);
+  // Green dots for the people you can still write to.
+  const online = useOnline(dmRows.filter((c) => c.canWrite && c.otherId).map((c) => c.otherId!));
 
   // The open chat's row in view (a long list, opened from a task far down).
   const activeRef = useRef<HTMLButtonElement>(null);
+  const openId = openTask?.id ?? openDm?.id;
   useEffect(() => {
     activeRef.current?.scrollIntoView({ block: 'nearest' });
-  }, [task.id]);
+  }, [openId, tab]);
+
+  // Only the list (the Chats page with no chat open): Esc leaves it, unless something on top has it.
+  useEffect(() => {
+    if (open || picking) return;
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== 'Escape' || document.querySelector('.modal-overlay, .notif-panel')) return;
+      onLeave();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, picking, onLeave]);
 
   return (
-    <div className="chat-page">
+    <div className={`chat-page ${open ? '' : 'nothing-open'}`}>
       <aside className="chat-list" aria-label="Chats">
         <header className="chat-list-head">
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="Back to the tasks" title="Back to the tasks (Esc)">
+          <button type="button" className="icon-btn" onClick={onLeave} aria-label={leaveLabel} title={`${leaveLabel}${open ? '' : ' (Esc)'}`}>
             <ArrowLeft size={20} />
           </button>
           <div className="chat-list-title">
             <h2>Chats</h2>
-            <p title={where}>{where}</p>
+            <p title={tab === 'people' ? 'People in your teams' : where}>{tab === 'people' ? 'People in your teams' : where}</p>
           </div>
+          {dmService && (
+            <button
+              type="button"
+              className={`icon-btn chat-new-btn ${picking ? 'active' : ''}`}
+              onClick={() => setPicking((v) => !v)}
+              aria-expanded={picking}
+              aria-label="New chat"
+              title="New chat with someone in your teams"
+            >
+              <Plus size={20} />
+            </button>
+          )}
         </header>
-        <ul className="chat-list-items">
-          {rows.map((t) => {
-            const active = t.id === task.id;
-            const other = t.ownerId === user.id ? (t.assigneeName ?? 'Someone') : t.ownerName;
-            const last = t.chatLast;
-            const unread = active ? 0 : t.chatUnread;
-            const preview =
-              last === undefined
-                ? other // the database is older than the chat page: no newest message to show
-                : !last
-                  ? `${firstName(other)} · No messages yet`
-                  : `${last.senderId === user.id ? 'You' : firstName(last.senderName)}: ${last.kind === 'file' ? `📎 ${last.body}` : last.body}`;
-            return (
-              <li key={t.id}>
-                <button
-                  ref={active ? activeRef : undefined}
-                  type="button"
-                  className={`chat-row ${active ? 'active' : ''} ${unread ? 'unread' : ''}`}
-                  onClick={() => !active && onPick(t)}
-                  aria-current={active ? 'true' : undefined}
-                  title={`${t.title} · ${other}`}
-                >
-                  <Avatar name={other} />
-                  <span className="chat-row-text">
-                    <span className="chat-row-title">
-                      {t.status === 'done' && <CircleCheck size={14} className="chat-row-done" aria-label="Done" />}
-                      <span>{t.title}</span>
-                    </span>
-                    <span className="chat-row-last">{preview}</span>
-                  </span>
-                  <span className="chat-row-meta">
-                    {last && <time dateTime={last.at}>{whenLabel(last.at)}</time>}
-                    {unread > 0 && (
-                      <span className="chat-row-count" aria-label={`${unread} new`}>
-                        {unread > 99 ? '99+' : unread}
-                      </span>
+
+        {picking ? (
+          <NewChat
+            onCancel={() => setPicking(false)}
+            onPick={async (person) => {
+              await onStartDm(person.id);
+              setPicking(false);
+              setTab('people');
+            }}
+          />
+        ) : (
+          <>
+            <div className="segmented chat-tabs" role="tablist" aria-label="Which chats">
+              <button
+                type="button"
+                role="tab"
+                id="chat-tab-people"
+                aria-selected={tab === 'people'}
+                aria-controls="chat-tab-panel"
+                className={tab === 'people' ? 'active' : ''}
+                onClick={() => setTab('people')}
+              >
+                People
+                <Count n={peopleNew} className="chat-tab-count" />
+              </button>
+              <button
+                type="button"
+                role="tab"
+                id="chat-tab-tasks"
+                aria-selected={tab === 'tasks'}
+                aria-controls="chat-tab-panel"
+                className={tab === 'tasks' ? 'active' : ''}
+                onClick={() => setTab('tasks')}
+              >
+                Tasks
+                <Count n={tasksNew} className="chat-tab-count" />
+              </button>
+            </div>
+            <div id="chat-tab-panel" role="tabpanel" aria-labelledby={`chat-tab-${tab}`} className="chat-tab-panel">
+              {tab === 'people' ? (
+                dms === null && !dmError ? (
+                  <div className="center"><div className="spinner" /></div>
+                ) : (
+                  <>
+                    {dmError && <p className="form-error chat-list-error">{dmError}</p>}
+                    {dmRows.length === 0 && !dmError ? (
+                      <div className="chat-list-empty">
+                        <MessageCircle size={30} strokeWidth={1.5} />
+                        <p>No chats with people yet.</p>
+                        <p className="muted">Chat with anyone in your teams: only the two of you can read it.</p>
+                        <button type="button" className="btn btn-ghost btn-sm" onClick={() => setPicking(true)}>
+                          <Plus size={15} />
+                          <span>New chat</span>
+                        </button>
+                      </div>
+                    ) : (
+                      <ul className="chat-list-items">
+                        {dmRows.map((c) => {
+                          const active = c.id === openDm?.id;
+                          const unread = active ? 0 : c.unread;
+                          const last = c.last;
+                          const said = last ? (last.kind === 'file' ? `📎 ${last.body}` : last.body) : '';
+                          const preview = !last ? 'No messages yet' : last.senderId === user.id ? `You: ${said}` : said;
+                          const isOnline = Boolean(c.otherId && online.has(c.otherId));
+                          return (
+                            <li key={c.id}>
+                              <button
+                                ref={active ? activeRef : undefined}
+                                type="button"
+                                className={`chat-row ${active ? 'active' : ''} ${unread ? 'unread' : ''}`}
+                                onClick={() => !active && onPickDm(c)}
+                                aria-current={active ? 'true' : undefined}
+                                title={c.teams ? `${c.otherName} · ${c.teams}` : c.otherName}
+                              >
+                                <span className="avatar-wrap">
+                                  <Avatar name={c.otherName} />
+                                  {isOnline && <span className="online-dot" aria-label="Online" />}
+                                </span>
+                                <span className="chat-row-text">
+                                  <span className="chat-row-title">
+                                    <span>{c.otherName}</span>
+                                  </span>
+                                  <span className="chat-row-last">{preview}</span>
+                                </span>
+                                <span className="chat-row-meta">
+                                  {last && <time dateTime={last.at}>{whenLabel(last.at)}</time>}
+                                  <Count n={unread} />
+                                </span>
+                              </button>
+                            </li>
+                          );
+                        })}
+                      </ul>
                     )}
-                  </span>
-                </button>
-              </li>
-            );
-          })}
-        </ul>
+                  </>
+                )
+              ) : taskRows.length === 0 ? (
+                <div className="chat-list-empty">
+                  <MessageCircle size={30} strokeWidth={1.5} />
+                  <p>No task chats here.</p>
+                  <p className="muted">Every task given in a team has a chat: press 💬 on its card.</p>
+                </div>
+              ) : (
+                <ul className="chat-list-items">
+                  {taskRows.map((t) => {
+                    const active = t.id === openTask?.id;
+                    const other = t.ownerId === user.id ? (t.assigneeName ?? 'Someone') : t.ownerName;
+                    const last = t.chatLast;
+                    const unread = active ? 0 : t.chatUnread;
+                    const preview =
+                      last === undefined
+                        ? other // the database is older than the chat page: no newest message to show
+                        : !last
+                          ? `${firstName(other)} · No messages yet`
+                          : `${last.senderId === user.id ? 'You' : firstName(last.senderName)}: ${last.kind === 'file' ? `📎 ${last.body}` : last.body}`;
+                    return (
+                      <li key={t.id}>
+                        <button
+                          ref={active ? activeRef : undefined}
+                          type="button"
+                          className={`chat-row ${active ? 'active' : ''} ${unread ? 'unread' : ''}`}
+                          onClick={() => !active && onPickTask(t)}
+                          aria-current={active ? 'true' : undefined}
+                          title={`${t.title} · ${other}`}
+                        >
+                          <Avatar name={other} />
+                          <span className="chat-row-text">
+                            <span className="chat-row-title">
+                              {t.status === 'done' && <CircleCheck size={14} className="chat-row-done" aria-label="Done" />}
+                              <span>{t.title}</span>
+                            </span>
+                            <span className="chat-row-last">{preview}</span>
+                          </span>
+                          <span className="chat-row-meta">
+                            {last && <time dateTime={last.at}>{whenLabel(last.at)}</time>}
+                            <Count n={unread} />
+                          </span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+          </>
+        )}
       </aside>
-      <TaskChat key={task.id} task={task} user={user} onClose={onClose} onRead={onRead} onOpenTask={onOpenTask} />
+
+      {open?.kind === 'task' ? (
+        <TaskChat
+          key={open.task.id}
+          task={open.task}
+          user={user}
+          onClose={onCloseChat}
+          backLabel={closeChatLabel}
+          onRead={props.onTaskRead}
+          onOpenTask={props.onOpenTask}
+        />
+      ) : open?.kind === 'dm' ? (
+        <DmChat key={open.chat.id} chat={open.chat} user={user} onClose={onCloseChat} backLabel={closeChatLabel} onRead={props.onDmRead} />
+      ) : (
+        <section className="chat-none" aria-label="No chat open">
+          <ThemeToggle className="chat-none-theme" />
+          <MessageCircle size={42} strokeWidth={1.4} />
+          <p>Pick a chat, or press + to start one with someone in your teams.</p>
+        </section>
+      )}
+    </div>
+  );
+}
+
+/** "New chat": everyone in a team with you, to pick from (with a search box once there are a few). */
+function NewChat({ onPick, onCancel }: { onPick: (person: DmPerson) => Promise<void>; onCancel: () => void }) {
+  const [people, setPeople] = useState<DmPerson[] | null>(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState<string | null>(null);
+  const [query, setQuery] = useState('');
+  const searchRef = useRef<HTMLInputElement>(null);
+  const boxRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    let live = true;
+    dmService!.people().then(
+      (list) => live && setPeople(list),
+      (err: unknown) => {
+        if (!live) return;
+        setError(err instanceof Error ? err.message : 'Couldn’t load the people in your teams.');
+        setPeople([]);
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  // The keyboard lands in the search box, or on the first person.
+  useEffect(() => {
+    if (!people) return;
+    (searchRef.current ?? boxRef.current?.querySelector<HTMLButtonElement>('.chat-row'))?.focus({ preventScroll: true });
+  }, [people]);
+
+  async function pick(person: DmPerson) {
+    setBusy(person.id);
+    setError('');
+    try {
+      await onPick(person);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'The chat couldn’t be opened.');
+      setBusy(null);
+    }
+  }
+
+  // Esc closes this list (not the chat behind it).
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.key !== 'Escape') return;
+    e.stopPropagation();
+    onCancel();
+  };
+
+  const q = query.trim().toLowerCase();
+  const shown = (people ?? []).filter((p) => !q || p.name.toLowerCase().includes(q) || p.teams.toLowerCase().includes(q));
+  return (
+    <div className="chat-new" ref={boxRef} onKeyDown={onKeyDown}>
+      <div className="chat-new-head">
+        <h3>New chat</h3>
+        <button type="button" className="icon-btn" onClick={onCancel} aria-label="Close New chat" title="Close (Esc)">
+          <X size={18} />
+        </button>
+      </div>
+      {people && people.length > 5 && (
+        <label className="search chat-new-search">
+          <Search size={16} />
+          <input ref={searchRef} placeholder="Search people" aria-label="Search people" value={query} onChange={(e) => setQuery(e.target.value)} />
+        </label>
+      )}
+      {error && <p className="form-error chat-list-error">{error}</p>}
+      {people === null ? (
+        <div className="center"><div className="spinner" /></div>
+      ) : people.length === 0 && !error ? (
+        <div className="chat-list-empty">
+          <MessageCircle size={30} strokeWidth={1.5} />
+          <p>Nobody to chat with yet.</p>
+          <p className="muted">You can chat with anyone in a team with you. Invite friends to a team, then come back here.</p>
+        </div>
+      ) : (
+        <ul className="chat-list-items" aria-label="People in your teams">
+          {shown.map((p) => (
+            <li key={p.id}>
+              <button type="button" className="chat-row" onClick={() => void pick(p)} disabled={busy !== null} title={`Chat with ${p.name}`}>
+                <Avatar name={p.name} />
+                <span className="chat-row-text">
+                  <span className="chat-row-title">
+                    <span>{p.name}</span>
+                  </span>
+                  <span className="chat-row-last">{p.teams}</span>
+                </span>
+                {busy === p.id && <span className="btn-spinner" />}
+              </button>
+            </li>
+          ))}
+          {q && shown.length === 0 && <li className="chat-new-none">Nobody called “{query.trim()}” in your teams.</li>}
+        </ul>
+      )}
     </div>
   );
 }

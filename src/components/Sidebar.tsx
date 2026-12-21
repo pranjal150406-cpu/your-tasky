@@ -1,4 +1,4 @@
-import { CalendarDays, CircleAlert, CircleCheckBig, Crown, Inbox, LayoutGrid, ListTodo, LogOut, Plus, Send, Settings, SunMedium, UsersRound, type LucideIcon } from 'lucide-react';
+import { CalendarDays, CircleAlert, CircleCheckBig, Crown, Inbox, LayoutGrid, ListTodo, LogOut, MessageCircle, Plus, Send, Settings, SunMedium, UsersRound, type LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Link, NavLink } from 'react-router-dom';
 import type { Team, User } from '../types';
@@ -29,6 +29,10 @@ export interface TeamTaskCounts {
   unreadToMe: number;
   /** …and on tasks you gave. */
   unreadByMe: number;
+  /** …in your personal chats. */
+  unreadDms: number;
+  /** All of those ("Chats"). */
+  unreadChats: number;
 }
 
 /** A small dot that says "new chat messages here". */
@@ -75,7 +79,7 @@ export default function Sidebar({ user, mode, view, counts, teams, onNewTeam, te
           {bell}
         </div>
 
-        <ModeSwitch mode={mode} onSwitch={onClose} teamUnread={teamCounts.unreadToMe + teamCounts.unreadByMe} />
+        <ModeSwitch mode={mode} onSwitch={onClose} teamUnread={teamCounts.unreadToMe + teamCounts.unreadByMe + teamCounts.unreadDms} />
 
         {mode === 'personal' ? (
           <nav className="nav" aria-label="Task views">
@@ -108,6 +112,19 @@ export default function Sidebar({ user, mode, view, counts, teams, onNewTeam, te
                   <ChatDot count={teamCounts.unreadToMe} />
                   {teamCounts.toDo > 0 && (
                     <span className="nav-count" title={`${teamCounts.toDo} to do`}>{teamCounts.toDo}</span>
+                  )}
+                </NavLink>
+                {/* Personal chats with people in your teams, and the chats on tasks (two tabs). */}
+                <NavLink to="/team/chats" className="nav-item" onClick={onClose}>
+                  <MessageCircle size={18} />
+                  <span>Chats</span>
+                  {teamCounts.unreadChats > 0 && (
+                    <span
+                      className="nav-count nav-count-chat"
+                      title={`${teamCounts.unreadChats} new message${teamCounts.unreadChats === 1 ? '' : 's'}`}
+                    >
+                      {teamCounts.unreadChats > 99 ? '99+' : teamCounts.unreadChats}
+                    </span>
                   )}
                 </NavLink>
                 {teamCounts.ownsTeam && (

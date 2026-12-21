@@ -1559,6 +1559,7 @@ alter table public.notifications add constraint notifications_kind_check check (
   'task_done', 'task_sent_back', 'task_reopened',         -- checked: to the person doing it
   'task_due_changed', 'task_edited',                      -- changes: to the person doing it
   'chat',                                                 -- chat: new messages and files
+  'dm',                                                   -- dm: personal chats (see "Personal chats" at the end)
   'due_soon', 'overdue',                                  -- reminders
   'member_joined', 'member_left',                         -- people: to the team owner
   'removed', 'team_handed_over', 'team_new_owner', 'team_renamed', 'team_deleted' -- teams: to the people in it
@@ -1598,6 +1599,7 @@ as $$
     when what in ('task_done', 'task_sent_back', 'task_reopened') then 'checked'
     when what in ('task_due_changed', 'task_edited') then 'changes'
     when what = 'chat' then 'chat'
+    when what = 'dm' then 'dm'
     when what = 'due_soon' then 'due_soon'
     when what = 'overdue' then 'overdue'
     when what in ('member_joined', 'member_left') then 'people'
@@ -1900,6 +1902,7 @@ create trigger task_chat_reads_notify
 -- The bell: your newest notifications (50), newest first, with the names as they are now (or as they were, for a
 -- team you've left or a task that isn't yours any more), and how many you haven't read (`unread`, on every row).
 -- task_open / team_open: whether the app can take you there. task_personal: a task of your own (Personal mode).
+-- dm_chat_id / dm_open: the personal chat a "new messages" one is about (see "Personal chats" at the end).
 -- First it adds the reminders that are due: "due soon" (within a day) for the tasks you do, your own ones too,
 -- and "overdue" (up to a week late) for those and for the tasks you gave. Each comes once per due date; one that no
 -- longer applies (the task is done, handed in, has a new due date) is marked read. Old ones go: read ones after
@@ -1909,7 +1912,8 @@ create function public.my_notifications(max_rows int default 50)
 returns table (
   id uuid, kind text, actor_id uuid, actor_name text, team_id uuid, team_name text, task_id uuid, task_title text,
   body text, times int, remind_for timestamptz, created_at timestamptz, read_at timestamptz,
-  task_open boolean, task_personal boolean, team_open boolean, unread int
+  task_open boolean, task_personal boolean, team_open boolean, unread int,
+  dm_chat_id uuid, dm_open boolean
 )
 language plpgsql
 security definer
@@ -1982,7 +1986,8 @@ begin
     coalesce(case when o.task_open then t.title end, n.task_title),
     n.body, n.times, n.remind_for, n.created_at, n.read_at,
     o.task_open, coalesce(o.task_open and t.team_id is null, false), o.team_open,
-    (select count(*)::int from public.notifications u where u.user_id = me and u.read_at is null)
+    (select count(*)::int from public.notifications u where u.user_id = me and u.read_at is null),
+    n.dm_chat_id, coalesce(n.dm_chat_id is not null and public.dm_is_mine(n.dm_chat_id), false)
   from public.notifications n
   left join public.tasks t on t.id = n.task_id
   left join public.teams tm on tm.id = n.team_id
@@ -2055,7 +2060,7 @@ begin
   select coalesce(array_agg(distinct g order by g), '{}') into clean from unnest(coalesce(groups, '{}')) as g;
   if exists (
     select 1 from unnest(clean) as g
-    where g not in ('given', 'progress', 'checked', 'changes', 'chat', 'due_soon', 'overdue', 'people', 'teams')
+    where g not in ('given', 'progress', 'checked', 'changes', 'chat', 'dm', 'due_soon', 'overdue', 'people', 'teams')
   ) then
     raise exception 'That isn’t a notification setting.';
   end if;
@@ -2137,3 +2142,679 @@ as $$
 $$;
 revoke execute on function public.team_tasks() from public, anon;
 grant execute on function public.team_tasks() to authenticated;
+
+-- ───────────────────────────────────────────── Personal chats (Team mode, step 6) ─────
+-- A chat between two people who are in a team together: the owner and a member, or two members. Two people have
+-- one chat, whichever teams they share. Messages and files show up live, like a task's chat. Only the two of them
+-- can read it: a team's owner can't read the chats between its members. When they're no longer in any team
+-- together, the chat stays, read-only, until they share a team again. If one of them deletes their account, the
+-- other keeps the chat (their messages then say "Someone"), like a task's chat.
+-- Files go in the same private bucket as task files, under 'dm/<chat id>/<file id>.<ext>', with rules of their own.
+-- Down here, at the end, because a new message also makes a notification (kind 'dm', "Notifications" above).
+-- The app never reads or writes these tables directly: it goes through the functions below, which check who you
+-- are first. (Row level security is on with no rules, so a direct request gets nothing.)
+
+create table if not exists public.dm_chats (
+  id         uuid primary key default gen_random_uuid(),
+  -- The two people, the smaller id first (so two people can only have one chat). Null once their account is deleted.
+  user_a     uuid references auth.users (id) on delete set null,
+  user_b     uuid references auth.users (id) on delete set null,
+  created_at timestamptz not null default now(),
+  constraint dm_chats_pair_check check (user_a is null or user_b is null or user_a < user_b)
+);
+create unique index if not exists dm_chats_pair_idx on public.dm_chats (user_a, user_b);
+create index if not exists dm_chats_b_idx on public.dm_chats (user_b);
+
+create table if not exists public.dm_files (
+  id          uuid primary key default gen_random_uuid(),
+  chat_id     uuid not null references public.dm_chats (id) on delete cascade,
+  path        text not null unique, -- where the file is in the bucket
+  name        text not null check (char_length(name) between 1 and 120),
+  mime        text not null,
+  size        bigint not null check (size between 1 and 10485760),
+  uploaded_by uuid references auth.users (id) on delete set null,
+  created_at  timestamptz not null default now(),
+  added_at    timestamptz -- null while it's still uploading (nobody sees it yet)
+);
+create index if not exists dm_files_chat_idx on public.dm_files (chat_id, added_at);
+create index if not exists dm_files_uploader_idx on public.dm_files (uploaded_by, created_at);
+
+create table if not exists public.dm_messages (
+  id         uuid primary key default gen_random_uuid(),
+  chat_id    uuid not null references public.dm_chats (id) on delete cascade,
+  sender_id  uuid references auth.users (id) on delete set null, -- null once the sender's account is deleted
+  body       text not null check (char_length(body) between 1 and 2000), -- for a file: its name
+  kind       text not null default 'text' check (kind in ('text', 'file')),
+  file_id    uuid references public.dm_files (id) on delete set null, -- null once the file was removed
+  created_at timestamptz not null default now()
+);
+create index if not exists dm_messages_chat_idx on public.dm_messages (chat_id, created_at);
+create index if not exists dm_messages_sender_idx on public.dm_messages (sender_id, created_at);
+create index if not exists dm_messages_file_idx on public.dm_messages (file_id);
+
+-- When you last read a chat: messages after that are "new" for you. (Having one also puts a chat with no messages
+-- yet in your list: the one you've just started.)
+create table if not exists public.dm_reads (
+  chat_id      uuid not null references public.dm_chats (id) on delete cascade,
+  user_id      uuid not null references auth.users (id) on delete cascade,
+  last_read_at timestamptz not null default now(),
+  primary key (chat_id, user_id)
+);
+create index if not exists dm_reads_user_idx on public.dm_reads (user_id);
+
+alter table public.dm_chats enable row level security;
+alter table public.dm_files enable row level security;
+alter table public.dm_messages enable row level security;
+alter table public.dm_reads enable row level security;
+revoke all on public.dm_chats, public.dm_files, public.dm_messages, public.dm_reads from anon, authenticated;
+
+-- A "new messages" notification points at its chat: one unread one a chat (more messages add to it).
+alter table public.notifications add column if not exists dm_chat_id uuid references public.dm_chats (id) on delete cascade;
+create index if not exists notifications_dm_idx on public.notifications (dm_chat_id);
+create unique index if not exists notifications_dm_grouped_idx on public.notifications (user_id, dm_chat_id)
+  where read_at is null and kind = 'dm';
+
+-- True when the chat is yours (you're one of its two people).
+create or replace function public.dm_is_mine(chat uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (select 1 from public.dm_chats c where c.id = chat and (select auth.uid()) in (c.user_a, c.user_b));
+$$;
+
+-- The other person in your chat (null: not your chat, or their account was deleted).
+create or replace function public.dm_other(chat uuid)
+returns uuid
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select case when c.user_a = (select auth.uid()) then c.user_b else c.user_a end
+  from public.dm_chats c
+  where c.id = chat and (select auth.uid()) in (c.user_a, c.user_b);
+$$;
+
+-- Stops with the reason when you can't write in a chat now: it isn't yours, their account is gone, or you're no
+-- longer in a team together.
+create or replace function public.dm_check_write(chat uuid)
+returns void
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  other uuid;
+begin
+  if not public.dm_is_mine(chat) then
+    raise exception 'This chat isn’t open to you.';
+  end if;
+  other := public.dm_other(chat);
+  if other is null then
+    raise exception 'Their account was deleted, so nobody would read what you write here.';
+  end if;
+  if not public.shares_team_with(other) then
+    raise exception 'You’re not in a team together any more, so you can’t write to them. What you wrote before stays here.';
+  end if;
+end;
+$$;
+
+-- How many messages in your chat you haven't read (the other person's, since you last read it).
+create or replace function public.dm_unread(chat uuid)
+returns int
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select count(*)::int
+  from public.dm_messages m
+  where m.chat_id = chat
+    and m.sender_id is distinct from (select auth.uid())
+    and m.created_at > coalesce(
+      (select r.last_read_at from public.dm_reads r where r.chat_id = chat and r.user_id = (select auth.uid())),
+      '-infinity'::timestamptz);
+$$;
+
+-- The people you can start a chat with (everyone in a team with you), by name, with the teams you share and your
+-- chat with them, if you have one. For "New chat".
+drop function if exists public.dm_people();
+create function public.dm_people()
+returns table (id uuid, name text, teams text, chat_id uuid)
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select p.id, p.name, string_agg(distinct tm.name, ', '),
+         (select c.id from public.dm_chats c
+          where c.user_a = least((select auth.uid()), p.id) and c.user_b = greatest((select auth.uid()), p.id))
+  from public.team_members mine
+  join public.team_members theirs on theirs.team_id = mine.team_id and theirs.user_id <> mine.user_id
+  join public.teams tm on tm.id = mine.team_id
+  join public.profiles p on p.id = theirs.user_id
+  where mine.user_id = (select auth.uid())
+  group by p.id, p.name
+  order by lower(p.name), p.id;
+$$;
+
+-- Opens your chat with someone: the one you have, or a new one (only with someone in a team with you).
+-- Returns its id. It shows in your list straight away; in theirs once there's a message.
+create or replace function public.start_dm(person uuid)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  me uuid := (select auth.uid());
+  chat uuid;
+begin
+  if me is null then
+    raise exception 'Please log in first.';
+  end if;
+  if person is null or person = me then
+    raise exception 'Pick someone else to chat with.';
+  end if;
+  select c.id into chat from public.dm_chats c where c.user_a = least(me, person) and c.user_b = greatest(me, person);
+  if chat is null then
+    if not public.shares_team_with(person) then
+      raise exception 'You can only chat with people who are in a team with you.';
+    end if;
+    insert into public.dm_chats as c (user_a, user_b) values (least(me, person), greatest(me, person))
+    on conflict (user_a, user_b) do nothing -- they started it at the same moment
+    returning c.id into chat;
+    if chat is null then
+      select c.id into chat from public.dm_chats c where c.user_a = least(me, person) and c.user_b = greatest(me, person);
+    end if;
+  end if;
+  insert into public.dm_reads as r (chat_id, user_id) values (chat, me) on conflict (chat_id, user_id) do nothing;
+  return chat;
+end;
+$$;
+
+-- Your chats, newest message first: who with (other_gone: their account was deleted), whether you can write
+-- (you're in a team together), the teams you share, the newest message, how many you haven't read, and how many
+-- files. A chat with no messages shows only for whoever opened it.
+drop function if exists public.my_dm_chats();
+create function public.my_dm_chats()
+returns table (
+  id uuid, other_id uuid, other_name text, other_gone boolean, can_write boolean, teams text,
+  last_at timestamptz, last_body text, last_kind text, last_sender_id uuid, last_sender_name text,
+  unread int, file_count int, created_at timestamptz
+)
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  with mine as (
+    select c.id, c.created_at, case when c.user_a = (select auth.uid()) then c.user_b else c.user_a end as other
+    from public.dm_chats c
+    where (select auth.uid()) in (c.user_a, c.user_b)
+  )
+  select c.id, c.other, coalesce(p.name, 'Someone'), c.other is null,
+         c.other is not null and public.shares_team_with(c.other),
+         (select string_agg(tm.name, ', ' order by lower(tm.name)) from public.teams tm
+          where exists (select 1 from public.team_members a where a.team_id = tm.id and a.user_id = (select auth.uid()))
+            and exists (select 1 from public.team_members b where b.team_id = tm.id and b.user_id = c.other)),
+         l.created_at, left(l.body, 120), l.kind, l.sender_id, coalesce(lp.name, 'Someone'),
+         public.dm_unread(c.id),
+         (select count(*)::int from public.dm_files f where f.chat_id = c.id and f.added_at is not null),
+         c.created_at
+  from mine c
+  left join public.profiles p on p.id = c.other
+  left join lateral (
+    select m.created_at, m.body, m.kind, m.sender_id
+    from public.dm_messages m
+    where m.chat_id = c.id
+    order by m.created_at desc, m.id desc
+    limit 1
+  ) l on true
+  left join public.profiles lp on lp.id = l.sender_id
+  where l.created_at is not null
+     or exists (select 1 from public.dm_reads r where r.chat_id = c.id and r.user_id = (select auth.uid()))
+  order by coalesce(l.created_at, c.created_at) desc, c.id;
+$$;
+
+-- A chat's messages, newest first (the app turns them round), 50 at a time; for more, pass the id of the oldest
+-- message you have as older_than. kind 'file': the text is the file's name, file_id its file (null once removed).
+drop function if exists public.dm_messages(uuid, uuid, int);
+create function public.dm_messages(chat uuid, older_than uuid default null, max_rows int default 50)
+returns table (
+  id uuid, chat_id uuid, sender_id uuid, sender_name text, body text, created_at timestamptz,
+  kind text, file_id uuid, file_path text, file_mime text, file_size bigint
+)
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  cursor_at timestamptz;
+  cursor_id uuid;
+begin
+  if not public.dm_is_mine(chat) then
+    raise exception 'This chat isn’t open to you.';
+  end if;
+  if older_than is not null then
+    select m.created_at, m.id into cursor_at, cursor_id from public.dm_messages m where m.id = older_than and m.chat_id = chat;
+  end if;
+  return query
+    select m.id, m.chat_id, m.sender_id, coalesce(p.name, 'Someone'), m.body, m.created_at,
+           m.kind, f.id, f.path, f.mime, f.size
+    from public.dm_messages m
+    left join public.profiles p on p.id = m.sender_id
+    left join public.dm_files f on f.id = m.file_id
+    where m.chat_id = chat
+      and (cursor_id is null or (m.created_at, m.id) < (cursor_at, cursor_id))
+    order by m.created_at desc, m.id desc
+    limit least(greatest(coalesce(max_rows, 50), 1), 200);
+end;
+$$;
+
+-- Sends a message. Returns it as saved (spaces at the start and end are trimmed).
+drop function if exists public.send_dm(uuid, text);
+create function public.send_dm(chat uuid, message text)
+returns table (id uuid, body text, created_at timestamptz)
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  me uuid := (select auth.uid());
+  clean text := regexp_replace(coalesce(message, ''), '^\s+|\s+$', '', 'g');
+begin
+  perform public.dm_check_write(chat);
+  if clean = '' then
+    raise exception 'Write a message first.';
+  end if;
+  if char_length(clean) > 2000 then
+    raise exception 'That message is too long. Keep it under 2,000 characters.';
+  end if;
+  -- A brake on runaway sending (a stuck key, a loop): 30 messages a minute is plenty for a person.
+  if (select count(*) from public.dm_messages m where m.sender_id = me and m.created_at > now() - interval '1 minute') >= 30 then
+    raise exception 'That’s a lot of messages in one minute. Wait a moment, then send it again.';
+  end if;
+  return query
+    insert into public.dm_messages as m (chat_id, sender_id, body)
+    values (chat, me, clean)
+    returning m.id, m.body, m.created_at;
+end;
+$$;
+
+-- Marks a chat read up to now, for you, and its "new messages" notification too. Your other devices hear about it.
+create or replace function public.read_dm(chat uuid)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  me uuid := (select auth.uid());
+  bell_changed boolean;
+begin
+  if not public.dm_is_mine(chat) then
+    return; -- not your chat: nothing to mark
+  end if;
+  insert into public.dm_reads as r (chat_id, user_id, last_read_at)
+  values (chat, me, now())
+  on conflict (chat_id, user_id) do update set last_read_at = greatest(r.last_read_at, excluded.last_read_at);
+  update public.notifications n set read_at = now()
+  where n.user_id = me and n.kind = 'dm' and n.dm_chat_id = chat and n.read_at is null;
+  bell_changed := found;
+  begin
+    perform realtime.send(jsonb_build_object('chat', chat), 'dm_changed', 'tasks:' || me::text, true);
+    if bell_changed then
+      perform realtime.send(jsonb_build_object('read', true), 'notification', 'tasks:' || me::text, true);
+    end if;
+  exception when others then
+    null; -- Realtime isn't there: the numbers update when the other device loads the chats again
+  end;
+end;
+$$;
+
+-- The bell: "new messages" from `actor` in a chat, for `recipient` (unless they switched personal chats off).
+create or replace function public.notify_dm(recipient uuid, actor uuid, chat uuid, detail text)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if recipient is null or actor is null or recipient = actor then
+    return;
+  end if;
+  if exists (
+    select 1 from public.notification_settings s
+    where s.user_id = recipient and public.notification_group('dm') = any (s.muted)
+  ) then
+    return; -- switched off in their Settings
+  end if;
+  insert into public.notifications as n (user_id, kind, actor_id, actor_name, dm_chat_id, body)
+  values (recipient, 'dm', actor, (select p.name from public.profiles p where p.id = actor), chat, left(detail, 160))
+  on conflict (user_id, dm_chat_id) where read_at is null and kind = 'dm'
+  do update set times = n.times + 1, actor_name = excluded.actor_name, body = excluded.body, created_at = now();
+  begin
+    perform realtime.send(jsonb_build_object('kind', 'dm'), 'notification', 'tasks:' || recipient::text, true);
+  exception when others then
+    null; -- Realtime isn't there: the bell loads again when they come back to the app
+  end;
+end;
+$$;
+
+-- Live: a new message goes straight to both people, in their own private channel ('tasks:<id>', the one the task
+-- list already listens to), as a 'dm_message' with the whole message; and the other person's bell rings.
+create or replace function public.dm_messages_tell()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  a uuid;
+  b uuid;
+  person uuid;
+  payload jsonb;
+begin
+  select c.user_a, c.user_b into a, b from public.dm_chats c where c.id = new.chat_id;
+  select jsonb_build_object(
+    'id', new.id, 'chat_id', new.chat_id, 'sender_id', new.sender_id,
+    'sender_name', coalesce((select p.name from public.profiles p where p.id = new.sender_id), 'Someone'),
+    'body', new.body, 'created_at', new.created_at, 'kind', new.kind,
+    'file_id', f.id, 'file_path', f.path, 'file_mime', f.mime, 'file_size', f.size
+  ) into payload
+  from (select 1) one
+  left join public.dm_files f on f.id = new.file_id;
+  foreach person in array array[a, b] loop
+    continue when person is null;
+    begin
+      perform realtime.send(payload, 'dm_message', 'tasks:' || person::text, true);
+    exception when others then
+      null; -- Realtime isn't there: the chat loads again when you come back to it
+    end;
+  end loop;
+  perform public.notify_dm(
+    case when a = new.sender_id then b else a end, new.sender_id, new.chat_id,
+    case when new.kind = 'file' then '📎 ' || new.body else new.body end);
+  return null;
+end;
+$$;
+drop trigger if exists dm_messages_tell on public.dm_messages;
+create trigger dm_messages_tell
+  after insert on public.dm_messages
+  for each row execute function public.dm_messages_tell();
+
+-- Files. The type of a file from its name's ending (only the ones the bucket takes), or null.
+create or replace function public.file_mime_of(file_name text)
+returns text
+language sql
+immutable
+set search_path = ''
+as $$
+  select case lower(substring(file_name from '\.([A-Za-z0-9]+)$'))
+    when 'pdf' then 'application/pdf'
+    when 'jpg' then 'image/jpeg'
+    when 'jpeg' then 'image/jpeg'
+    when 'png' then 'image/png'
+    when 'webp' then 'image/webp'
+    when 'gif' then 'image/gif'
+    when 'heic' then 'image/heic'
+    when 'heif' then 'image/heif'
+    when 'doc' then 'application/msword'
+    when 'docx' then 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+    when 'xls' then 'application/vnd.ms-excel'
+    when 'xlsx' then 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    when 'csv' then 'text/csv'
+    when 'ppt' then 'application/vnd.ms-powerpoint'
+    when 'pptx' then 'application/vnd.openxmlformats-officedocument.presentationml.presentation'
+    when 'txt' then 'text/plain'
+  end;
+$$;
+
+-- True when you may open this stored file: it's in your chat (and sent, or it's yours, still uploading).
+create or replace function public.can_open_dm_file(file_path text)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1 from public.dm_files f
+    where f.path = file_path
+      and public.dm_is_mine(f.chat_id)
+      and (f.added_at is not null or f.uploaded_by = (select auth.uid()))
+  );
+$$;
+
+-- True when you may upload this file now: new_dm_file() made its place for you less than an hour ago, it isn't
+-- uploaded yet, and you can still write in the chat.
+create or replace function public.can_upload_dm_file(file_path text)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1 from public.dm_files f
+    join public.dm_chats c on c.id = f.chat_id
+    where f.path = file_path
+      and f.added_at is null
+      and f.uploaded_by = (select auth.uid())
+      and f.created_at > now() - interval '1 hour'
+      and c.user_a is not null and c.user_b is not null
+      and public.shares_team_with(case when c.user_a = (select auth.uid()) then c.user_b else c.user_a end)
+  );
+$$;
+
+-- True when you may remove this file: you sent it (in your chat).
+create or replace function public.can_remove_dm_file(file_path text)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1 from public.dm_files f
+    where f.path = file_path and f.uploaded_by = (select auth.uid()) and public.dm_is_mine(f.chat_id)
+  );
+$$;
+
+-- Storage's rules for these files (the bucket's other rules are for task files). No update rule: a new version
+-- is a new file.
+drop policy if exists "Chat files: open" on storage.objects;
+create policy "Chat files: open" on storage.objects
+  for select to authenticated
+  using (bucket_id = 'task-files' and name like 'dm/%' and public.can_open_dm_file(name));
+drop policy if exists "Chat files: upload" on storage.objects;
+create policy "Chat files: upload" on storage.objects
+  for insert to authenticated
+  with check (bucket_id = 'task-files' and name like 'dm/%' and public.can_upload_dm_file(name));
+drop policy if exists "Chat files: remove" on storage.objects;
+create policy "Chat files: remove" on storage.objects
+  for delete to authenticated
+  using (bucket_id = 'task-files' and name like 'dm/%' and public.can_remove_dm_file(name));
+
+-- Tells both people that a chat's files changed ('dm_files_changed'): an open Files panel loads them again.
+create or replace function public.tell_about_dm_files(chat uuid)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  person uuid;
+begin
+  for person in
+    select p from public.dm_chats c, unnest(array[c.user_a, c.user_b]) as p where c.id = chat and p is not null
+  loop
+    begin
+      perform realtime.send(jsonb_build_object('chat', chat), 'dm_files_changed', 'tasks:' || person::text, true);
+    exception when others then
+      null; -- Realtime isn't there: the app loads the files again when you come back to it
+    end;
+  end loop;
+end;
+$$;
+
+-- Step 1 of sending a file: checks it and makes its place. Returns where to upload it and its type.
+drop function if exists public.new_dm_file(uuid, text, bigint);
+create function public.new_dm_file(chat uuid, file_name text, file_size bigint)
+returns table (id uuid, path text, mime text)
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  me uuid := (select auth.uid());
+  clean text := btrim(regexp_replace(coalesce(file_name, ''), '[[:cntrl:]/\\]+', '', 'g'));
+  file_mime text := public.file_mime_of(clean);
+  fid uuid := gen_random_uuid();
+begin
+  perform public.dm_check_write(chat);
+  if file_mime is null then
+    raise exception 'Only PDFs, pictures, and Word, Excel, PowerPoint or text files can be sent.';
+  end if;
+  if char_length(clean) > 120 then
+    raise exception 'That file’s name is too long. Rename it to under 120 characters.';
+  end if;
+  if coalesce(file_size, 0) < 1 then
+    raise exception 'That file is empty.';
+  end if;
+  if file_size > 10485760 then
+    raise exception 'That file is bigger than 10 MB, the most a file can be.';
+  end if;
+  if (select count(*) from public.dm_files f
+      where f.chat_id = chat and (f.added_at is not null or f.created_at > now() - interval '1 hour')) >= 100 then
+    raise exception 'This chat has 100 files, the most it can have. Remove one you sent to send another.';
+  end if;
+  -- A brake on runaway uploading (a loop, a stuck button): 20 files in 10 minutes is plenty for a person.
+  if (select count(*) from public.dm_files f where f.uploaded_by = me and f.created_at > now() - interval '10 minutes') >= 20 then
+    raise exception 'That’s a lot of files in a few minutes. Wait a little, then send it again.';
+  end if;
+  return query
+    insert into public.dm_files as f (id, chat_id, path, name, mime, size, uploaded_by)
+    values (fid, chat, 'dm/' || chat::text || '/' || fid::text || '.' || lower(substring(clean from '\.([A-Za-z0-9]+)$')),
+            clean, file_mime, file_size, me)
+    returning f.id, f.path, f.mime;
+end;
+$$;
+
+-- Step 3: the file is in Storage, so show it in the chat (a message with the file). Returns that message.
+-- Safe to call twice.
+drop function if exists public.dm_file_added(uuid);
+create function public.dm_file_added(file uuid)
+returns table (message_id uuid, created_at timestamptz)
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  me uuid := (select auth.uid());
+  f public.dm_files;
+  msg_id uuid;
+  msg_at timestamptz;
+begin
+  select * into f from public.dm_files x where x.id = file and x.uploaded_by = me;
+  if not found then
+    raise exception 'That file isn’t there any more. Send it again.';
+  end if;
+  if f.added_at is not null then
+    return; -- already done
+  end if;
+  if not public.can_upload_dm_file(f.path) then
+    raise exception 'You can’t send files in this chat any more.';
+  end if;
+  update public.dm_files x set added_at = now() where x.id = f.id;
+  insert into public.dm_messages as m (chat_id, sender_id, body, kind, file_id)
+  values (f.chat_id, me, f.name, 'file', f.id)
+  returning m.id, m.created_at into msg_id, msg_at;
+  perform public.tell_about_dm_files(f.chat_id);
+  return query select msg_id, msg_at;
+end;
+$$;
+
+-- After the app removed a file you sent from Storage: forget it (its message stays, marked removed).
+create or replace function public.remove_dm_file(file uuid)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  me uuid := (select auth.uid());
+  f public.dm_files;
+  still_there boolean := false;
+begin
+  select * into f from public.dm_files x where x.id = file;
+  if not found then
+    return; -- already gone
+  end if;
+  if not public.dm_is_mine(f.chat_id) then
+    raise exception 'This chat isn’t open to you.';
+  end if;
+  if f.uploaded_by is distinct from me then
+    raise exception 'Only the person who sent this file can remove it.';
+  end if;
+  -- The app removes the stored file first. If it's still there, forgetting it would leave it taking up space.
+  -- (If this database may not look into Storage's table, carry on: the app has just removed it.)
+  begin
+    select exists (select 1 from storage.objects o where o.bucket_id = 'task-files' and o.name = f.path) into still_there;
+  exception when insufficient_privilege then
+    still_there := false;
+  end;
+  if still_there then
+    raise exception 'The file couldn’t be removed. Try again.';
+  end if;
+  delete from public.dm_files x where x.id = f.id;
+  perform public.tell_about_dm_files(f.chat_id);
+end;
+$$;
+
+-- A chat's files, oldest first. can_remove: you sent it.
+drop function if exists public.dm_files(uuid);
+create function public.dm_files(chat uuid)
+returns table (
+  id uuid, path text, name text, mime text, size bigint,
+  uploaded_by uuid, uploader_name text, added_at timestamptz, can_remove boolean
+)
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+begin
+  if not public.dm_is_mine(chat) then
+    raise exception 'These files aren’t open to you.';
+  end if;
+  return query
+    select f.id, f.path, f.name, f.mime, f.size, f.uploaded_by, coalesce(p.name, 'Someone'), f.added_at,
+           coalesce(f.uploaded_by = (select auth.uid()), false)
+    from public.dm_files f
+    left join public.profiles p on p.id = f.uploaded_by
+    where f.chat_id = chat and f.added_at is not null
+    order by f.added_at, f.id;
+end;
+$$;
+
+revoke execute on function public.dm_is_mine(uuid), public.dm_other(uuid), public.dm_check_write(uuid),
+  public.dm_unread(uuid), public.notify_dm(uuid, uuid, uuid, text), public.dm_messages_tell(),
+  public.tell_about_dm_files(uuid) from public, anon, authenticated;
+revoke execute on function public.file_mime_of(text) from public, anon;
+revoke execute on function public.dm_people(), public.start_dm(uuid), public.my_dm_chats(),
+  public.dm_messages(uuid, uuid, int), public.send_dm(uuid, text), public.read_dm(uuid),
+  public.can_open_dm_file(text), public.can_upload_dm_file(text), public.can_remove_dm_file(text),
+  public.new_dm_file(uuid, text, bigint), public.dm_file_added(uuid), public.remove_dm_file(uuid),
+  public.dm_files(uuid) from public, anon;
+grant execute on function public.dm_people(), public.start_dm(uuid), public.my_dm_chats(),
+  public.dm_messages(uuid, uuid, int), public.send_dm(uuid, text), public.read_dm(uuid),
+  public.can_open_dm_file(text), public.can_upload_dm_file(text), public.can_remove_dm_file(text),
+  public.new_dm_file(uuid, text, bigint), public.dm_file_added(uuid), public.remove_dm_file(uuid),
+  public.dm_files(uuid) to authenticated;

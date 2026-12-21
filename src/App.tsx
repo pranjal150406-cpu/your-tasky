@@ -66,9 +66,10 @@ export default function App() {
       <Route path="/" element={user ? <TasksPage user={user} /> : <Navigate to="/login" replace />}>
         <Route index element={null} />
         <Route path="team" element={null} />
-        {/* "Given to me" and "Tasks I gave" (fixed names win over a team id). */}
+        {/* "Given to me", "Tasks I gave" and "Chats" (fixed names win over a team id). */}
         <Route path="team/to-me" element={null} />
         <Route path="team/by-me" element={null} />
+        <Route path="team/chats" element={null} />
         {/* Settings, in the mode you opened it from (so the colours and the sidebar stay the same). */}
         <Route path="settings" element={null} />
         <Route path="team/settings" element={null} />

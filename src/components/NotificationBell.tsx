@@ -44,6 +44,12 @@ function describe(n: AppNotification): ReactNode {
       const first = (n.actorName ?? 'Someone').split(' ')[0];
       return n.times > 1 ? <>{n.times} new messages on {task} · {first}: {said}</> : <>{who} on {task}: {said}</>;
     }
+    case 'dm': {
+      // A personal chat: "Ann: “See you at 4”", or "3 new messages from Ann: …"
+      const body = n.body ?? '';
+      const said = body.startsWith('📎') ? body : `“${body}”`;
+      return n.times > 1 ? <>{n.times} new messages from {who}: {said}</> : <>{who} wrote to you: {said}</>;
+    }
     case 'due_soon':
       return <>{task} is due {due}</>;
     case 'overdue':
@@ -92,6 +98,7 @@ function footer(n: AppNotification, now: number): string {
   const teamInText = ['member_joined', 'member_left', 'removed', 'team_handed_over', 'team_new_owner', 'team_renamed', 'team_deleted'].includes(n.kind);
   if (teamInText) return when;
   if (n.taskPersonal) return `${when} · Personal`;
+  if (n.kind === 'dm') return `${when} · Personal chat`;
   return n.teamName ? `${when} · ${n.teamName}` : when;
 }
 

@@ -1,4 +1,4 @@
-import { ArrowUpDown, UserMinus } from 'lucide-react';
+import { ArrowUpDown, MessageCircle, UserMinus } from 'lucide-react';
 import { useState } from 'react';
 import type { TeamMember } from '../types';
 import { formatDate } from '../utils/dates';
@@ -85,17 +85,42 @@ export function OnlineTag() {
   );
 }
 
-/** One member: avatar, name ("You" for yourself), when they joined, online or not, and a remove button for the owner. */
+/** 💬 next to someone: opens your personal chat with them. */
+export function ChatWithButton({ name, busy, onClick }: { name: string; busy: boolean; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      className="icon-btn chat-with-btn"
+      onClick={onClick}
+      disabled={busy}
+      title={`Chat with ${name}`}
+      aria-label={`Chat with ${name}`}
+    >
+      {busy ? <span className="btn-spinner" /> : <MessageCircle size={17} />}
+    </button>
+  );
+}
+
+/**
+ * One member: avatar, name ("You" for yourself), when they joined, online or not, a chat button (not on your own
+ * row), and a remove button for the owner.
+ */
 export function MemberRow({
   member,
   isMe,
   online = false,
+  onChat,
+  chatBusy = false,
   onRemove,
 }: {
   member: TeamMember;
   isMe: boolean;
   /** They have the app open right now. */
   online?: boolean;
+  /** Opens your personal chat with them. */
+  onChat?: () => void;
+  /** …which is on its way. */
+  chatBusy?: boolean;
   /** Only passed for the owner. */
   onRemove?: () => void;
 }) {
@@ -113,6 +138,7 @@ export function MemberRow({
         <span className="muted">Joined {when(member.joinedAt)}</span>
       </div>
       {online && <OnlineTag />}
+      {onChat && !isMe && <ChatWithButton name={member.name} busy={chatBusy} onClick={onChat} />}
       {onRemove && (
         <button
           type="button"

@@ -1,0 +1,58 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { dmService } from '../services/dmChat';
+import { watchDms } from '../services/teamTasks';
+import type { DmChat } from '../types';
+
+/** Messages that come in quick succession are loaded together. */
+const RELOAD_DELAY_MS = 250;
+
+/**
+ * Your personal chats, newest message first, with how many messages you haven't read in each. Loads while you're
+ * in at least one team (`enabled`), in Personal mode too, so the numbers in the sidebar are ready. Stays up to
+ * date by itself (a new message, read on another device, files) and loads again when you come back to the tab.
+ * `chats` is null until the first load finishes.
+ */
+export function useDmChats(userId: string, enabled: boolean) {
+  const [chats, setChats] = useState<DmChat[] | null>(null);
+  const [error, setError] = useState('');
+  const latest = useRef(0); // only the newest load may update the list
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+
+  const reload = useCallback(async () => {
+    if (!dmService) return;
+    const id = ++latest.current;
+    try {
+      const list = await dmService.chats();
+      if (id !== latest.current) return;
+      setChats(list);
+      setError('');
+    } catch (err) {
+      if (id !== latest.current) return;
+      setError(err instanceof Error ? err.message : 'Couldn’t load your chats.');
+      setChats((prev) => prev ?? []);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!enabled || !dmService) {
+      latest.current++; // a load still on its way is no longer wanted
+      setChats(null);
+      return;
+    }
+    void reload();
+    const reloadSoon = () => {
+      clearTimeout(timer.current);
+      timer.current = setTimeout(() => void reload(), RELOAD_DELAY_MS);
+    };
+    const onVisible = () => document.visibilityState === 'visible' && void reload();
+    document.addEventListener('visibilitychange', onVisible);
+    const stopWatching = watchDms(userId, { onDm: reloadSoon, onDmChanged: reloadSoon, onResync: reloadSoon });
+    return () => {
+      clearTimeout(timer.current);
+      document.removeEventListener('visibilitychange', onVisible);
+      stopWatching();
+    };
+  }, [enabled, userId, reload]);
+
+  return { chats, error, reload };
+}

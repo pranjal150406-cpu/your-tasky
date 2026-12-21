@@ -1,9 +1,9 @@
 import { Download, Paperclip, RotateCw, Trash2, X } from 'lucide-react';
-import { useRef, useState, type DragEvent, type RefObject } from 'react';
+import { useRef, useState, type DragEvent, type ReactNode, type RefObject } from 'react';
 import { useMediaQuery } from '../hooks/useMediaQuery';
-import { useTaskFiles, useUploads } from '../hooks/useTaskFiles';
-import { addFiles, cancelUpload, retryUpload, type Upload } from '../services/fileUploads';
-import type { TaskFile, TeamTask, User } from '../types';
+import { useDmFiles, useTaskFiles, useUploads } from '../hooks/useTaskFiles';
+import { addFiles, cancelUpload, dmTarget, retryUpload, type Upload } from '../services/fileUploads';
+import type { DmChat, StoredFile, TeamTask, User } from '../types';
 import { formatDateTime } from '../utils/dates';
 import { FILE_ACCEPT, FILE_TYPES_TEXT, fileProblem, formatSize, previewOf } from '../utils/files';
 import { downloadFile, FileIcon, useFileOpener } from './FileViewer';
@@ -12,6 +12,8 @@ const firstName = (name: string) => name.trim().split(/\s+/)[0] || name;
 const TOUCH = '(hover: none) and (pointer: coarse)';
 /** The most files a task holds (the database says the same). */
 const TASK_FILES_MAX = 30;
+/** …and a personal chat. */
+const DM_FILES_MAX = 100;
 
 /**
  * Files dragged in from the computer: `over` while they're above the area, `props` go on it.
@@ -116,32 +118,45 @@ function UploadRow({ upload }: { upload: Upload }) {
   );
 }
 
+interface PanelProps<F extends StoredFile> {
+  /** For the heading's id (a task's or a chat's id). */
+  id: string;
+  /** You (your own files say "You"). */
+  userId: string;
+  /** The files (null while loading), and removing one. */
+  list: { files: F[] | null; error: string; setError: (e: string) => void; remove: (file: F) => Promise<void> };
+  uploads: Upload[];
+  canAdd: boolean;
+  /** No room for more (the button is off, with `fullTitle` saying why). */
+  full: boolean;
+  fullTitle: string;
+  onAdd: (files: File[]) => void;
+  /** The question before removing one. */
+  confirmText: (file: F) => string;
+  /** Something to add after a file's size and date. */
+  note?: (file: F) => ReactNode;
+  /** In the chat's panel: an ✕ that closes it. */
+  onClose?: () => void;
+}
+
 /**
- * A team task's files, in its window (the owner's and the member's) and in the chat's Files panel: open, download,
- * add (button, or drop them here on a computer), remove. Uploads carry on if the window is closed; they show here,
- * in the chat and on the card. `onClose`: in the chat's panel, an ✕ that closes it.
+ * A list of files: open, download, add (button, or drop them here on a computer), remove. A task's files
+ * (TaskFiles below) and a personal chat's (DmFiles) look and work the same.
  */
-export default function TaskFiles({ task, user, onClose }: { task: TeamTask; user: User; onClose?: () => void }) {
-  const { files, error, setError, remove } = useTaskFiles(task.id, user.id);
-  const uploads = useUploads(task.id);
+function FilesPanel<F extends StoredFile>({ id, userId, list, uploads, canAdd, full, fullTitle, onAdd, confirmText, note, onClose }: PanelProps<F>) {
+  const { files, error, setError, remove } = list;
   const opener = useFileOpener();
   const inputRef = useRef<HTMLInputElement>(null);
   const [removing, setRemoving] = useState<string | null>(null);
   const touch = useMediaQuery(TOUCH);
-  const isOwner = task.ownerId === user.id;
-  // The member adds files until the owner marks the task Done; the owner always can.
-  const canAdd = isOwner || task.status !== 'done';
-  const add = (list: File[]) => {
+  const add = (picked: File[]) => {
     setError('');
-    addFiles(task.id, list);
+    onAdd(picked);
   };
   const drop = useFileDrop(canAdd, add);
-  const doer = task.assigneeId && task.assigneeName ? firstName(task.assigneeName) : '';
-  const full = (files?.length ?? 0) + uploads.filter((u) => !u.error).length >= TASK_FILES_MAX;
 
-  async function removeFile(file: TaskFile) {
-    const whose = isOwner && !file.fromOwner && file.uploadedBy !== user.id ? ` It’s ${file.uploaderName}’s work.` : '';
-    if (!window.confirm(`Remove “${file.name}”?${whose}\n\nNobody on the task will see it any more. This can’t be undone.`)) return;
+  async function removeFile(file: F) {
+    if (!window.confirm(confirmText(file))) return;
     setError('');
     setRemoving(file.id);
     try {
@@ -153,16 +168,16 @@ export default function TaskFiles({ task, user, onClose }: { task: TeamTask; use
     }
   }
 
-  function download(file: TaskFile) {
+  function download(file: F) {
     setError('');
     downloadFile(file).catch((err: unknown) => setError(err instanceof Error ? err.message : 'The file couldn’t be downloaded.'));
   }
 
   const count = files?.length ?? 0;
   return (
-    <section className={`task-files ${drop.over ? 'drop-over' : ''}`} aria-labelledby={`files-${task.id}`} {...drop.props}>
+    <section className={`task-files ${drop.over ? 'drop-over' : ''}`} aria-labelledby={`files-${id}`} {...drop.props}>
       <div className="task-files-head">
-        <h3 id={`files-${task.id}`} className="label">
+        <h3 id={`files-${id}`} className="label">
           Files
           {count > 0 && <span className="task-files-count">{count}</span>}
         </h3>
@@ -173,7 +188,7 @@ export default function TaskFiles({ task, user, onClose }: { task: TeamTask; use
               className="btn btn-ghost btn-sm"
               onClick={() => inputRef.current?.click()}
               disabled={full}
-              title={full ? `A task holds ${TASK_FILES_MAX} files at most` : `${FILE_TYPES_TEXT}, up to 10 MB each`}
+              title={full ? fullTitle : `${FILE_TYPES_TEXT}, up to 10 MB each`}
             >
               <Paperclip size={14} />
               <span>Add files</span>
@@ -207,9 +222,8 @@ export default function TaskFiles({ task, user, onClose }: { task: TeamTask; use
                   {f.name}
                 </button>
                 <span className="file-meta">
-                  {f.uploadedBy === user.id ? 'You' : f.uploaderName} · {formatSize(f.size)} · {formatDateTime(f.addedAt)}
-                  {/* The owner's list: an earlier member's work that the person doing the task now can't see. */}
-                  {isOwner && doer && !f.memberSees && <span className="file-hidden"> · {doer} can’t see this</span>}
+                  {f.uploadedBy === userId ? 'You' : f.uploaderName} · {formatSize(f.size)} · {formatDateTime(f.addedAt)}
+                  {note?.(f)}
                 </span>
               </div>
               <div className="file-actions">
@@ -247,6 +261,57 @@ export default function TaskFiles({ task, user, onClose }: { task: TeamTask; use
       {(error || opener.error) && <p className="form-error">{error || opener.error}</p>}
       {opener.viewer}
     </section>
+  );
+}
+
+/**
+ * A team task's files, in its window (the owner's and the member's) and in the chat's Files panel. Uploads carry
+ * on if the window is closed; they show here, in the chat and on the card. `onClose`: in the chat's panel, an ✕.
+ */
+export default function TaskFiles({ task, user, onClose }: { task: TeamTask; user: User; onClose?: () => void }) {
+  const list = useTaskFiles(task.id, user.id);
+  const uploads = useUploads(task.id);
+  const isOwner = task.ownerId === user.id;
+  const doer = task.assigneeId && task.assigneeName ? firstName(task.assigneeName) : '';
+  return (
+      <FilesPanel
+        id={task.id}
+        userId={user.id}
+        list={list}
+        uploads={uploads}
+        // The member adds files until the owner marks the task Done; the owner always can.
+        canAdd={isOwner || task.status !== 'done'}
+        full={(list.files?.length ?? 0) + uploads.filter((u) => !u.error).length >= TASK_FILES_MAX}
+        fullTitle={`A task holds ${TASK_FILES_MAX} files at most`}
+        onAdd={(picked) => addFiles(task.id, picked)}
+        confirmText={(file) => {
+          const whose = isOwner && !file.fromOwner && file.uploadedBy !== user.id ? ` It’s ${file.uploaderName}’s work.` : '';
+          return `Remove “${file.name}”?${whose}\n\nNobody on the task will see it any more. This can’t be undone.`;
+        }}
+        // The owner's list: an earlier member's work that the person doing the task now can't see.
+        note={(file) => isOwner && doer && !file.memberSees && <span className="file-hidden"> · {doer} can’t see this</span>}
+        onClose={onClose}
+      />
+  );
+}
+
+/** A personal chat's files, in its Files panel: both of you add them; only whoever sent one removes it. */
+export function DmFiles({ chat, user, onClose }: { chat: DmChat; user: User; onClose?: () => void }) {
+  const list = useDmFiles(chat.id, user.id);
+  const uploads = useUploads(dmTarget(chat.id));
+  return (
+      <FilesPanel
+        id={chat.id}
+        userId={user.id}
+        list={list}
+        uploads={uploads}
+        canAdd={chat.canWrite}
+        full={(list.files?.length ?? 0) + uploads.filter((u) => !u.error).length >= DM_FILES_MAX}
+        fullTitle={`A chat holds ${DM_FILES_MAX} files at most. Remove one you sent to send another.`}
+        onAdd={(picked) => addFiles(dmTarget(chat.id), picked)}
+        confirmText={(file) => `Remove “${file.name}”?\n\n${firstName(chat.otherName)} won’t see it any more. This can’t be undone.`}
+        onClose={onClose}
+      />
   );
 }
 

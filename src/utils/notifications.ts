@@ -6,7 +6,8 @@ export type NotificationTarget =
   | { to: 'task'; teamId: string; taskId: string }
   | { to: 'personal-task'; taskId: string }
   | { to: 'members'; teamId: string }
-  | { to: 'team'; teamId: string };
+  | { to: 'team'; teamId: string }
+  | { to: 'dm'; chatId: string };
 
 const TASK_KINDS: NotificationKind[] = [
   'task_given',
@@ -26,6 +27,7 @@ const TASK_KINDS: NotificationKind[] = [
 export const waitingText = (n: number) => `${n} task${n === 1 ? '' : 's'} waiting for your check`;
 
 export function targetOf(n: AppNotification): NotificationTarget | null {
+  if (n.kind === 'dm') return n.dmChatId && n.dmOpen ? { to: 'dm', chatId: n.dmChatId } : null;
   if (n.taskId && n.taskOpen) {
     if (n.taskPersonal) return TASK_KINDS.includes(n.kind) ? { to: 'personal-task', taskId: n.taskId } : null;
     if (!n.teamId) return null;
@@ -48,7 +50,13 @@ export const NOTIFICATION_SWITCHES: { heading: string; items: { group: Notificat
       { group: 'checked', label: 'Your work checked', hint: 'The team owner marks your task Done, sends it back, or opens it again.' },
       { group: 'changes', label: 'Changes to your tasks', hint: 'The team owner changes the due date or details of a task given to you.' },
       { group: 'progress', label: 'Work on tasks you gave', hint: 'Someone starts a task you gave them, or hands it in.' },
-      { group: 'chat', label: 'Chat messages and files', hint: 'New messages and files in a task’s chat.' },
+    ],
+  },
+  {
+    heading: 'Chats',
+    items: [
+      { group: 'chat', label: 'Task chats', hint: 'New messages and files in a task’s chat.' },
+      { group: 'dm', label: 'Personal chats', hint: 'New messages and files from someone in your teams.' },
     ],
   },
   {

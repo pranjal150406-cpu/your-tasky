@@ -19,6 +19,7 @@ import TeamPage from '../components/TeamPage';
 import ThemeToggle from '../components/ThemeToggle';
 import { PRIORITIES, PRIORITY_LABELS, STATUSES, STATUS_LABELS } from '../constants';
 import { useAuth } from '../context/AuthContext';
+import { useDmChats } from '../hooks/useDmChats';
 import type { CardFlash } from '../hooks/useFlashCard';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import { useNotifications } from '../hooks/useNotifications';
@@ -28,6 +29,7 @@ import { useAnnounceOnline } from '../hooks/usePresence';
 import { useTasks } from '../hooks/useTasks';
 import { useTeamTasks } from '../hooks/useTeamTasks';
 import { useTeams } from '../hooks/useTeams';
+import { dmService } from '../services/dmChat';
 import { addFiles } from '../services/fileUploads';
 import { notificationService } from '../services/notifications';
 import type { TeamTaskChanges } from '../services/teamTasks';
@@ -51,9 +53,13 @@ type TeamWindow =
   // (not, say, an older status, if the member submitted it in the meantime).
   | { kind: 'task'; id: string; opened: TeamTask };
 
-/** Set on the history entry when the app opens a chat, so closing it can go Back (and not leave an extra entry). */
+/**
+ * Set on the history entry when the app opens a chat, so closing it can go Back (and not leave an extra entry).
+ * `overList`: opened from the list on the Chats page (so leaving that page goes back past the list too).
+ */
 interface ChatState {
   chatOpened?: boolean;
+  overList?: boolean;
 }
 
 /** What the owner changed in the task window. */
@@ -81,9 +87,10 @@ export default function TasksPage({ user }: { user: User }) {
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
-  // Personal mode lives at /, Team mode at /team, /team/<team id>, /team/to-me ("Given to me") and
-  // /team/by-me ("Tasks I gave") (switched from the top of the sidebar).
+  // Personal mode lives at /, Team mode at /team, /team/<team id>, /team/to-me ("Given to me"),
+  // /team/by-me ("Tasks I gave") and /team/chats ("Chats") (switched from the top of the sidebar).
   const mode: Mode = modeOf(location.pathname);
+  const chatsPage = Boolean(useMatch('/team/chats'));
   const toMeMatch = useMatch('/team/to-me');
   const byMeMatch = useMatch('/team/by-me');
   const listPage = toMeMatch ? 'to-me' : byMeMatch ? 'by-me' : null;
@@ -94,7 +101,7 @@ export default function TasksPage({ user }: { user: User }) {
   const settingsPath = mode === 'team' ? '/team/settings' : '/settings';
   const teamPageMatch = useMatch('/team/:teamId');
   const membersPageMatch = useMatch('/team/:teamId/members'); // "See all … members"
-  const teamId = listPage || onSettings ? null : ((teamPageMatch ?? membersPageMatch)?.params.teamId ?? null);
+  const teamId = listPage || onSettings || chatsPage ? null : ((teamPageMatch ?? membersPageMatch)?.params.teamId ?? null);
   const { tasks, loading, error, setError, createTask, updateTask, deleteTask } = useTasks(user.id);
   const { teams, error: teamsError, setError: setTeamsError, reload: reloadTeams } = useTeams();
   const inTeams = Boolean(teams?.length);
@@ -123,18 +130,44 @@ export default function TasksPage({ user }: { user: User }) {
   const reportTeam = (p: Promise<unknown>) =>
     p.catch((err: unknown) => setTeamTasksError(err instanceof Error ? err.message : 'Something went wrong.'));
 
-  // The chat page: open while the web address has ?chat=<task id> (Team mode), so the browser's Back button
-  // (and Android's back gesture) closes it, and a refresh keeps it open.
+  // Personal chats (step 6): yours, with how many new messages (live while you're in a team).
+  const { chats: dmChats, error: dmError, reload: reloadDms } = useDmChats(user.id, inTeams);
+  const [dmNotice, setDmNotice] = useState('');
+
+  // The chat page: open while the web address has ?chat=<task id> or ?dm=<chat id> (Team mode), so the browser's
+  // Back button (and Android's back gesture) closes it, and a refresh keeps it open; and on the Chats page.
   const chatTaskId = mode === 'team' && !onSettings ? searchParams.get('chat') : null;
   const chatTask = chatTaskId ? (teamTasks?.find((t) => t.id === chatTaskId) ?? null) : null;
-  const openChat = (task: TeamTask) => {
+  const dmId = mode === 'team' && !onSettings && !chatTaskId ? searchParams.get('dm') : null;
+  const dmChat = dmId ? (dmChats?.find((c) => c.id === dmId) ?? null) : null;
+  const chatPageOpen = Boolean(chatTask || dmChat || chatsPage);
+  const openChatParam = (param: 'chat' | 'dm', id: string) => {
     // From the list on the chat page: swap chats in place, so Back still goes straight back to the tasks.
-    const switching = Boolean(chatTaskId);
-    setSearchParams({ chat: task.id }, { replace: switching, state: switching ? location.state : ({ chatOpened: true } satisfies ChatState) });
+    const switching = Boolean(chatTaskId || dmId);
+    const state: ChatState = switching ? ((location.state as ChatState | null) ?? {}) : { chatOpened: true, overList: chatsPage };
+    setDmNotice('');
+    setSearchParams({ [param]: id }, { replace: switching, state });
   };
+  const openChat = (task: TeamTask) => openChatParam('chat', task.id);
+  const openDm = (chatId: string) => openChatParam('dm', chatId);
   const closeChat = () => {
     if ((location.state as ChatState | null)?.chatOpened) navigate(-1);
     else setSearchParams({}, { replace: true }); // opened from a link or after a refresh: nothing to go back to
+  };
+  // The ← at the top of the chats list: away from the chat page (on the Chats page, back to where you were).
+  const leaveChatPage = () => {
+    setDmNotice('');
+    if (!chatsPage) return closeChat();
+    const state = location.state as ChatState | null;
+    const steps = (chatTaskId || dmId) && state?.chatOpened && state.overList ? 2 : 1;
+    if (((window.history.state as { idx?: number } | null)?.idx ?? 0) >= steps) navigate(-steps);
+    else navigate('/team', { replace: true });
+  };
+  // Your chat with someone (a new one if you have none): from "New chat", or 💬 next to them on a team's page.
+  const chatWith = async (personId: string) => {
+    const id = await dmService!.start(personId);
+    await reloadDms(); // so it's in the list when it opens
+    openDm(id);
   };
   // Tasks you delete yourself close their chat without the "isn't there any more" note.
   const deletedHere = useRef(new Set<string>());
@@ -153,8 +186,28 @@ export default function TasksPage({ user }: { user: User }) {
       setTeamTasksError('That task isn’t there any more: it was deleted, or you’re no longer in its team.');
     }
   }, [chatTaskId, chatTask, teamTasks, setSearchParams, setTeamTasksError]);
-  // Once a chat is marked read, load the tasks again, so its number goes (also without live updates).
+  // A personal chat that isn't in your list (it isn't yours, or the list is older than it): load the list again
+  // once, and wait for it; if it's still not there, back to the Chats page, saying so.
+  const [dmRecheck, setDmRecheck] = useState<{ id: string; done: boolean } | null>(null);
+  useEffect(() => {
+    if (!dmId) {
+      if (dmRecheck) setDmRecheck(null);
+      return;
+    }
+    if (dmChat) return setDmNotice(''); // one opened (also by Back, or from the bell): an old note goes
+    if (!dmChats) return;
+    if (dmRecheck?.id !== dmId) {
+      setDmRecheck({ id: dmId, done: false });
+      void reloadDms().finally(() => setDmRecheck((r) => (r?.id === dmId ? { id: dmId, done: true } : r)));
+      return;
+    }
+    if (!dmRecheck.done) return; // still loading
+    setDmNotice('That chat isn’t open to you.');
+    navigate('/team/chats', { replace: true });
+  }, [dmId, dmChats, dmChat, dmRecheck, reloadDms, navigate]);
+  // Once a chat is marked read, load the tasks (or the chats) again, so its number goes (also without live updates).
   const onChatRead = () => void reloadTeamTasks();
+  const onDmRead = () => void reloadDms();
 
   // The bell's notifications (live while you're in a team; reminders for your own tasks too).
   const notes = useNotifications(user.id, inTeams);
@@ -223,6 +276,9 @@ export default function TasksPage({ user }: { user: User }) {
       case 'team':
         navigate(`/team/${target.teamId}`);
         break;
+      case 'dm':
+        navigate(`/team/chats?dm=${target.chatId}`, { state: { chatOpened: true } satisfies ChatState });
+        break;
     }
   };
 
@@ -237,15 +293,21 @@ export default function TasksPage({ user }: { user: User }) {
     const toDo = (toMeTasks ?? []).filter((t) => t.status === 'todo' || t.status === 'in_progress');
     // New chat messages (not counting the chat that's open: you're reading it).
     const unread = (list: TeamTask[] | null) => (list ?? []).reduce((n, t) => n + (t.id === chatTaskId ? 0 : t.chatUnread), 0);
+    const unreadToMe = unread(toMeTasks);
+    const unreadByMe = unread(byMeTasks);
+    const unreadDms = (dmChats ?? []).reduce((n, c) => n + (c.id === dmId ? 0 : c.unread), 0);
     return {
       toDo: toDo.length,
       overdue: toDo.some((t) => teamTaskState(t, now) === 'overdue'),
       waiting: (byMeTasks ?? []).filter((t) => t.status === 'submitted').length,
       ownsTeam: ownedTeams.length > 0,
-      unreadToMe: unread(toMeTasks),
-      unreadByMe: unread(byMeTasks),
+      unreadToMe,
+      unreadByMe,
+      unreadDms,
+      // "Chats" in the sidebar: every new message, in personal chats and on tasks.
+      unreadChats: unreadDms + unread(teamTasks),
     };
-  }, [toMeTasks, byMeTasks, ownedTeams.length, now, chatTaskId]);
+  }, [toMeTasks, byMeTasks, teamTasks, dmChats, ownedTeams.length, now, chatTaskId, dmId]);
 
   // Where "Give a task" (and the N key) gives one: the team page you own, or your first team on "Tasks I gave".
   const giveTeamId =
@@ -309,7 +371,7 @@ export default function TasksPage({ user }: { user: User }) {
       const el = e.target as HTMLElement;
       const typing = el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable;
       // (The bell's list too: it lives in the sidebar, so it's looked for on the page.)
-      const windowOpen = modalTask || savingAccount || newTeamOpen || teamWindow || chatTaskId || document.querySelector('.notif-panel');
+      const windowOpen = modalTask || savingAccount || newTeamOpen || teamWindow || chatPageOpen || document.querySelector('.notif-panel');
       if (!typing && !windowOpen && e.key.toLowerCase() === 'n' && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault();
         if (mode === 'personal') setModalTask('new');
@@ -318,7 +380,7 @@ export default function TasksPage({ user }: { user: User }) {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [mode, onSettings, giveTeamId, modalTask, savingAccount, newTeamOpen, teamWindow, chatTaskId]);
+  }, [mode, onSettings, giveTeamId, modalTask, savingAccount, newTeamOpen, teamWindow, chatPageOpen]);
 
   // A guest has no email or password, so once they log out there's no way back into their tasks.
   const handleSignOut = () => {
@@ -402,7 +464,7 @@ export default function TasksPage({ user }: { user: User }) {
       <ThemeToggle className="page-theme" />
 
       {/* While the chat page covers it, the page under it can't be reached with the keyboard either. */}
-      <main className="main" inert={Boolean(chatTask)}>
+      <main className="main" inert={chatPageOpen}>
         <header className="page-header">
           {isMobile && (
             <button className="icon-btn menu-btn" onClick={() => setSidebarOpen(true)} aria-label={newNotes ? `Open menu (${newNotes})` : 'Open menu'}>
@@ -667,13 +729,14 @@ export default function TasksPage({ user }: { user: User }) {
                   )}
                 </div>
               ) : currentTeam && membersPageMatch ? (
-                <TeamMembersPage key={currentTeam.id} user={user} team={currentTeam} onTeamsChanged={reloadTeams} />
+                <TeamMembersPage key={currentTeam.id} user={user} team={currentTeam} onTeamsChanged={reloadTeams} onChatWith={chatWith} />
               ) : currentTeam ? (
                 <TeamPage
                   key={currentTeam.id}
                   user={user}
                   team={currentTeam}
                   onTeamsChanged={reloadTeams}
+                  onChatWith={chatWith}
                   tasks={
                     <TeamTaskList
                       {...teamListProps}
@@ -794,10 +857,10 @@ export default function TasksPage({ user }: { user: User }) {
           onStatus={(status) => updateTeamTask(windowTask.id, { status })}
         />
       )}
-      {chatTask && (
+      {chatPageOpen && (
         <ChatPage
-          task={chatTask}
-          // Its list: the chats of the page it was opened from.
+          open={chatTask ? { kind: 'task', task: chatTask } : dmChat ? { kind: 'dm', chat: dmChat } : null}
+          // The Tasks tab: the chats of the page it was opened from (on the Chats page: all of them).
           tasks={
             (listPage === 'to-me'
               ? toMeTasks
@@ -807,12 +870,28 @@ export default function TasksPage({ user }: { user: User }) {
                   ? teamTasks?.filter((t) => t.teamId === teamId)
                   : teamTasks) ?? []
           }
-          where={listPage === 'to-me' ? 'Given to me' : listPage === 'by-me' ? 'Tasks I gave' : (currentTeam?.name ?? 'Team')}
+          where={
+            listPage === 'to-me'
+              ? 'Given to me'
+              : listPage === 'by-me'
+                ? 'Tasks I gave'
+                : teamId
+                  ? (currentTeam?.name ?? 'Team')
+                  : 'Tasks in all your teams'
+          }
+          dms={dmChats}
+          dmError={dmNotice || dmError}
           user={user}
-          onPick={openChat}
-          onClose={closeChat}
-          onRead={onChatRead}
-          onOpenTask={() => setTeamWindow({ kind: 'task', id: chatTask.id, opened: chatTask })}
+          onPickTask={openChat}
+          onPickDm={(c) => openDm(c.id)}
+          onStartDm={chatWith}
+          onCloseChat={closeChat}
+          closeChatLabel={chatsPage ? 'Back to the chats' : 'Back to the tasks'}
+          onLeave={leaveChatPage}
+          leaveLabel={chatsPage ? 'Close the chats' : 'Back to the tasks'}
+          onTaskRead={onChatRead}
+          onDmRead={onDmRead}
+          onOpenTask={chatTask ? () => setTeamWindow({ kind: 'task', id: chatTask.id, opened: chatTask }) : undefined}
         />
       )}
       {savingAccount && user.isGuest && <SaveAccountModal onClose={() => setSavingAccount(false)} />}

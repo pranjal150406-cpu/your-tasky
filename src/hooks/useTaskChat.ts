@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { onUploadDone } from '../services/fileUploads';
+import { dmMessageFromEvent, dmService } from '../services/dmChat';
+import { dmTarget, onUploadDone } from '../services/fileUploads';
 import { taskChatService, watchChat } from '../services/taskChat';
-import { watchTaskFiles } from '../services/teamTasks';
-import type { ChatMessage, TeamTask, User } from '../types';
+import { watchDms, watchTaskFiles } from '../services/teamTasks';
+import type { ChatLine, ChatMessage, DmChat, DmMessage, TeamTask, User } from '../types';
 
 /** A message you wrote that isn't saved yet: on its way, or it failed (then it can be sent again). */
 export interface PendingMessage {
@@ -15,20 +16,33 @@ export interface PendingMessage {
 const READ_DELAY_MS = 600;
 
 /** Puts messages in time order (and drops repeats: a message can come back from the server and live). */
-function merge(a: ChatMessage[], b: ChatMessage[]): ChatMessage[] {
-  const byId = new Map<string, ChatMessage>();
+function merge<M extends ChatLine>(a: M[], b: M[]): M[] {
+  const byId = new Map<string, M>();
   for (const m of [...a, ...b]) byId.set(m.id, m);
   return [...byId.values()].sort((x, y) => x.createdAt.localeCompare(y.createdAt) || x.id.localeCompare(y.id));
 }
 
+/** Where a chat's messages come from: a task's chat, or a personal chat. */
+interface ChatSource<M extends ChatLine> {
+  available: boolean;
+  list: (olderThan?: string) => Promise<{ messages: M[]; more: boolean }>;
+  send: (body: string) => Promise<{ id: string; body: string; createdAt: string }>;
+  markRead: () => Promise<void>;
+  /** Your own message as it shows once it's saved. */
+  own: (saved: { id: string; body: string; createdAt: string }) => M;
+  /** New messages, live; `onResync` when the connection is back after a break. Returns a stop function. */
+  watch: (onMessage: (m: M) => void, onResync: () => void) => () => void;
+  /** Its files changed (a file's line added, or marked removed), or one of your uploads finished. */
+  watchFiles: (changed: () => void) => () => void;
+}
+
 /**
- * One task's chat, while its window is open: the messages (oldest first), live; sending, with a
- * "sending…" bubble that turns into the real message (or says it failed); older messages on request;
- * and "read": on opening, and whenever a message comes in while you're looking.
+ * One chat, while it's open: the messages (oldest first), live; sending, with a "sending…" bubble that turns into
+ * the real message (or says it failed); older messages on request; and "read": on opening, and whenever a message
+ * comes in while you're looking. `chatKey` is the task's or the chat's id.
  */
-export function useTaskChat(task: TeamTask, user: User, onRead?: () => void) {
-  const taskId = task.id;
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
+export function useChat<M extends ChatLine>(chatKey: string, source: ChatSource<M>, userId: string, onRead?: () => void) {
+  const [messages, setMessages] = useState<M[]>([]);
   const [pending, setPending] = useState<PendingMessage[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadingOlder, setLoadingOlder] = useState(false);
@@ -36,26 +50,26 @@ export function useTaskChat(task: TeamTask, user: User, onRead?: () => void) {
   const [error, setError] = useState('');
   const readTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const nextKey = useRef(0);
-  // The latest task, for building your own messages (who does it now) without restarting the effects.
-  const taskRef = useRef(task);
+  // The latest source (it's made afresh on each render), so the effects below only restart for another chat.
+  const sourceRef = useRef(source);
   useEffect(() => {
-    taskRef.current = task;
-  }, [task]);
+    sourceRef.current = source;
+  });
 
   const onReadRef = useRef(onRead);
   useEffect(() => {
     onReadRef.current = onRead;
   }, [onRead]);
 
-  /** Tells the database you've read the chat up to now; then the task lists load again (the number goes). */
+  /** Tells the database you've read the chat up to now; then the lists load again (the number goes). */
   const sendRead = useCallback(() => {
     readTimer.current = undefined;
-    if (document.visibilityState !== 'visible' || !taskChatService) return;
-    taskChatService.markRead(taskId).then(
+    if (document.visibilityState !== 'visible' || !sourceRef.current.available) return;
+    sourceRef.current.markRead().then(
       () => onReadRef.current?.(),
       () => {}, // not important enough to bother anyone: it's tried again on the next message or opening
     );
-  }, [taskId]);
+  }, []);
 
   const markRead = useCallback(() => {
     clearTimeout(readTimer.current);
@@ -65,9 +79,9 @@ export function useTaskChat(task: TeamTask, user: User, onRead?: () => void) {
   /** Loads the newest messages and adds them to what's there (first open, coming back, a lost connection). */
   const loadNewest = useCallback(
     async (first: boolean) => {
-      if (!taskChatService) return;
+      if (!sourceRef.current.available) return;
       try {
-        const page = await taskChatService.list(taskId);
+        const page = await sourceRef.current.list();
         setMessages((prev) => merge(prev, page.messages));
         if (first) setMore(page.more);
         setError('');
@@ -78,7 +92,7 @@ export function useTaskChat(task: TeamTask, user: User, onRead?: () => void) {
         if (first) setLoading(false);
       }
     },
-    [taskId, markRead],
+    [markRead],
   );
 
   useEffect(() => {
@@ -86,39 +100,35 @@ export function useTaskChat(task: TeamTask, user: User, onRead?: () => void) {
     setPending([]);
     setLoading(true);
     void loadNewest(true);
-    const stop = watchChat(
-      user.id,
-      taskId,
+    const stop = sourceRef.current.watch(
       (m) => {
         setMessages((prev) => merge(prev, [m]));
-        if (m.senderId !== user.id) markRead();
+        if (m.senderId !== userId) markRead();
       },
       () => void loadNewest(false),
     );
-    // A file added (its chat line) or removed (its line says so): load the newest messages again.
-    const stopFiles = watchTaskFiles(user.id, (id) => id === taskId && void loadNewest(false), () => {});
-    const stopUploads = onUploadDone((id) => id === taskId && void loadNewest(false));
+    // A file added (its line) or removed (its line says so): load the newest messages again.
+    const stopFiles = sourceRef.current.watchFiles(() => void loadNewest(false));
     const onVisible = () => document.visibilityState === 'visible' && void loadNewest(false);
     document.addEventListener('visibilitychange', onVisible);
     return () => {
       stop();
       stopFiles();
-      stopUploads();
-      // Closing the window just after a message came in: it was seen, so say "read" now instead of dropping it.
+      // Closing the chat just after a message came in: it was seen, so say "read" now instead of dropping it.
       if (readTimer.current !== undefined) {
         clearTimeout(readTimer.current);
         sendRead();
       }
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [taskId, user.id, loadNewest, markRead, sendRead]);
+  }, [chatKey, userId, loadNewest, markRead, sendRead]);
 
   /** "Show earlier messages". */
   const loadOlder = useCallback(async () => {
-    if (!taskChatService || loadingOlder || !messages.length) return;
+    if (!sourceRef.current.available || loadingOlder || !messages.length) return;
     setLoadingOlder(true);
     try {
-      const page = await taskChatService.list(taskId, messages[0].id);
+      const page = await sourceRef.current.list(messages[0].id);
       setMessages((prev) => merge(page.messages, prev));
       setMore(page.more);
     } catch (err) {
@@ -126,40 +136,25 @@ export function useTaskChat(task: TeamTask, user: User, onRead?: () => void) {
     } finally {
       setLoadingOlder(false);
     }
-  }, [taskId, messages, loadingOlder]);
+  }, [messages, loadingOlder]);
 
-  const deliver = useCallback(
-    async (key: string, body: string) => {
-      try {
-        const saved = await taskChatService!.send(taskId, body);
-        const t = taskRef.current;
-        const mine: ChatMessage = {
-          id: saved.id,
-          taskId,
-          memberId: t.assigneeId ?? user.id,
-          memberName: t.assigneeName ?? user.name,
-          senderId: user.id,
-          senderName: user.name,
-          body: saved.body,
-          createdAt: saved.createdAt,
-          memberSees: true,
-          file: null,
-        };
-        setPending((prev) => prev.filter((p) => p.key !== key));
-        setMessages((prev) => merge(prev, [mine]));
-      } catch (err) {
-        const why = err instanceof Error ? err.message : 'Not sent.';
-        setPending((prev) => prev.map((p) => (p.key === key ? { ...p, failed: why } : p)));
-      }
-    },
-    [taskId, user.id, user.name],
-  );
+  const deliver = useCallback(async (key: string, body: string) => {
+    try {
+      const saved = await sourceRef.current.send(body);
+      const mine = sourceRef.current.own(saved);
+      setPending((prev) => prev.filter((p) => p.key !== key));
+      setMessages((prev) => merge(prev, [mine]));
+    } catch (err) {
+      const why = err instanceof Error ? err.message : 'Not sent.';
+      setPending((prev) => prev.map((p) => (p.key === key ? { ...p, failed: why } : p)));
+    }
+  }, []);
 
   /** Sends a message (shown straight away as "sending…"). */
   const send = useCallback(
     (body: string) => {
       const text = body.trim();
-      if (!text || !taskChatService) return;
+      if (!text || !sourceRef.current.available) return;
       const key = `p${nextKey.current++}`;
       setPending((prev) => [...prev, { key, body: text, failed: null }]);
       void deliver(key, text);
@@ -182,4 +177,76 @@ export function useTaskChat(task: TeamTask, user: User, onRead?: () => void) {
   const discard = useCallback((key: string) => setPending((prev) => prev.filter((p) => p.key !== key)), []);
 
   return { messages, pending, loading, loadingOlder, more, error, loadOlder, send, retry, discard };
+}
+
+/** What useChat() gives a chat on screen. */
+export type ChatState<M extends ChatLine> = ReturnType<typeof useChat<M>>;
+
+/** A team task's chat (between the owner and the member doing it). */
+export function useTaskChat(task: TeamTask, user: User, onRead?: () => void) {
+  const source: ChatSource<ChatMessage> = {
+    available: Boolean(taskChatService),
+    list: (olderThan) => taskChatService!.list(task.id, olderThan),
+    send: (body) => taskChatService!.send(task.id, body),
+    markRead: () => taskChatService!.markRead(task.id),
+    // In the conversation with whoever does the task now.
+    own: (saved) => ({
+      id: saved.id,
+      taskId: task.id,
+      memberId: task.assigneeId ?? user.id,
+      memberName: task.assigneeName ?? user.name,
+      senderId: user.id,
+      senderName: user.name,
+      body: saved.body,
+      createdAt: saved.createdAt,
+      memberSees: true,
+      file: null,
+    }),
+    watch: (onMessage, onResync) => watchChat(user.id, task.id, onMessage, onResync),
+    watchFiles: (changed) => {
+      const stopLive = watchTaskFiles(user.id, (id) => id === task.id && changed(), () => {});
+      const stopUploads = onUploadDone((target) => target === task.id && changed());
+      return () => {
+        stopLive();
+        stopUploads();
+      };
+    },
+  };
+  return useChat(task.id, source, user.id, onRead);
+}
+
+/** A personal chat (between you and someone in a team with you). */
+export function useDmChat(chat: DmChat, user: User, onRead?: () => void) {
+  const source: ChatSource<DmMessage> = {
+    available: Boolean(dmService),
+    list: (olderThan) => dmService!.list(chat.id, olderThan),
+    send: (body) => dmService!.send(chat.id, body),
+    markRead: () => dmService!.markRead(chat.id),
+    own: (saved) => ({
+      id: saved.id,
+      chatId: chat.id,
+      senderId: user.id,
+      senderName: user.name,
+      body: saved.body,
+      createdAt: saved.createdAt,
+      file: null,
+    }),
+    watch: (onMessage, onResync) =>
+      watchDms(user.id, {
+        onDm: (payload) => {
+          const m = dmMessageFromEvent(payload);
+          if (m && m.chatId === chat.id) onMessage(m);
+        },
+        onResync,
+      }),
+    watchFiles: (changed) => {
+      const stopLive = watchDms(user.id, { onDmFiles: (id) => id === chat.id && changed() });
+      const stopUploads = onUploadDone((target) => target === dmTarget(chat.id) && changed());
+      return () => {
+        stopLive();
+        stopUploads();
+      };
+    },
+  };
+  return useChat(chat.id, source, user.id, onRead);
 }

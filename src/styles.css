@@ -4747,3 +4747,144 @@ button.notif-item:hover .notif-check {
   .bell-dot,
   .notif-panel { animation: none; }
 }
+
+/* ───────── Personal chats (Team mode step 6, picked 21 Dec 2026: the Chats page with two tabs) ───────── */
+/* "Chats" in the sidebar: the number of new messages, in red like the chat numbers. */
+.nav-count-chat,
+.nav-item.active .nav-count-chat {
+  background: var(--red);
+  color: #ffffff;
+}
+
+/* The Chats page with no chat open: the list fills a phone's screen; on computers an empty pane is beside it. */
+.chat-page.nothing-open .chat-list {
+  display: flex;
+  width: 100%;
+  border-right: 0;
+}
+.chat-none {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 24px;
+  color: var(--text-subtle);
+  text-align: center;
+}
+.chat-none p {
+  max-width: 280px;
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 14px;
+}
+.chat-none-theme {
+  position: absolute;
+  top: 15px;
+  right: 16px;
+}
+@container (min-width: 760px) {
+  .chat-page.nothing-open .chat-list {
+    width: 320px;
+    border-right: 1px solid var(--border);
+  }
+  .chat-none { display: flex; }
+}
+
+/* The list's head: "Chats", and + for a new chat on the right. */
+.chat-list-title {
+  flex: 1;
+}
+.chat-new-btn.active {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+/* People | Tasks */
+.chat-tabs {
+  flex-shrink: 0;
+  margin: 10px 10px 2px;
+}
+.chat-tab-count {
+  min-width: 17px;
+  height: 17px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--red);
+  color: #ffffff;
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 17px;
+}
+.chat-tab-panel,
+.chat-new {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.chat-row .avatar-wrap {
+  flex-shrink: 0;
+}
+.chat-row:disabled {
+  cursor: wait;
+}
+.chat-row:disabled:not(:has(.btn-spinner)) {
+  opacity: 0.6;
+}
+.chat-list-error {
+  margin: 10px 12px 0;
+}
+.chat-list-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 36px 22px;
+  color: var(--text-subtle);
+  text-align: center;
+}
+.chat-list-empty p {
+  margin: 0;
+  color: var(--text);
+  font-size: 14px;
+}
+.chat-list-empty p.muted {
+  margin-bottom: 8px;
+  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+/* "New chat": the people in your teams. */
+.chat-new-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 10px 2px 16px;
+}
+.chat-new-head h3 {
+  margin: 0;
+  font-size: 14px;
+}
+.chat-new-search {
+  flex-shrink: 0;
+  margin: 6px 10px 0;
+}
+.chat-new-none {
+  padding: 16px 10px;
+  color: var(--text-muted);
+  font-size: 13px;
+  text-align: center;
+}
+
+/* 💬 next to people on a team's page, and "Chat" under the owner for members. */
+.chat-with-btn:hover:not(:disabled) {
+  color: var(--accent);
+}
+.owner-chat {
+  margin-top: 10px;
+}

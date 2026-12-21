@@ -79,26 +79,36 @@ export interface ChatLast {
   senderName: string;
 }
 
-/** Team mode: a file on a team task (in Supabase Storage; only the people on the task can open it). */
-export interface TaskFile {
+/** A file in Supabase Storage that you can open: on a team task, or in a personal chat. */
+export interface StoredFile {
   id: string;
-  taskId: string;
   /** Where it is in the storage bucket. */
   path: string;
   name: string;
   mime: string;
   size: number;
-  /** The owner's file (it goes with the task), not a member's work. */
-  fromOwner: boolean;
-  /** A member's file: whose work it is. */
-  memberId: string | null;
+  /** null once their account is deleted. */
   uploadedBy: string | null;
   uploaderName: string;
   addedAt: string;
   /** You may remove it. */
   canRemove: boolean;
+}
+
+/** Team mode: a file on a team task (only the people on the task can open it). */
+export interface TaskFile extends StoredFile {
+  taskId: string;
+  /** The owner's file (it goes with the task), not a member's work. */
+  fromOwner: boolean;
+  /** A member's file: whose work it is. */
+  memberId: string | null;
   /** The person doing the task now can see it (the owner's list marks the ones they can't). */
   memberSees: boolean;
+}
+
+/** Team mode: a file sent in a personal chat (only the two people in it can open it; only its sender removes it). */
+export interface DmFile extends StoredFile {
+  chatId: string;
 }
 
 /** The file a chat line is about ("Ann added report.pdf"). */
@@ -111,25 +121,64 @@ export interface ChatFile {
   size: number | null;
 }
 
-/**
- * Team mode: a message in a task's chat. Each one belongs to the conversation between the owner and one
- * member (`memberId`): whoever was doing the task when it was written.
- */
-export interface ChatMessage {
+/** A message in a chat: a task's chat or a personal one. */
+export interface ChatLine {
   id: string;
-  taskId: string;
-  /** Whose conversation it's in: the member doing the task when it was written. */
-  memberId: string;
-  memberName: string;
   /** null once the sender's account is deleted. */
   senderId: string | null;
   senderName: string;
   body: string;
   createdAt: string;
+  /** A file sent (then `body` is its name), not a typed message. */
+  file: ChatFile | null;
+}
+
+/**
+ * Team mode: a message in a task's chat. Each one belongs to the conversation between the owner and one
+ * member (`memberId`): whoever was doing the task when it was written.
+ */
+export interface ChatMessage extends ChatLine {
+  taskId: string;
+  /** Whose conversation it's in: the member doing the task when it was written. */
+  memberId: string;
+  memberName: string;
   /** The person doing the task now can read it (the owner's window marks older conversations they can't). */
   memberSees: boolean;
-  /** A file added to the task (then `body` is its name), not a typed message. */
-  file: ChatFile | null;
+}
+
+/** Team mode: a message in a personal chat. */
+export interface DmMessage extends ChatLine {
+  chatId: string;
+}
+
+/**
+ * Team mode: a personal chat between you and someone in a team with you (only the two of you can read it).
+ * It stays when you're no longer in a team together, but read-only (`canWrite` false).
+ */
+export interface DmChat {
+  id: string;
+  /** The other person (null once their account is deleted: then `otherName` is "Someone"). */
+  otherId: string | null;
+  otherName: string;
+  otherGone: boolean;
+  /** You're in a team together, so you can write to them. */
+  canWrite: boolean;
+  /** The teams you share ("Book club, Study group"); null when none. */
+  teams: string | null;
+  /** The newest message (null: none yet). */
+  last: ChatLast | null;
+  /** Their messages you haven't read. */
+  unread: number;
+  fileCount: number;
+  createdAt: string;
+}
+
+/** Someone you can start a personal chat with (in a team with you), and your chat with them if there is one. */
+export interface DmPerson {
+  id: string;
+  name: string;
+  teams: string;
+  chatId: string | null;
 }
 
 /** Team mode: the owner made the team and gives the tasks; members joined with the invite link. */
@@ -187,6 +236,7 @@ export type NotificationKind =
   | 'task_due_changed'
   | 'task_edited'
   | 'chat'
+  | 'dm'
   | 'due_soon'
   | 'overdue'
   | 'member_joined'
@@ -222,7 +272,11 @@ export interface AppNotification {
   taskPersonal: boolean;
   /** You're in the team it's about. */
   teamOpen: boolean;
+  /** A personal chat's "new messages": the chat (null for every other kind). */
+  dmChatId: string | null;
+  /** …and you can open it. */
+  dmOpen: boolean;
 }
 
 /** A switch in Settings → Notifications (see notification_group() in supabase/schema.sql). */
-export type NotificationGroup = 'given' | 'progress' | 'checked' | 'changes' | 'chat' | 'due_soon' | 'overdue' | 'people' | 'teams';
+export type NotificationGroup = 'given' | 'progress' | 'checked' | 'changes' | 'chat' | 'dm' | 'due_soon' | 'overdue' | 'people' | 'teams';

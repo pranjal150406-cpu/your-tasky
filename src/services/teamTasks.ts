@@ -188,6 +188,8 @@ export const teamTaskService: TeamTaskService | null = supabase ? cloudTeamTasks
  * an open chat shows it straight away, and the task lists load again (for the unread numbers).
  * A file added to or removed from a task comes as "task_files_changed", with the task's id: its open
  * window loads the files again, and the task lists their numbers.
+ * Personal chats use the same channel: "dm_message" (the whole message), "dm_changed" (read on another of your
+ * devices) and "dm_files_changed" (with the chat's id).
  *
  * One channel for the whole page, shared and counted here (outside React), because Supabase hands back
  * the same channel object for the same name: React's double start-up in development must not open and
@@ -204,6 +206,12 @@ interface Listener {
   onFiles?: (taskId: string) => void;
   /** Your notifications changed (a new one, or read on another device). */
   onNotify?: () => void;
+  /** A personal chat message came (the raw message; services/dmChat.ts reads it). */
+  onDm?: (payload: Record<string, unknown>) => void;
+  /** A personal chat was read on another of your devices, or its files changed (its id): load the chats again. */
+  onDmChanged?: (chatId: string) => void;
+  /** A personal chat's files changed (its id). */
+  onDmFiles?: (chatId: string) => void;
   /** Back after a break (lost connection, closed channel): something may have been missed. */
   onResync?: () => void;
 }
@@ -238,6 +246,23 @@ function connect(userId: string) {
     tellListeners();
   });
   ch.on('broadcast', { event: 'notification' }, () => listeners.forEach((l) => l.onNotify?.()));
+  // Personal chats (step 6): a new message, read on another device, files added or removed.
+  const chatOf = (payload: unknown) => (payload as { chat?: unknown } | undefined)?.chat;
+  ch.on('broadcast', { event: 'dm_message' }, ({ payload }) => {
+    listeners.forEach((l) => l.onDm?.(payload as Record<string, unknown>));
+  });
+  ch.on('broadcast', { event: 'dm_changed' }, ({ payload }) => {
+    const chatId = chatOf(payload);
+    if (typeof chatId === 'string') listeners.forEach((l) => l.onDmChanged?.(chatId));
+  });
+  ch.on('broadcast', { event: 'dm_files_changed' }, ({ payload }) => {
+    const chatId = chatOf(payload);
+    if (typeof chatId !== 'string') return;
+    listeners.forEach((l) => {
+      l.onDmFiles?.(chatId);
+      l.onDmChanged?.(chatId);
+    });
+  });
   ch.subscribe((status, err) => {
     if (channel !== ch) return;
     if (status === REALTIME_SUBSCRIBE_STATES.SUBSCRIBED) {
@@ -319,6 +344,18 @@ export function watchTaskFiles(userId: string, onFiles: (taskId: string) => void
  */
 export function watchNotifications(userId: string, onNotify: () => void, onResync: () => void): () => void {
   return watchChannel(userId, { onNotify, onResync });
+}
+
+/**
+ * Personal chats, live: `onDm` with each new message (yours too, from your other devices), `onDmChanged` when a
+ * chat was read on another device or its files changed, `onDmFiles` when its files changed, and `onResync` when
+ * the connection is back after a break. Returns a function that stops it.
+ */
+export function watchDms(
+  userId: string,
+  handlers: Pick<Listener, 'onDm' | 'onDmChanged' | 'onDmFiles' | 'onResync'>,
+): () => void {
+  return watchChannel(userId, { ...handlers });
 }
 
 function watchChannel(userId: string, listener: Listener): () => void {
