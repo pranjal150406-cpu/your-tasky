@@ -1,5 +1,6 @@
 import { ChevronDown, ClipboardList, Trash2 } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
+import type { CardFlash } from '../hooks/useFlashCard';
 import type { TaskStatus, TeamTask } from '../types';
 import { sortTeamTasks } from '../utils/teamTasks';
 import TeamTaskItem from './TeamTaskItem';
@@ -26,10 +27,12 @@ interface Props {
   onDelete: (task: TeamTask) => void;
   /** The owner: deletes all the done tasks they gave in this list (the button at the end of the "Done" row). */
   onDeleteDone?: (tasks: TeamTask[]) => void;
+  /** The task to point at (after pressing a notification): its card scrolls into view and glows. */
+  flash?: CardFlash | null;
 }
 
 /** A card with team tasks: the open ones first (in the order that needs you most), then "Done" folded away. */
-export default function TeamTaskList({ tasks, userId, now, title, empty, showTeam, action, onOpen, onChat, chatTaskId, onStatus, onDelete, onDeleteDone }: Props) {
+export default function TeamTaskList({ tasks, userId, now, title, empty, showTeam, action, onOpen, onChat, chatTaskId, onStatus, onDelete, onDeleteDone, flash }: Props) {
   const [showDone, setShowDone] = useState(false);
   const viewerOf = (t: TeamTask) => (t.ownerId === userId ? 'owner' : 'member');
   // A list holds either tasks you gave or tasks given to you (a team page shows one or the other), so sort for that.
@@ -38,6 +41,12 @@ export default function TeamTaskList({ tasks, userId, now, title, empty, showTea
   const open = sorted.filter((t) => t.status !== 'done');
   const done = sorted.filter((t) => t.status === 'done');
   const doneByYou = done.filter((t) => t.ownerId === userId); // only the owner who gave a task can delete it
+
+  // A done task pointed at from a notification: unfold "Done", so its card shows.
+  const flashDone = Boolean(flash && done.some((t) => t.id === flash.id));
+  useEffect(() => {
+    if (flashDone) setShowDone(true);
+  }, [flashDone, flash?.n]);
 
   const item = (t: TeamTask) => (
     <TeamTaskItem
@@ -51,6 +60,7 @@ export default function TeamTaskList({ tasks, userId, now, title, empty, showTea
       unread={t.id === chatTaskId ? 0 : t.chatUnread}
       onStatus={(status) => onStatus(t, status)}
       onDelete={viewerOf(t) === 'owner' ? () => onDelete(t) : undefined}
+      flash={flash?.id === t.id ? flash.n : 0}
     />
   );
 

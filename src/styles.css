@@ -1562,6 +1562,34 @@ html:not(.reveal-shrink)::view-transition-new(root) {
     border-color: var(--overdue-border);
   }
 }
+
+/* The card a notification points at: it glows in the accent colour, twice, then fades back to how it was
+   (no 100% step, so it ends on the card's own look: overdue, waiting for a check, done…). */
+.task.flash {
+  animation: task-flash 2.4s ease-out;
+}
+@keyframes task-flash {
+  0%,
+  22%,
+  50% {
+    background-color: color-mix(in srgb, var(--accent) 9%, var(--surface));
+    border-color: var(--accent);
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 30%, transparent), var(--shadow);
+  }
+  36% {
+    background-color: color-mix(in srgb, var(--accent) 4%, var(--surface));
+    border-color: color-mix(in srgb, var(--accent) 50%, var(--border));
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 12%, transparent), var(--shadow-sm);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  /* No pulsing: a steady outline while it's pointed at. */
+  .task.flash {
+    animation: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 30%, transparent), var(--shadow);
+  }
+}
 @keyframes fade-in {
   from { opacity: 0; transform: translateY(4px); }
 }

@@ -1,5 +1,6 @@
 import { CalendarClock, Check, CircleCheckBig, Flag, Pencil, Play, Trash2 } from 'lucide-react';
 import { PRIORITY_LABELS, STATUS_LABELS } from '../constants';
+import { useFlashCard } from '../hooks/useFlashCard';
 import type { Task } from '../types';
 import { formatDate, formatDateTime } from '../utils/dates';
 import { isOverdue } from '../utils/taskFilters';
@@ -11,14 +12,17 @@ interface Props {
   onToggle: () => void;
   onEdit: () => void;
   onDelete: () => void;
+  /** Pointed at from a notification: scroll to this card and make it glow (a new number each time; 0 = no). */
+  flash?: number;
 }
 
-export default function TaskItem({ task, now, onToggle, onEdit, onDelete }: Props) {
+export default function TaskItem({ task, now, onToggle, onEdit, onDelete, flash = 0 }: Props) {
   const done = task.status === 'done';
   const overdue = isOverdue(task, now);
+  const ref = useFlashCard<HTMLLIElement>(flash);
 
   return (
-    <li className={`task ${done ? 'is-done' : ''} ${overdue ? 'is-overdue' : ''} priority-edge-${task.priority}`}>
+    <li ref={ref} className={`task ${done ? 'is-done' : ''} ${overdue ? 'is-overdue' : ''} ${flash ? 'flash' : ''} priority-edge-${task.priority}`}>
       <button
         className={`check ${done ? 'checked' : ''}`}
         onClick={onToggle}
@@ -32,7 +36,14 @@ export default function TaskItem({ task, now, onToggle, onEdit, onDelete }: Prop
         role="button"
         tabIndex={0}
         onClick={onEdit}
-        onKeyDown={(e) => e.key === 'Enter' && onEdit()}
+        onKeyDown={(e) => {
+          // Like a button: Enter or Space. preventDefault, or the rest of this key press reaches the window that
+          // has just opened (its first box) and saves it at once.
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            onEdit();
+          }
+        }}
       >
         <span className="task-title">{task.title}</span>
         {task.description && <p className="task-desc">{task.description}</p>}

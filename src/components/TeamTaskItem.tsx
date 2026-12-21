@@ -1,5 +1,6 @@
 import { CalendarClock, Check, CircleCheckBig, Flag, MessageCircle, Paperclip, Pencil, Play, Send, Trash2, Undo2, UsersRound } from 'lucide-react';
 import { PRIORITY_LABELS, STATUS_LABELS } from '../constants';
+import { useFlashCard } from '../hooks/useFlashCard';
 import { useUploads } from '../hooks/useTaskFiles';
 import type { TaskStatus, TeamTask } from '../types';
 import { formatDateTime } from '../utils/dates';
@@ -22,6 +23,8 @@ interface Props {
   onStatus: (status: TaskStatus) => void;
   /** Owner only. */
   onDelete?: () => void;
+  /** Pointed at from a notification: scroll to this card and make it glow (a new number each time; 0 = no). */
+  flash?: number;
 }
 
 /** The first name, for short labels: "Bea Boss" → "Bea". */
@@ -95,16 +98,18 @@ function FilesMeta({ task }: { task: TeamTask }) {
 }
 
 /** A team task's card: the owner sees who does it and checks the work; the member moves it along. */
-export default function TeamTaskItem({ task, now, viewer, showTeam = false, onOpen, onChat, unread, onStatus, onDelete }: Props) {
+export default function TeamTaskItem({ task, now, viewer, showTeam = false, onOpen, onChat, unread, onStatus, onDelete, flash = 0 }: Props) {
   const state = teamTaskState(task, now);
   const done = state === 'done';
   const overdue = state === 'overdue';
   const waiting = isWaiting(state);
   const badge = stateLabel(state, task, viewer);
+  const ref = useFlashCard<HTMLLIElement>(flash);
 
   return (
     <li
-      className={`task team-task ${done ? 'is-done' : ''} ${overdue ? 'is-overdue' : ''} ${waiting && viewer === 'owner' ? 'is-waiting' : ''} priority-edge-${task.priority}`}
+      ref={ref}
+      className={`task team-task ${done ? 'is-done' : ''} ${overdue ? 'is-overdue' : ''} ${waiting && viewer === 'owner' ? 'is-waiting' : ''} ${flash ? 'flash' : ''} priority-edge-${task.priority}`}
     >
       {viewer === 'owner' ? (
         <button
@@ -129,7 +134,14 @@ export default function TeamTaskItem({ task, now, viewer, showTeam = false, onOp
         role="button"
         tabIndex={0}
         onClick={onOpen}
-        onKeyDown={(e) => e.key === 'Enter' && onOpen()}
+        onKeyDown={(e) => {
+          // Like a button: Enter or Space. preventDefault, or the rest of this key press reaches the window that
+          // has just opened (its first box) and saves it at once.
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            onOpen();
+          }
+        }}
         aria-label={`${task.title}: open the details`}
       >
         <span className="task-title">{task.title}</span>

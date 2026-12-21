@@ -19,6 +19,7 @@ import TeamPage from '../components/TeamPage';
 import ThemeToggle from '../components/ThemeToggle';
 import { PRIORITIES, PRIORITY_LABELS, STATUSES, STATUS_LABELS } from '../constants';
 import { useAuth } from '../context/AuthContext';
+import type { CardFlash } from '../hooks/useFlashCard';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import { useNotifications } from '../hooks/useNotifications';
 import { useNow } from '../hooks/useNow';
@@ -157,19 +158,16 @@ export default function TasksPage({ user }: { user: User }) {
 
   // The bell's notifications (live while you're in a team; reminders for your own tasks too).
   const notes = useNotifications(user.id, inTeams);
-  // A team task picked in the bell that isn't in the list yet (just given): opens once it loads.
-  const [taskToOpen, setTaskToOpen] = useState<string | null>(null);
+  // The task card a notification points at: the page scrolls to it and it glows for a moment.
+  const [flash, setFlash] = useState<CardFlash | null>(null);
+  const pointAt = (id: string) => setFlash((f) => ({ id, n: (f?.n ?? 0) + 1 }));
+  // Still loading (a task that was just given)? Its card glows once it comes; given up after 10 s (deleted meanwhile).
+  const flashFound = Boolean(flash && (teamTasks?.some((t) => t.id === flash.id) || tasks.some((t) => t.id === flash.id)));
   useEffect(() => {
-    if (!taskToOpen) return;
-    const task = teamTasks?.find((t) => t.id === taskToOpen);
-    if (task) {
-      setTeamWindow({ kind: 'task', id: task.id, opened: task });
-      setTaskToOpen(null);
-      return;
-    }
-    const giveUp = setTimeout(() => setTaskToOpen(null), 10_000); // it never came (deleted meanwhile)
-    return () => clearTimeout(giveUp);
-  }, [taskToOpen, teamTasks]);
+    if (!flash) return;
+    const done = setTimeout(() => setFlash(null), flashFound ? 2600 : 10_000);
+    return () => clearTimeout(done);
+  }, [flash, flashFound]);
 
   const [view, setView] = useState<View>('all');
   const [search, setSearch] = useState('');
@@ -202,22 +200,23 @@ export default function TasksPage({ user }: { user: User }) {
       case 'chat':
         navigate(`/team/${target.teamId}?chat=${target.taskId}`, { state: { chatOpened: true } satisfies ChatState });
         break;
-      case 'task': {
+      case 'task':
+        // To the team's page, where the card has the buttons (Hand in, Mark done, Send back…), not its window.
         navigate(`/team/${target.teamId}`);
-        const task = teamTasks?.find((t) => t.id === target.taskId);
-        if (task) setTeamWindow({ kind: 'task', id: task.id, opened: task });
-        else {
-          setTaskToOpen(target.taskId);
-          void reloadTeamTasks();
-        }
+        pointAt(target.taskId);
+        if (!teamTasks?.some((t) => t.id === target.taskId)) void reloadTeamTasks(); // just given: not loaded yet
         break;
-      }
-      case 'personal-task': {
+      case 'personal-task':
         navigate('/');
-        const task = tasks.find((t) => t.id === target.taskId);
-        if (task) setModalTask(task);
+        // Make sure its card shows: back to All tasks with no search or filters (unless it shows already).
+        if (!visibleTasks.some((t) => t.id === target.taskId)) {
+          setView('all');
+          setSearch('');
+          setStatusFilter('any');
+          setPriorityFilter('any');
+        }
+        pointAt(target.taskId);
         break;
-      }
       case 'members':
         navigate(`/team/${target.teamId}/members`);
         break;
@@ -278,6 +277,7 @@ export default function TasksPage({ user }: { user: User }) {
     chatTaskId,
     onStatus: (task: TeamTask, status: TaskStatus) => void reportTeam(updateTeamTask(task.id, { status })),
     onDelete: (task: TeamTask) => void reportTeam(deleteTeamTask(task)),
+    flash,
   };
 
   const counts = useMemo(() => {
@@ -731,6 +731,7 @@ export default function TasksPage({ user }: { user: User }) {
                     onToggle={() => void report(updateTask(task.id, { status: task.status === 'done' ? 'todo' : 'done' }))}
                     onEdit={() => setModalTask(task)}
                     onDelete={() => void report(handleDelete(task))}
+                    flash={flash?.id === task.id ? flash.n : 0}
                   />
                 ))}
               </ul>
