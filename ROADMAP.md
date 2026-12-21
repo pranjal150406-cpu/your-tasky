@@ -15,7 +15,7 @@ The basic framework everything else builds on.
 - ✅ Tasks: create, edit, delete, mark done
 - ✅ Task timeline fields: **added (given) date**, **start date**, **due (end) date**, **completed date**, last updated
 - ✅ Priority (Low / Medium / High) and Status (To do / In progress / Done)
-- ✅ Smart views: All, Today, Upcoming, Overdue, Completed (with counts)
+- ✅ Smart views: All, Today, Upcoming, Overdue, Completed (with counts). Today = what is due today (since 21 Dec 2026: a task that only starts today and is due later is in Upcoming only)
 - ✅ Search, filter by status/priority, sort by due date / priority / newest
 - ✅ Light & dark mode, responsive layout (desktop + phone browser)
 - ✅ Keyboard shortcut: `N` = new task

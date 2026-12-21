@@ -20,7 +20,8 @@ export function matchesView(t: Task, view: View, now: Date = new Date()): boolea
     case 'all':
       return true;
     case 'today':
-      return isActive(t) && (isToday(t.dueDate) || isToday(t.startDate));
+      // What has to be finished today. A task that only starts today (due later) is in Upcoming, not here.
+      return isActive(t) && isToday(t.dueDate);
     case 'upcoming':
       return isActive(t) && !!t.dueDate && new Date(t.dueDate) >= tomorrow;
     case 'overdue':

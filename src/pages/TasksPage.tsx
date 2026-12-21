@@ -82,7 +82,7 @@ function teamChanges(opened: TeamTask, input: TaskInput, give?: GiveChoice): Tea
 
 const EMPTY_MESSAGES: Record<View, string> = {
   all: 'No tasks yet. Add your first one to get started.',
-  today: 'Nothing scheduled for today. Enjoy the calm, or plan something.',
+  today: 'Nothing due today. Enjoy the calm, or plan something.',
   upcoming: 'No upcoming tasks with a due date.',
   overdue: 'You’re all caught up. Nothing is overdue.',
   completed: 'Tasks you finish will show up here.',
