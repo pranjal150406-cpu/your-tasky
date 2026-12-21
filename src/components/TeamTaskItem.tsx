@@ -107,6 +107,9 @@ export default function TeamTaskItem({ task, now, viewer, showTeam = false, onOp
   const waiting = isWaiting(state);
   const badge = stateLabel(state, task, viewer);
   const ref = useFlashCard<HTMLLIElement>(flash);
+  // Pressing the card: on a task you gave, its chat (Edit is the ✎ button only, asked by the user 21 Dec 2026);
+  // on a task given to you (no ✎), what the owner wrote.
+  const press = viewer === 'owner' ? onChat : onOpen;
 
   return (
     <li
@@ -135,16 +138,16 @@ export default function TeamTaskItem({ task, now, viewer, showTeam = false, onOp
         className="task-body"
         role="button"
         tabIndex={0}
-        onClick={onOpen}
+        onClick={press}
         onKeyDown={(e) => {
-          // Like a button: Enter or Space. preventDefault, or the rest of this key press reaches the window that
-          // has just opened (its first box) and saves it at once.
+          // Like a button: Enter or Space. preventDefault, or the rest of this key press reaches what has just
+          // opened (the window's first box, or the chat's message box) and saves or sends it at once.
           if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault();
-            onOpen();
+            press();
           }
         }}
-        aria-label={`${task.title}: open the details`}
+        aria-label={`${task.title}: ${viewer === 'owner' ? 'open the chat' : 'open the details'}`}
       >
         <span className="task-title">{task.title}</span>
         {task.description && <p className="task-desc">{task.description}</p>}
