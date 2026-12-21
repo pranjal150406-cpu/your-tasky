@@ -202,6 +202,8 @@ interface Listener {
   onMessage?: (payload: Record<string, unknown>) => void;
   /** A task's files changed (its id). */
   onFiles?: (taskId: string) => void;
+  /** Your notifications changed (a new one, or read on another device). */
+  onNotify?: () => void;
   /** Back after a break (lost connection, closed channel): something may have been missed. */
   onResync?: () => void;
 }
@@ -235,6 +237,7 @@ function connect(userId: string) {
     if (typeof taskId === 'string') listeners.forEach((l) => l.onFiles?.(taskId));
     tellListeners();
   });
+  ch.on('broadcast', { event: 'notification' }, () => listeners.forEach((l) => l.onNotify?.()));
   ch.subscribe((status, err) => {
     if (channel !== ch) return;
     if (status === REALTIME_SUBSCRIBE_STATES.SUBSCRIBED) {
@@ -308,6 +311,14 @@ export function watchTaskMessages(
  */
 export function watchTaskFiles(userId: string, onFiles: (taskId: string) => void, onResync: () => void): () => void {
   return watchChannel(userId, { onFiles, onResync });
+}
+
+/**
+ * Calls `onNotify` whenever your notifications change (a new one, or read on another device), and `onResync`
+ * when the connection is back after a break. Returns a function that stops it.
+ */
+export function watchNotifications(userId: string, onNotify: () => void, onResync: () => void): () => void {
+  return watchChannel(userId, { onNotify, onResync });
 }
 
 function watchChannel(userId: string, listener: Listener): () => void {

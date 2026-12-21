@@ -1528,6 +1528,550 @@ grant execute on function public.can_open_task_file(text), public.can_upload_tas
   public.new_task_file(uuid, text, bigint), public.task_file_added(uuid), public.remove_task_file(uuid),
   public.task_files(uuid), public.task_file_counts(uuid), public.task_file_paths(uuid[], uuid) to authenticated;
 
+-- ───────────────────────────────────────────── Notifications (Team mode, step 7) ─────
+-- The bell in the sidebar. The database writes a notification when something happens that someone should know
+-- about: a task given to you, handed in, checked; new chat messages; someone joining your team; … and reminders
+-- when a task is due within a day or is overdue (made when you open the app: my_notifications() below).
+-- You never get one for what you did yourself. Each group can be switched off in Settings (notification_settings).
+-- Like the chat, the app never reads these tables directly, only through the functions below.
+-- (Down here because it also watches the chat, and a chat line can be a file.)
+
+create table if not exists public.notifications (
+  id         uuid primary key default gen_random_uuid(),
+  user_id    uuid not null references auth.users (id) on delete cascade, -- who it's for
+  kind       text not null,
+  actor_id   uuid references auth.users (id) on delete set null, -- who did it (none for reminders)
+  actor_name text,  -- their name then: shown once you're no longer in a team together
+  team_id    uuid references public.teams (id) on delete cascade, -- a deleted team takes its notifications with it
+  team_name  text,
+  task_id    uuid references public.tasks (id) on delete cascade, -- …and so does a deleted task
+  task_title text,
+  body       text,  -- the start of a chat message, a team's old name, or its new owner's name
+  times      int not null default 1, -- chat: how many new messages (one notification a task until it's read)
+  remind_for timestamptz, -- the due date it's about
+  created_at timestamptz not null default now(),
+  read_at    timestamptz
+);
+alter table public.notifications drop constraint if exists notifications_kind_check;
+alter table public.notifications add constraint notifications_kind_check check (kind in (
+  'task_given', 'task_taken', 'task_deleted',             -- given: to the person doing a task
+  'task_started', 'task_submitted', 'task_unsubmitted',   -- progress: to the owner who gave it
+  'task_done', 'task_sent_back', 'task_reopened',         -- checked: to the person doing it
+  'task_due_changed', 'task_edited',                      -- changes: to the person doing it
+  'chat',                                                 -- chat: new messages and files
+  'due_soon', 'overdue',                                  -- reminders
+  'member_joined', 'member_left',                         -- people: to the team owner
+  'removed', 'team_handed_over', 'team_new_owner', 'team_renamed', 'team_deleted' -- teams: to the people in it
+));
+create index if not exists notifications_user_idx on public.notifications (user_id, created_at desc);
+create index if not exists notifications_actor_idx on public.notifications (actor_id);
+create index if not exists notifications_team_idx on public.notifications (team_id);
+create index if not exists notifications_task_idx on public.notifications (task_id);
+-- One unread "new messages" (or "changed") notification a task: more of them add to it.
+create unique index if not exists notifications_grouped_idx on public.notifications (user_id, task_id, kind)
+  where read_at is null and kind in ('chat', 'task_edited');
+-- A reminder comes once for each due date.
+create unique index if not exists notifications_reminder_idx on public.notifications (user_id, task_id, kind, remind_for)
+  where kind in ('due_soon', 'overdue');
+
+-- The groups you switched off in Settings (see notification_group()).
+create table if not exists public.notification_settings (
+  user_id    uuid primary key references auth.users (id) on delete cascade,
+  muted      text[] not null default '{}',
+  updated_at timestamptz not null default now()
+);
+
+alter table public.notifications enable row level security;
+alter table public.notification_settings enable row level security;
+revoke all on public.notifications, public.notification_settings from anon, authenticated;
+
+-- Which switch in Settings a kind belongs to.
+create or replace function public.notification_group(what text)
+returns text
+language sql
+immutable
+set search_path = ''
+as $$
+  select case
+    when what in ('task_given', 'task_taken', 'task_deleted') then 'given'
+    when what in ('task_started', 'task_submitted', 'task_unsubmitted') then 'progress'
+    when what in ('task_done', 'task_sent_back', 'task_reopened') then 'checked'
+    when what in ('task_due_changed', 'task_edited') then 'changes'
+    when what = 'chat' then 'chat'
+    when what = 'due_soon' then 'due_soon'
+    when what = 'overdue' then 'overdue'
+    when what in ('member_joined', 'member_left') then 'people'
+    else 'teams'
+  end;
+$$;
+
+-- Writes one notification for `recipient` (unless it's what they did themselves, or they switched its group off),
+-- and tells their open apps through their private channel, so the bell's number changes live.
+-- 'chat' and 'task_edited' add to the unread one for that task, if there is one.
+create or replace function public.send_notification(
+  recipient uuid, what text, actor uuid, team uuid, task uuid,
+  team_label text, task_label text, detail text default null, remind timestamptz default null
+)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if recipient is null or recipient is not distinct from actor then
+    return; -- nobody to tell, or they did it themselves
+  end if;
+  -- Part of a clean-up: deleting an account, a team or a task also changes other rows (memberships, tasks), and
+  -- their triggers run once it's gone. Nothing to tell then (and a notification can't point at what's gone).
+  if not exists (select 1 from auth.users u where u.id = recipient)
+     or (actor is not null and not exists (select 1 from auth.users u where u.id = actor))
+     or (team is not null and not exists (select 1 from public.teams tm where tm.id = team))
+     or (task is not null and not exists (select 1 from public.tasks tk where tk.id = task)) then
+    return;
+  end if;
+  if exists (
+    select 1 from public.notification_settings s
+    where s.user_id = recipient and public.notification_group(what) = any (s.muted)
+  ) then
+    return; -- switched off in their Settings
+  end if;
+  insert into public.notifications as n
+    (user_id, kind, actor_id, actor_name, team_id, team_name, task_id, task_title, body, remind_for)
+  values
+    (recipient, what, actor, (select p.name from public.profiles p where p.id = actor),
+     team, team_label, task, task_label, left(detail, 160), remind)
+  on conflict (user_id, task_id, kind) where read_at is null and kind in ('chat', 'task_edited')
+  do update set
+    times = n.times + 1, actor_id = excluded.actor_id, actor_name = excluded.actor_name,
+    team_name = excluded.team_name, task_title = excluded.task_title, body = excluded.body,
+    remind_for = excluded.remind_for, created_at = now();
+  begin
+    perform realtime.send(jsonb_build_object('kind', what), 'notification', 'tasks:' || recipient::text, true);
+  exception when others then
+    null; -- Realtime isn't there: the bell loads again when you come back to the app
+  end;
+end;
+$$;
+
+-- Team tasks: given, taken off someone, deleted; started, handed in, checked; due date or details changed.
+create or replace function public.tasks_notify()
+returns trigger
+language plpgsql
+security definer -- writes notifications, reads team names
+set search_path = ''
+as $$
+declare
+  me uuid := (select auth.uid());
+  team uuid := coalesce(new.team_id, old.team_id);
+  team_label text;
+  doer uuid;
+  what text;
+begin
+  -- Not for: changes made in the Supabase dashboard (nobody logged in), changes made by another trigger, or
+  -- personal tasks. (Tasks changed by deleting a team or an account: send_notification() skips those.)
+  if me is null or pg_trigger_depth() > 1 or team is null then
+    return null;
+  end if;
+  team_label := (select tm.name from public.teams tm where tm.id = team);
+
+  if tg_op = 'INSERT' then
+    perform public.send_notification(new.assignee_id, 'task_given', me, team, new.id, team_label, new.title, null, new.due_date);
+    return null;
+  end if;
+
+  -- The person doing it, if they're still in the team (someone who left gets nothing more about it).
+  doer := (select m.user_id from public.team_members m where m.team_id = team and m.user_id = old.assignee_id);
+
+  if tg_op = 'DELETE' then
+    if old.status <> 'done' then
+      -- No link to the task (it's gone): only its name.
+      perform public.send_notification(doer, 'task_deleted', me, team, null, team_label, old.title);
+    end if;
+    return null;
+  end if;
+
+  -- An update.
+  if new.user_id is distinct from old.user_id then
+    return null; -- the team was handed over, and its tasks with it (that has a notification of its own)
+  end if;
+  if new.assignee_id is distinct from old.assignee_id then
+    perform public.send_notification(new.assignee_id, 'task_given', me, team, new.id, team_label, new.title, null, new.due_date);
+    perform public.send_notification(doer, 'task_taken', me, team, new.id, team_label, old.title);
+    return null;
+  end if;
+
+  if new.status is distinct from old.status then
+    what := null;
+    if me = new.user_id then
+      -- The owner checked it.
+      if new.status = 'done' then
+        what := 'task_done';
+      elsif old.status = 'done' then
+        what := 'task_reopened';
+      elsif old.status = 'submitted' then
+        what := 'task_sent_back';
+      end if;
+      if what is not null then
+        perform public.send_notification(doer, what, me, team, new.id, team_label, new.title);
+      end if;
+    else
+      -- The person doing it moved it along.
+      if new.status = 'submitted' then
+        what := 'task_submitted';
+      elsif old.status = 'submitted' then
+        what := 'task_unsubmitted';
+      elsif old.status = 'todo' and new.status = 'in_progress' then
+        what := 'task_started';
+      end if;
+      if what is not null then
+        perform public.send_notification(new.user_id, what, me, team, new.id, team_label, new.title);
+      end if;
+    end if;
+  end if;
+
+  -- The owner changed it (not worth telling once it's done).
+  if me = new.user_id and new.status <> 'done' then
+    if new.due_date is distinct from old.due_date then
+      perform public.send_notification(doer, 'task_due_changed', me, team, new.id, team_label, new.title, null, new.due_date);
+    elsif new.title is distinct from old.title or new.description is distinct from old.description
+          or new.priority is distinct from old.priority or new.start_date is distinct from old.start_date then
+      perform public.send_notification(doer, 'task_edited', me, team, new.id, team_label, new.title);
+    end if;
+  end if;
+  return null;
+end;
+$$;
+
+drop trigger if exists tasks_notify on public.tasks;
+create trigger tasks_notify
+  after insert or update or delete on public.tasks
+  for each row execute function public.tasks_notify();
+
+-- Teams: someone joins or leaves (to the owner); someone is removed (to them).
+create or replace function public.team_members_notify()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  me uuid := (select auth.uid());
+  t record;
+begin
+  if me is null or pg_trigger_depth() > 1 then
+    return null; -- the dashboard, or a team / account being deleted
+  end if;
+  if tg_op = 'INSERT' then
+    if new.role = 'member' then
+      select tm.owner_id, tm.name into t from public.teams tm where tm.id = new.team_id;
+      perform public.send_notification(t.owner_id, 'member_joined', new.user_id, new.team_id, null, t.name, null);
+    end if;
+    return null;
+  end if;
+  select tm.owner_id, tm.name into t from public.teams tm where tm.id = old.team_id;
+  if not found then
+    return null;
+  end if;
+  if old.user_id = me then
+    perform public.send_notification(t.owner_id, 'member_left', me, old.team_id, null, t.name, null);
+  else
+    perform public.send_notification(old.user_id, 'removed', me, old.team_id, null, t.name, null);
+  end if;
+  return null;
+end;
+$$;
+
+drop trigger if exists team_members_notify on public.team_members;
+create trigger team_members_notify
+  after insert or delete on public.team_members
+  for each row execute function public.team_members_notify();
+
+-- Teams: handed over, renamed (after the change), deleted (before, while its people are still in it).
+create or replace function public.teams_notify()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  me uuid := (select auth.uid());
+  person uuid;
+  new_owner_name text;
+begin
+  if me is null or pg_trigger_depth() > 1 then
+    if tg_op = 'DELETE' then return old; end if;
+    return new;
+  end if;
+
+  if tg_op = 'DELETE' then
+    for person in select m.user_id from public.team_members m where m.team_id = old.id loop
+      perform public.send_notification(person, 'team_deleted', me, null, null, old.name, null);
+    end loop;
+    return old; -- (a "before" trigger: returning nothing would stop the delete)
+  end if;
+
+  if new.owner_id is distinct from old.owner_id then
+    new_owner_name := (select p.name from public.profiles p where p.id = new.owner_id);
+    for person in select m.user_id from public.team_members m where m.team_id = new.id loop
+      if person = new.owner_id then
+        perform public.send_notification(person, 'team_handed_over', me, new.id, null, new.name, null);
+      else
+        perform public.send_notification(person, 'team_new_owner', me, new.id, null, new.name, null, new_owner_name);
+      end if;
+    end loop;
+  end if;
+  if new.name is distinct from old.name then
+    for person in select m.user_id from public.team_members m where m.team_id = new.id loop
+      perform public.send_notification(person, 'team_renamed', me, new.id, null, new.name, null, old.name);
+    end loop;
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists teams_notify_change on public.teams;
+create trigger teams_notify_change
+  after update on public.teams
+  for each row execute function public.teams_notify();
+drop trigger if exists teams_notify_delete on public.teams;
+create trigger teams_notify_delete
+  before delete on public.teams
+  for each row execute function public.teams_notify();
+
+-- Chat: a new message (or file) for the owner and the person doing the task, whoever didn't write it.
+create or replace function public.task_messages_notify()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  t record;
+  preview text := case when new.kind = 'file' then '📎 ' || new.body else new.body end;
+begin
+  select tk.user_id, tk.assignee_id, tk.team_id, tk.title, tm.name as team_name into t
+  from public.tasks tk
+  join public.teams tm on tm.id = tk.team_id
+  where tk.id = new.task_id;
+  if not found then
+    return null;
+  end if;
+  perform public.send_notification(t.user_id, 'chat', new.sender_id, t.team_id, new.task_id, t.team_name, t.title, preview);
+  -- The person doing it: only their own conversation, and only while they're in the team.
+  if new.member_id = t.assignee_id
+     and exists (select 1 from public.team_members m where m.team_id = t.team_id and m.user_id = new.member_id) then
+    perform public.send_notification(new.member_id, 'chat', new.sender_id, t.team_id, new.task_id, t.team_name, t.title, preview);
+  end if;
+  return null;
+end;
+$$;
+
+drop trigger if exists task_messages_notify on public.task_messages;
+create trigger task_messages_notify
+  after insert on public.task_messages
+  for each row execute function public.task_messages_notify();
+
+-- Reading a task's chat also marks its "new messages" notification read (and tells your other open apps).
+create or replace function public.task_chat_reads_notify()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  update public.notifications n set read_at = now()
+  where n.user_id = new.user_id and n.task_id = new.task_id and n.kind = 'chat' and n.read_at is null;
+  if found then
+    begin
+      perform realtime.send(jsonb_build_object('read', true), 'notification', 'tasks:' || new.user_id::text, true);
+    exception when others then
+      null;
+    end;
+  end if;
+  return null;
+end;
+$$;
+
+drop trigger if exists task_chat_reads_notify on public.task_chat_reads;
+create trigger task_chat_reads_notify
+  after insert or update on public.task_chat_reads
+  for each row execute function public.task_chat_reads_notify();
+
+-- The bell: your newest notifications (50), newest first, with the names as they are now (or as they were, for a
+-- team you've left or a task that isn't yours any more), and how many you haven't read (`unread`, on every row).
+-- task_open / team_open: whether the app can take you there. task_personal: a task of your own (Personal mode).
+-- First it adds the reminders that are due: "due soon" (within a day) for the tasks you do, your own ones too,
+-- and "overdue" (up to a week late) for those and for the tasks you gave. Each comes once per due date; one that no
+-- longer applies (the task is done, handed in, has a new due date) is marked read. Old ones go: read ones after
+-- 60 days, and anything past your newest 200.
+drop function if exists public.my_notifications(int);
+create function public.my_notifications(max_rows int default 50)
+returns table (
+  id uuid, kind text, actor_id uuid, actor_name text, team_id uuid, team_name text, task_id uuid, task_title text,
+  body text, times int, remind_for timestamptz, created_at timestamptz, read_at timestamptz,
+  task_open boolean, task_personal boolean, team_open boolean, unread int
+)
+language plpgsql
+security definer
+set search_path = ''
+as $$
+#variable_conflict use_column
+declare
+  me uuid := (select auth.uid());
+  switched_off text[];
+begin
+  if me is null then
+    raise exception 'Please log in first.';
+  end if;
+  switched_off := coalesce((select s.muted from public.notification_settings s where s.user_id = me), '{}');
+
+  if not 'due_soon' = any (switched_off) then
+    insert into public.notifications as n (user_id, kind, team_id, team_name, task_id, task_title, remind_for, created_at)
+    select me, 'due_soon', t.team_id, tm.name, t.id, t.title, t.due_date, greatest(t.due_date - interval '1 day', t.created_at)
+    from public.tasks t
+    left join public.teams tm on tm.id = t.team_id
+    where t.status in ('todo', 'in_progress')
+      and t.due_date > now() and t.due_date <= now() + interval '1 day'
+      and ((t.team_id is null and t.user_id = me)
+           or (t.team_id is not null and t.assignee_id = me
+               and exists (select 1 from public.team_members m where m.team_id = t.team_id and m.user_id = me)))
+    on conflict (user_id, task_id, kind, remind_for) where kind in ('due_soon', 'overdue') do nothing;
+  end if;
+
+  if not 'overdue' = any (switched_off) then
+    insert into public.notifications as n
+      (user_id, kind, actor_id, actor_name, team_id, team_name, task_id, task_title, remind_for, created_at)
+    select me, 'overdue', p.id, p.name, t.team_id, tm.name, t.id, t.title, t.due_date, t.due_date
+    from public.tasks t
+    left join public.teams tm on tm.id = t.team_id
+    -- For a task you gave: who's doing it ("Book the hall (Mamba) is overdue").
+    left join public.profiles p on p.id = t.assignee_id and t.team_id is not null and t.user_id = me
+    where t.status in ('todo', 'in_progress')
+      and t.due_date <= now() and t.due_date > now() - interval '7 days'
+      and ((t.team_id is null and t.user_id = me)
+           or (t.team_id is not null and t.user_id = me and t.assignee_id is not null)
+           or (t.team_id is not null and t.assignee_id = me
+               and exists (select 1 from public.team_members m where m.team_id = t.team_id and m.user_id = me)))
+    on conflict (user_id, task_id, kind, remind_for) where kind in ('due_soon', 'overdue') do nothing;
+  end if;
+
+  update public.notifications n set read_at = now()
+  where n.user_id = me and n.read_at is null and n.kind in ('due_soon', 'overdue')
+    and ((n.kind = 'due_soon' and n.remind_for <= now()) -- it's overdue now (that one says so)
+         or not exists (
+           select 1 from public.tasks t
+           where t.id = n.task_id and t.status in ('todo', 'in_progress') and t.due_date = n.remind_for
+             and (t.user_id = me or t.assignee_id = me)
+         ));
+
+  delete from public.notifications n
+  where n.user_id = me
+    and ((n.read_at is not null and n.created_at < now() - interval '60 days')
+         or n.id in (
+           select x.id from public.notifications x where x.user_id = me
+           order by x.created_at desc, x.id desc offset 200
+         ));
+
+  return query
+  select n.id, n.kind, n.actor_id,
+    coalesce(case when n.actor_id is not null and public.shares_team_with(n.actor_id) then p.name end, n.actor_name,
+             case when n.actor_id is not null then 'Someone' end), -- (reminders have nobody)
+    n.team_id,
+    coalesce(case when o.team_open then tm.name end, n.team_name),
+    n.task_id,
+    coalesce(case when o.task_open then t.title end, n.task_title),
+    n.body, n.times, n.remind_for, n.created_at, n.read_at,
+    o.task_open, coalesce(o.task_open and t.team_id is null, false), o.team_open,
+    (select count(*)::int from public.notifications u where u.user_id = me and u.read_at is null)
+  from public.notifications n
+  left join public.tasks t on t.id = n.task_id
+  left join public.teams tm on tm.id = n.team_id
+  left join public.profiles p on p.id = n.actor_id
+  cross join lateral (
+    select
+      coalesce(t.id is not null and (
+        (t.team_id is null and t.user_id = me)
+        or (t.team_id is not null and (t.user_id = me or t.assignee_id = me)
+            and exists (select 1 from public.team_members m where m.team_id = t.team_id and m.user_id = me))
+      ), false) as task_open,
+      exists (select 1 from public.team_members m where m.team_id = tm.id and m.user_id = me) as team_open
+  ) o
+  where n.user_id = me
+  order by n.created_at desc, n.id desc
+  limit least(greatest(coalesce(max_rows, 50), 1), 100);
+end;
+$$;
+
+-- Marks notifications read: the ones listed, or all of yours (no list). Your other open apps hear about it.
+create or replace function public.read_notifications(ids uuid[] default null)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  me uuid := (select auth.uid());
+begin
+  if me is null then
+    raise exception 'Please log in first.';
+  end if;
+  update public.notifications n set read_at = now()
+  where n.user_id = me and n.read_at is null and (ids is null or n.id = any (ids));
+  if found then
+    begin
+      perform realtime.send(jsonb_build_object('read', true), 'notification', 'tasks:' || me::text, true);
+    exception when others then
+      null;
+    end;
+  end if;
+end;
+$$;
+
+-- Your switches in Settings: the groups you turned off.
+create or replace function public.notification_prefs()
+returns text[]
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select coalesce((select s.muted from public.notification_settings s where s.user_id = (select auth.uid())), '{}');
+$$;
+
+-- Saves them (the whole list of groups to turn off). Returns what was saved.
+create or replace function public.set_notification_prefs(groups text[])
+returns text[]
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  me uuid := (select auth.uid());
+  clean text[];
+begin
+  if me is null then
+    raise exception 'Please log in first.';
+  end if;
+  select coalesce(array_agg(distinct g order by g), '{}') into clean from unnest(coalesce(groups, '{}')) as g;
+  if exists (
+    select 1 from unnest(clean) as g
+    where g not in ('given', 'progress', 'checked', 'changes', 'chat', 'due_soon', 'overdue', 'people', 'teams')
+  ) then
+    raise exception 'That isn’t a notification setting.';
+  end if;
+  insert into public.notification_settings as s (user_id, muted) values (me, clean)
+  on conflict (user_id) do update set muted = excluded.muted, updated_at = now();
+  return clean;
+end;
+$$;
+
+revoke execute on function public.notification_group(text),
+  public.send_notification(uuid, text, uuid, uuid, uuid, text, text, text, timestamptz) from public, anon, authenticated;
+revoke execute on function public.my_notifications(int), public.read_notifications(uuid[]),
+  public.notification_prefs(), public.set_notification_prefs(text[]) from public, anon;
+grant execute on function public.my_notifications(int), public.read_notifications(uuid[]),
+  public.notification_prefs(), public.set_notification_prefs(text[]) to authenticated;
+
 -- The newest message in a task's chat that you can read (the owner: any; the member: their own conversation and
 -- the ones shared with them), for the list of chats on the chat page: when, the start of it, and who wrote it.
 -- (Down here, not with the chat, because it reads `kind`, which the files part adds to task_messages.)

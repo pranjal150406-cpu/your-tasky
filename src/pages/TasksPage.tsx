@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useMatch, useNavigate, useSearchParams } from 'react-router-dom';
 import ChatPage from '../components/ChatPage';
 import { modeOf, type Mode } from '../components/ModeSwitch';
+import NotificationBell from '../components/NotificationBell';
 import SaveAccountModal from '../components/SaveAccountModal';
 import SettingsPage from '../components/SettingsPage';
 import Sidebar, { VIEWS, type TeamTaskCounts } from '../components/Sidebar';
@@ -19,6 +20,7 @@ import ThemeToggle from '../components/ThemeToggle';
 import { PRIORITIES, PRIORITY_LABELS, STATUSES, STATUS_LABELS } from '../constants';
 import { useAuth } from '../context/AuthContext';
 import { useMediaQuery } from '../hooks/useMediaQuery';
+import { useNotifications } from '../hooks/useNotifications';
 import { useNow } from '../hooks/useNow';
 import { useScrollLock } from '../hooks/useScrollLock';
 import { useAnnounceOnline } from '../hooks/usePresence';
@@ -26,10 +28,12 @@ import { useTasks } from '../hooks/useTasks';
 import { useTeamTasks } from '../hooks/useTeamTasks';
 import { useTeams } from '../hooks/useTeams';
 import { addFiles } from '../services/fileUploads';
+import { notificationService } from '../services/notifications';
 import type { TeamTaskChanges } from '../services/teamTasks';
 import { teamService } from '../services/teams';
-import type { Priority, Task, TaskInput, TaskStatus, TeamTask, User } from '../types';
+import type { AppNotification, Priority, Task, TaskInput, TaskStatus, TeamTask, User } from '../types';
 import { greeting } from '../utils/dates';
+import { targetOf } from '../utils/notifications';
 import { matchesView, sortTasks, type SortKey, type View } from '../utils/taskFilters';
 import { teamTaskState } from '../utils/teamTasks';
 
@@ -151,6 +155,22 @@ export default function TasksPage({ user }: { user: User }) {
   // Once a chat is marked read, load the tasks again, so its number goes (also without live updates).
   const onChatRead = () => void reloadTeamTasks();
 
+  // The bell's notifications (live while you're in a team; reminders for your own tasks too).
+  const notes = useNotifications(user.id, inTeams);
+  // A team task picked in the bell that isn't in the list yet (just given): opens once it loads.
+  const [taskToOpen, setTaskToOpen] = useState<string | null>(null);
+  useEffect(() => {
+    if (!taskToOpen) return;
+    const task = teamTasks?.find((t) => t.id === taskToOpen);
+    if (task) {
+      setTeamWindow({ kind: 'task', id: task.id, opened: task });
+      setTaskToOpen(null);
+      return;
+    }
+    const giveUp = setTimeout(() => setTaskToOpen(null), 10_000); // it never came (deleted meanwhile)
+    return () => clearTimeout(giveUp);
+  }, [taskToOpen, teamTasks]);
+
   const [view, setView] = useState<View>('all');
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<TaskStatus | 'any'>('any');
@@ -170,6 +190,42 @@ export default function TasksPage({ user }: { user: User }) {
 
   // Pressing the tick: close the drawer on phones, tuck the sidebar away on desktop.
   const hideSidebar = () => (isMobile ? setSidebarOpen(false) : setSidebarCollapsed(true));
+
+  // A notification pressed in the bell: go to what it's about.
+  const openNotification = (n: AppNotification) => {
+    const target = targetOf(n);
+    if (!target) return;
+    setSidebarOpen(false);
+    setModalTask(null);
+    setTeamWindow(null);
+    switch (target.to) {
+      case 'chat':
+        navigate(`/team/${target.teamId}?chat=${target.taskId}`, { state: { chatOpened: true } satisfies ChatState });
+        break;
+      case 'task': {
+        navigate(`/team/${target.teamId}`);
+        const task = teamTasks?.find((t) => t.id === target.taskId);
+        if (task) setTeamWindow({ kind: 'task', id: task.id, opened: task });
+        else {
+          setTaskToOpen(target.taskId);
+          void reloadTeamTasks();
+        }
+        break;
+      }
+      case 'personal-task': {
+        navigate('/');
+        const task = tasks.find((t) => t.id === target.taskId);
+        if (task) setModalTask(task);
+        break;
+      }
+      case 'members':
+        navigate(`/team/${target.teamId}/members`);
+        break;
+      case 'team':
+        navigate(`/team/${target.teamId}`);
+        break;
+    }
+  };
 
   // Ticks every minute, so tasks turn overdue (and counts update) without a refresh.
   const now = useNow();
@@ -250,7 +306,8 @@ export default function TasksPage({ user }: { user: User }) {
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement;
       const typing = el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable;
-      const windowOpen = modalTask || savingAccount || newTeamOpen || teamWindow || chatTaskId;
+      // (The bell's list too: it lives in the sidebar, so it's looked for on the page.)
+      const windowOpen = modalTask || savingAccount || newTeamOpen || teamWindow || chatTaskId || document.querySelector('.notif-panel');
       if (!typing && !windowOpen && e.key.toLowerCase() === 'n' && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault();
         if (mode === 'personal') setModalTask('new');
@@ -293,6 +350,8 @@ export default function TasksPage({ user }: { user: User }) {
   const firstName = user.name.split(' ')[0];
   const today = new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
   const filtersActive = search || (showStatusFilter && statusFilter !== 'any') || priorityFilter !== 'any';
+  // The bell is in the sidebar: while it's out of sight, the tick (computers) or the menu button (phones) has a dot.
+  const newNotes = notes.unread ? `${notes.unread} new notification${notes.unread === 1 ? '' : 's'}` : '';
 
   return (
     <div className={`app-shell ${!isMobile && sidebarCollapsed ? 'sidebar-collapsed' : ''}`}>
@@ -301,12 +360,13 @@ export default function TasksPage({ user }: { user: User }) {
         <button
           className={`logo-mark sidebar-reveal ${sidebarCollapsed ? 'show' : ''}`}
           onClick={() => setSidebarCollapsed(false)}
-          aria-label="Show sidebar"
-          title="Show sidebar"
+          aria-label={newNotes ? `Show sidebar (${newNotes})` : 'Show sidebar'}
+          title={newNotes ? `Show sidebar (${newNotes})` : 'Show sidebar'}
           tabIndex={sidebarCollapsed ? 0 : -1}
         >
           <Check size={16} strokeWidth={3} className="icon-default" />
           <ChevronsRight size={17} strokeWidth={2.5} className="icon-hover" />
+          {notes.unread > 0 && <span className="bell-dot" aria-hidden="true" />}
         </button>
       )}
       <Sidebar
@@ -328,6 +388,7 @@ export default function TasksPage({ user }: { user: User }) {
         onClose={() => setSidebarOpen(false)}
         onHide={hideSidebar}
         onSignOut={handleSignOut}
+        bell={notificationService ? <NotificationBell notes={notes} onPick={openNotification} settingsPath={settingsPath} /> : undefined}
       />
 
       {/* Light/dark button in the top-right corner, like on the log-in page. It sits outside <main>
@@ -338,8 +399,9 @@ export default function TasksPage({ user }: { user: User }) {
       <main className="main" inert={Boolean(chatTask)}>
         <header className="page-header">
           {isMobile && (
-            <button className="icon-btn" onClick={() => setSidebarOpen(true)} aria-label="Open menu">
+            <button className="icon-btn menu-btn" onClick={() => setSidebarOpen(true)} aria-label={newNotes ? `Open menu (${newNotes})` : 'Open menu'}>
               <Menu size={20} />
+              {notes.unread > 0 && <span className="bell-dot" aria-hidden="true" />}
             </button>
           )}
           <div className="page-heading">

@@ -4346,3 +4346,302 @@ button.chat-file:hover {
   .viewer { animation: none; }
   .file-progress > span { transition: none; }
 }
+
+/* ───────── Notifications (Team mode step 7) ───────── */
+/* The bell, next to "Your Tasky" in the sidebar, with the number of new ones. */
+.bell-btn {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: background-color 0.15s, color 0.15s, border-color 0.15s;
+}
+.bell-btn:hover,
+.bell-btn.active {
+  background: var(--accent-soft);
+  border-color: rgba(255, 255, 255, 0.32);
+  color: var(--text);
+}
+.bell-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.bell-count {
+  position: absolute;
+  top: -6px;
+  right: -7px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #ff3d63;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+  box-shadow: 0 2px 6px rgba(255, 61, 99, 0.45);
+  animation: online-pop 0.3s cubic-bezier(0.3, 1.5, 0.5, 1);
+}
+/* While the bell is out of sight: a dot on the tick (sidebar tucked away) or on the phone's menu button. */
+.menu-btn {
+  position: relative;
+}
+.bell-dot {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: #ff3d63;
+  box-shadow: 0 0 0 2px var(--bg, #ffffff);
+  pointer-events: none;
+  animation: online-pop 0.3s cubic-bezier(0.3, 1.5, 0.5, 1);
+}
+.menu-btn .bell-dot {
+  top: 4px;
+  right: 4px;
+}
+
+/* The list: beside the sidebar on computers, the whole screen on phones. Over the chat page (35) and the
+   phone menu (40); under windows (50), which a notification can open. */
+.notif-panel {
+  position: fixed;
+  top: 14px;
+  left: 270px;
+  z-index: 48;
+  display: flex;
+  flex-direction: column;
+  width: min(390px, calc(100vw - 290px));
+  max-height: calc(100dvh - 28px);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  box-shadow: var(--shadow-lg);
+  overflow: hidden;
+  outline: none;
+  animation: notif-in 0.16s ease;
+}
+@keyframes notif-in {
+  from { opacity: 0; transform: translateX(-8px); }
+}
+.notif-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 56px;
+  padding: 10px 10px 10px 18px;
+  border-bottom: 1px solid var(--border);
+}
+.notif-head h2 {
+  flex: 1;
+  margin: 0;
+  font-size: 16px;
+}
+.notif-back {
+  display: none;
+}
+.notif-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.notif-list {
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+}
+.notif-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  width: 100%;
+  padding: 10px;
+  border: none;
+  border-radius: 12px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 13.5px;
+  line-height: 1.42;
+  text-align: left;
+}
+button.notif-item {
+  cursor: pointer;
+  transition: background-color 0.15s;
+}
+button.notif-item:hover {
+  background: var(--surface-2);
+}
+button.notif-item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.notif-item.new {
+  background: var(--accent-soft);
+}
+.notif-item.new:hover {
+  background: color-mix(in srgb, var(--accent-soft), var(--accent) 8%);
+}
+.notif-icon {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+}
+.notif-icon.soon {
+  background: var(--amber-soft);
+  color: var(--amber);
+}
+.notif-icon.late {
+  background: var(--red-soft);
+  color: var(--red);
+}
+.notif-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.notif-says {
+  overflow-wrap: anywhere;
+}
+.notif-says b {
+  font-weight: 650;
+}
+.notif-when {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.notif-dot {
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  margin-top: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.notif-loading {
+  display: grid;
+  place-items: center;
+  padding: 36px;
+}
+.notif-empty {
+  padding: 36px 30px 40px;
+  text-align: center;
+}
+.notif-empty-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  margin-bottom: 10px;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.notif-empty-title {
+  margin: 0 0 4px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.notif-empty-text {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+.notif-note {
+  margin: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--amber-soft);
+  font-size: 13px;
+  line-height: 1.45;
+}
+@media (max-width: 860px) {
+  .notif-panel {
+    inset: 0;
+    width: auto;
+    max-height: none;
+    padding-top: env(safe-area-inset-top);
+    border: none;
+    border-radius: 0;
+    animation-name: notif-in-phone;
+  }
+  .notif-head {
+    padding-left: 8px;
+  }
+  .notif-back {
+    display: inline-grid;
+  }
+  .notif-item {
+    font-size: 14px;
+  }
+}
+@keyframes notif-in-phone {
+  from { opacity: 0; transform: translateY(12px); }
+}
+
+/* Settings → Notifications: a switch for each kind. Opened from the bell's gear, it scrolls to the top, with room above. */
+#notifications {
+  scroll-margin-top: 20px;
+}
+.notif-settings {
+  margin-top: 14px;
+}
+.notif-settings-heading {
+  margin: 0 0 2px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-subtle);
+}
+.notif-settings-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.notif-setting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 11px 0;
+}
+.notif-setting + .notif-setting {
+  border-top: 1px solid var(--border);
+}
+.notif-setting-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.notif-setting-label {
+  font-size: 14px;
+  font-weight: 600;
+}
+.settings-loading {
+  display: grid;
+  place-items: center;
+  padding: 20px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .bell-count,
+  .bell-dot,
+  .notif-panel { animation: none; }
+}

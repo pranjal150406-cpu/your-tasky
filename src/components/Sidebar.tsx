@@ -1,4 +1,5 @@
 import { CalendarDays, CircleAlert, CircleCheckBig, Crown, Inbox, LayoutGrid, ListTodo, LogOut, Plus, Send, Settings, SunMedium, UsersRound, type LucideIcon } from 'lucide-react';
+import type { ReactNode } from 'react';
 import { Link, NavLink } from 'react-router-dom';
 import type { Team, User } from '../types';
 import type { View } from '../utils/taskFilters';
@@ -60,15 +61,18 @@ interface Props {
   /** Where your name at the bottom leads: Settings, in the current mode. */
   settingsPath: string;
   onSignOut: () => void;
+  /** The notifications bell, next to "Your Tasky" (none without cloud accounts). */
+  bell?: ReactNode;
 }
 
-export default function Sidebar({ user, mode, view, counts, teams, onNewTeam, teamCounts, open, collapsed = false, onSelect, onClose, onHide, onSettings, settingsPath, onSignOut }: Props) {
+export default function Sidebar({ user, mode, view, counts, teams, onNewTeam, teamCounts, open, collapsed = false, onSelect, onClose, onHide, onSettings, settingsPath, onSignOut, bell }: Props) {
   return (
     <>
       <div className={`sidebar-backdrop ${open ? 'show' : ''}`} onClick={onClose} />
       <aside className={`sidebar ${open ? 'open' : ''} ${collapsed ? 'collapsed' : ''}`} inert={collapsed}>
         <div className="sidebar-header">
           <Logo onMarkClick={onHide} />
+          {bell}
         </div>
 
         <ModeSwitch mode={mode} onSwitch={onClose} teamUnread={teamCounts.unreadToMe + teamCounts.unreadByMe} />

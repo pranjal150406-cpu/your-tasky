@@ -172,3 +172,57 @@ export interface InvitePreview {
   /** You're already in this team. */
   joined: boolean;
 }
+
+/** What a notification is about (see "Notifications" in supabase/schema.sql). */
+export type NotificationKind =
+  | 'task_given'
+  | 'task_taken'
+  | 'task_deleted'
+  | 'task_started'
+  | 'task_submitted'
+  | 'task_unsubmitted'
+  | 'task_done'
+  | 'task_sent_back'
+  | 'task_reopened'
+  | 'task_due_changed'
+  | 'task_edited'
+  | 'chat'
+  | 'due_soon'
+  | 'overdue'
+  | 'member_joined'
+  | 'member_left'
+  | 'removed'
+  | 'team_handed_over'
+  | 'team_new_owner'
+  | 'team_renamed'
+  | 'team_deleted';
+
+/** One line in the bell's list. (Not called Notification: that's the browser's own pop-up notifications.) */
+export interface AppNotification {
+  id: string;
+  kind: NotificationKind;
+  /** Who did it (null for reminders, and once their account is deleted). */
+  actorId: string | null;
+  actorName: string | null;
+  teamId: string | null;
+  teamName: string | null;
+  taskId: string | null;
+  taskTitle: string | null;
+  /** The start of a chat message ("📎 name" for a file), a team's old name, or its new owner's name. */
+  body: string | null;
+  /** Chat: how many new messages; task_edited: how many changes. */
+  times: number;
+  /** The due date it's about (reminders, a new due date, a task given). */
+  remindFor: string | null;
+  createdAt: string;
+  read: boolean;
+  /** The app can open the task (it's still yours, or given to you, and you're in its team). */
+  taskOpen: boolean;
+  /** …and it's one of your own tasks (Personal mode). */
+  taskPersonal: boolean;
+  /** You're in the team it's about. */
+  teamOpen: boolean;
+}
+
+/** A switch in Settings → Notifications (see notification_group() in supabase/schema.sql). */
+export type NotificationGroup = 'given' | 'progress' | 'checked' | 'changes' | 'chat' | 'due_soon' | 'overdue' | 'people' | 'teams';

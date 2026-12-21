@@ -56,3 +56,23 @@ export function greeting(): string {
   if (h < 18) return 'Good afternoon';
   return 'Good evening';
 }
+
+/** How long ago, for notifications: "Just now", "5 min ago", "3 h ago", "Yesterday", "Mon", "15 Dec". */
+export function timeAgo(iso: string, now: number = Date.now()): string {
+  const d = new Date(iso);
+  const mins = Math.floor((now - d.getTime()) / 60_000);
+  if (mins < 1) return 'Just now';
+  if (mins < 60) return `${mins} min ago`;
+  const days = Math.round((startOfDay(new Date(now)).getTime() - startOfDay(d).getTime()) / DAY_MS);
+  if (days <= 0 || mins < 6 * 60) return `${Math.floor(mins / 60)} h ago`;
+  if (days === 1) return 'Yesterday';
+  if (days < 7) return d.toLocaleDateString(undefined, { weekday: 'short' });
+  const sameYear = d.getFullYear() === new Date(now).getFullYear();
+  return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', ...(sameYear ? {} : { year: 'numeric' }) });
+}
+
+/** A due date inside a sentence: "today, 5:00 pm", "tomorrow, 9:00 am", "26 Dec, 9:00 am". */
+export function dueWhen(iso: string): string {
+  const s = formatDateTime(iso);
+  return /^(Today|Tomorrow|Yesterday)\b/.test(s) ? s[0].toLowerCase() + s.slice(1) : s;
+}

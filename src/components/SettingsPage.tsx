@@ -1,13 +1,15 @@
-import { ArrowRight, Check, KeyRound, LogOut, Mail, MonitorSmartphone, Moon, Palette, ShieldCheck, Sun, Trash2, UserRound, X } from 'lucide-react';
+import { ArrowRight, Bell, Check, KeyRound, LogOut, Mail, MonitorSmartphone, Moon, Palette, ShieldCheck, Sun, Trash2, UserRound, X } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { NAME_MAX } from '../constants';
 import { useAuth } from '../context/AuthContext';
 import { useTheme, type ThemeChoice } from '../context/ThemeContext';
+import { notificationService, NotificationsMissingError } from '../services/notifications';
 import { teamService } from '../services/teams';
-import type { Team, User } from '../types';
+import type { NotificationGroup, Team, User } from '../types';
 import { circleReveal } from '../utils/circleReveal';
 import { shake } from '../utils/dom';
+import { NOTIFICATION_SWITCHES } from '../utils/notifications';
 import Avatar, { initials } from './Avatar';
 import FieldMessage from './FieldMessage';
 import GoogleIcon from './GoogleIcon';
@@ -24,12 +26,19 @@ interface Props {
   onSaveAccount: () => void;
 }
 
-/** Settings: your profile, the look, your password, logging out everywhere, and deleting the account. */
+/** Settings: your profile, the look, notifications, your password, logging out everywhere, and deleting the account. */
 export default function SettingsPage({ user, teams, onSaveAccount }: Props) {
+  // Opened from the bell's gear (…/settings#notifications): go to that part.
+  const { hash } = useLocation();
+  useEffect(() => {
+    if (hash === '#notifications') document.getElementById('notifications')?.scrollIntoView({ block: 'start' });
+  }, [hash]);
+
   return (
     <div className="team-home settings">
       <ProfileCard user={user} />
       <AppearanceCard />
+      {notificationService && <NotificationsCard />}
       <PasswordCard user={user} onSaveAccount={onSaveAccount} />
       {!user.isGuest && <SessionsCard />}
       <DeleteCard user={user} teams={teams} />
@@ -37,10 +46,10 @@ export default function SettingsPage({ user, teams, onSaveAccount }: Props) {
   );
 }
 
-/** One card with a title. */
-function Card({ id, icon, title, danger, children }: { id: string; icon: ReactNode; title: string; danger?: boolean; children: ReactNode }) {
+/** One card with a title. `anchor`: its id in the web address (…/settings#anchor). */
+function Card({ id, anchor, icon, title, danger, children }: { id: string; anchor?: string; icon: ReactNode; title: string; danger?: boolean; children: ReactNode }) {
   return (
-    <section className={`team-card settings-card ${danger ? 'settings-danger' : ''}`} aria-labelledby={id}>
+    <section id={anchor} className={`team-card settings-card ${danger ? 'settings-danger' : ''}`} aria-labelledby={id}>
       <h2 id={id} className="team-card-title">
         {icon}
         <span>{title}</span>
@@ -230,6 +239,96 @@ function AppearanceCard() {
           ? `Follows your phone’s or computer’s own light/dark setting (${theme} right now), and changes with it.`
           : 'Match my device follows your phone’s or computer’s own light/dark setting. The round button at the top right switches too.'}
       </p>
+    </Card>
+  );
+}
+
+// ───────────────────────────────────────────────────────── Notifications ────
+/** A switch for each kind of notification the bell shows. Each change is saved straight away. */
+function NotificationsCard() {
+  const [off, setOff] = useState<NotificationGroup[] | null>(null);
+  const [error, setError] = useState('');
+  const [missing, setMissing] = useState(false);
+  const queue = useRef<Promise<unknown>>(Promise.resolve()); // saves go one after the other, in order
+  const latest = useRef(0);
+
+  useEffect(() => {
+    let gone = false;
+    notificationService!.switchedOff().then(
+      (groups) => !gone && setOff(groups),
+      (err: unknown) => {
+        if (gone) return;
+        if (err instanceof NotificationsMissingError) setMissing(true);
+        else setError(errorText(err));
+        setOff([]);
+      },
+    );
+    return () => {
+      gone = true;
+    };
+  }, []);
+
+  function toggle(group: NotificationGroup, on: boolean) {
+    if (!off) return;
+    const next = on ? off.filter((g) => g !== group) : [...off, group];
+    setOff(next); // shows straight away
+    setError('');
+    const id = ++latest.current;
+    queue.current = queue.current.then(() =>
+      notificationService!.setSwitchedOff(next).then(
+        (saved) => id === latest.current && setOff(saved),
+        (err: unknown) => {
+          if (id !== latest.current) return;
+          setError(`Not saved: ${errorText(err)}`);
+          // Back to what the database has.
+          return notificationService!.switchedOff().then(setOff, () => undefined);
+        },
+      ),
+    );
+  }
+
+  return (
+    <Card id="settings-notifications" anchor="notifications" icon={<Bell size={17} />} title="Notifications">
+      <p className="settings-text">
+        What the bell next to “Your Tasky” tells you about. It never tells you about what you did yourself.
+      </p>
+      {missing ? (
+        <p className="settings-text">Notifications aren’t set up in the database yet. Run supabase/schema.sql again in Supabase’s SQL Editor.</p>
+      ) : off === null ? (
+        <div className="settings-loading">
+          <span className="spinner" />
+        </div>
+      ) : (
+        NOTIFICATION_SWITCHES.map((section) => (
+          <div key={section.heading} className="notif-settings">
+            <h3 className="notif-settings-heading">{section.heading}</h3>
+            <ul className="notif-settings-list">
+              {section.items.map((item) => (
+                <li key={item.group} className="notif-setting">
+                  <span className="notif-setting-text">
+                    <span className="notif-setting-label">{item.label}</span>
+                    <span id={`notif-hint-${item.group}`} className="field-hint">
+                      {item.hint}
+                    </span>
+                  </span>
+                  <label className="switch">
+                    <input
+                      type="checkbox"
+                      role="switch"
+                      checked={!off.includes(item.group)}
+                      onChange={(e) => toggle(item.group, e.target.checked)}
+                      aria-label={item.label}
+                      aria-describedby={`notif-hint-${item.group}`}
+                    />
+                    <span className="switch-track" aria-hidden="true" />
+                  </label>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))
+      )}
+      <ErrorNote message={error} onClose={() => setError('')} />
     </Card>
   );
 }
