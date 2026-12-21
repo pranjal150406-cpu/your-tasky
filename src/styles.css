@@ -5405,3 +5405,19 @@ button.notif-item:hover .notif-check {
   .notif-menu { animation: none; }
   .notif-x { transition: none; }
 }
+
+/* ───────────── Team task lists: search + filters (like your own tasks page), and "Show all N tasks" ───────────── */
+.team-toolbar {
+  margin: 2px 0 12px;
+}
+.show-all-row {
+  display: flex;
+  justify-content: center;
+  margin: 2px 0 4px;
+}
+.btn.show-all {
+  gap: 6px;
+  border-radius: 999px;
+  color: var(--accent);
+  font-weight: 600;
+}
