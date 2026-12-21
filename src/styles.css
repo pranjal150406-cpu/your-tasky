@@ -4438,6 +4438,45 @@ button.chat-file:hover {
   top: 4px;
   right: 4px;
 }
+/* While a task you gave waits for your check (handed in), the bell fills with red and empties again, until you've
+   checked them all (Mark done or Send back); not while its list is open. No 0% / 100%: it starts from its own look. */
+.bell-btn.waiting:not(.active) {
+  animation: bell-waiting 1.6s ease-in-out infinite;
+}
+@keyframes bell-waiting {
+  50% {
+    background: #ff3d63;
+    border-color: #ff3d63;
+    color: #ffffff;
+    box-shadow: 0 0 16px rgba(255, 61, 99, 0.6);
+  }
+}
+/* A dark ring keeps the red number apart from the red bell. */
+.bell-btn.waiting .bell-count {
+  box-shadow: 0 0 0 2px rgba(6, 14, 24, 0.9), 0 2px 6px rgba(255, 61, 99, 0.45);
+}
+/* The dot on the tick / phone menu button pulses too. */
+.bell-dot.waiting {
+  animation: online-pop 0.3s cubic-bezier(0.3, 1.5, 0.5, 1), bell-dot-waiting 1.6s ease-in-out infinite;
+}
+@keyframes bell-dot-waiting {
+  50% {
+    box-shadow: 0 0 0 2px var(--bg, #ffffff), 0 0 0 6px rgba(255, 61, 99, 0.35);
+    transform: scale(1.15);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  /* No blinking: a steady red bell. */
+  .bell-btn.waiting:not(.active) {
+    animation: none;
+    background: rgba(255, 61, 99, 0.2);
+    border-color: #ff3d63;
+    color: #ff8da2;
+  }
+  .bell-dot.waiting {
+    animation: none;
+  }
+}
 
 /* The list: beside the sidebar on computers, the whole screen on phones. Over the chat page (35) and the
    phone menu (40); under windows (50), which a notification can open. */
@@ -4552,6 +4591,41 @@ button.notif-item:focus-visible {
 .notif-when {
   font-size: 12px;
   color: var(--text-muted);
+}
+/* The newest hand-in of a task that waits for your check: a box with "Check it", until you've checked it. */
+.notif-item.waiting {
+  margin: 3px 0;
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent);
+}
+button.notif-item.waiting:hover {
+  background: color-mix(in srgb, var(--accent) 15%, var(--surface));
+}
+.notif-pic {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+}
+.notif-badge {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  display: grid;
+  place-items: center;
+  width: 19px;
+  height: 19px;
+  border: 2px solid var(--surface);
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--accent-contrast);
+}
+.notif-check {
+  align-self: flex-start;
+  height: 30px;
+  margin-top: 8px;
+}
+button.notif-item:hover .notif-check {
+  filter: brightness(1.08);
 }
 .notif-dot {
   flex-shrink: 0;

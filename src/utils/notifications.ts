@@ -22,6 +22,9 @@ const TASK_KINDS: NotificationKind[] = [
   'overdue',
 ];
 
+/** "2 tasks waiting for your check" (handed in to you; the bell blinks until you've checked them). */
+export const waitingText = (n: number) => `${n} task${n === 1 ? '' : 's'} waiting for your check`;
+
 export function targetOf(n: AppNotification): NotificationTarget | null {
   if (n.taskId && n.taskOpen) {
     if (n.taskPersonal) return TASK_KINDS.includes(n.kind) ? { to: 'personal-task', taskId: n.taskId } : null;

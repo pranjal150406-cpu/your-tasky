@@ -34,7 +34,7 @@ import type { TeamTaskChanges } from '../services/teamTasks';
 import { teamService } from '../services/teams';
 import type { AppNotification, Priority, Task, TaskInput, TaskStatus, TeamTask, User } from '../types';
 import { greeting } from '../utils/dates';
-import { targetOf } from '../utils/notifications';
+import { targetOf, waitingText } from '../utils/notifications';
 import { matchesView, sortTasks, type SortKey, type View } from '../utils/taskFilters';
 import { teamTaskState } from '../utils/teamTasks';
 
@@ -231,6 +231,8 @@ export default function TasksPage({ user }: { user: User }) {
 
   const toMeTasks = useMemo(() => teamTasks?.filter((t) => t.assigneeId === user.id && t.ownerId !== user.id) ?? null, [teamTasks, user.id]);
   const byMeTasks = useMemo(() => teamTasks?.filter((t) => t.ownerId === user.id) ?? null, [teamTasks, user.id]);
+  // Tasks you gave that were handed in and wait for your check: the bell blinks until you've checked them all.
+  const waiting = useMemo(() => new Set((byMeTasks ?? []).filter((t) => t.status === 'submitted').map((t) => t.id)), [byMeTasks]);
   const teamCounts: TeamTaskCounts = useMemo(() => {
     const toDo = (toMeTasks ?? []).filter((t) => t.status === 'todo' || t.status === 'in_progress');
     // New chat messages (not counting the chat that's open: you're reading it).
@@ -351,7 +353,11 @@ export default function TasksPage({ user }: { user: User }) {
   const today = new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
   const filtersActive = search || (showStatusFilter && statusFilter !== 'any') || priorityFilter !== 'any';
   // The bell is in the sidebar: while it's out of sight, the tick (computers) or the menu button (phones) has a dot.
-  const newNotes = notes.unread ? `${notes.unread} new notification${notes.unread === 1 ? '' : 's'}` : '';
+  // What the dot on the tick / menu button stands for: new notifications, and tasks waiting for your check (it blinks).
+  const newNotes = [notes.unread ? `${notes.unread} new notification${notes.unread === 1 ? '' : 's'}` : '', waiting.size ? waitingText(waiting.size) : '']
+    .filter(Boolean)
+    .join(', ');
+  const bellDot = (notes.unread > 0 || waiting.size > 0) && <span className={`bell-dot ${waiting.size ? 'waiting' : ''}`} aria-hidden="true" />;
 
   return (
     <div className={`app-shell ${!isMobile && sidebarCollapsed ? 'sidebar-collapsed' : ''}`}>
@@ -366,7 +372,7 @@ export default function TasksPage({ user }: { user: User }) {
         >
           <Check size={16} strokeWidth={3} className="icon-default" />
           <ChevronsRight size={17} strokeWidth={2.5} className="icon-hover" />
-          {notes.unread > 0 && <span className="bell-dot" aria-hidden="true" />}
+          {bellDot}
         </button>
       )}
       <Sidebar
@@ -388,7 +394,7 @@ export default function TasksPage({ user }: { user: User }) {
         onClose={() => setSidebarOpen(false)}
         onHide={hideSidebar}
         onSignOut={handleSignOut}
-        bell={notificationService ? <NotificationBell notes={notes} onPick={openNotification} settingsPath={settingsPath} /> : undefined}
+        bell={notificationService ? <NotificationBell notes={notes} onPick={openNotification} settingsPath={settingsPath} waiting={waiting} /> : undefined}
       />
 
       {/* Light/dark button in the top-right corner, like on the log-in page. It sits outside <main>
@@ -401,7 +407,7 @@ export default function TasksPage({ user }: { user: User }) {
           {isMobile && (
             <button className="icon-btn menu-btn" onClick={() => setSidebarOpen(true)} aria-label={newNotes ? `Open menu (${newNotes})` : 'Open menu'}>
               <Menu size={20} />
-              {notes.unread > 0 && <span className="bell-dot" aria-hidden="true" />}
+              {bellDot}
             </button>
           )}
           <div className="page-heading">

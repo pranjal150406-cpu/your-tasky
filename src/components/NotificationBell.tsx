@@ -1,4 +1,4 @@
-import { AlarmClock, ArrowLeft, Bell, CircleAlert, Settings2 } from 'lucide-react';
+import { AlarmClock, ArrowLeft, ArrowRight, Bell, CircleAlert, Send, Settings2 } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
@@ -6,7 +6,7 @@ import type { Notifications } from '../hooks/useNotifications';
 import { useNow } from '../hooks/useNow';
 import type { AppNotification } from '../types';
 import { dueWhen, timeAgo } from '../utils/dates';
-import { targetOf } from '../utils/notifications';
+import { targetOf, waitingText } from '../utils/notifications';
 import Avatar from './Avatar';
 
 /** What a notification says. Names and titles are in bold. */
@@ -101,6 +101,11 @@ interface Props {
   onPick: (n: AppNotification) => void;
   /** Settings, in the current mode (the gear goes to its Notifications part). */
   settingsPath: string;
+  /**
+   * The tasks you gave that wait for your check (handed in). While there are any, the bell blinks red, and the
+   * newest hand-in of each stands out in the list (a box with "Check it"). Both stop once you've checked them.
+   */
+  waiting: ReadonlySet<string>;
 }
 
 /**
@@ -108,7 +113,7 @@ interface Props {
  * Pressing it opens the list beside the sidebar (on phones: the whole screen). What's new when you open it is
  * marked read straight away (the number goes), but stays highlighted until you close the list.
  */
-export default function NotificationBell({ notes, onPick, settingsPath }: Props) {
+export default function NotificationBell({ notes, onPick, settingsPath, waiting }: Props) {
   const { items, unread, error, missing, markRead } = notes;
   const [open, setOpen] = useState(false);
   const [fresh, setFresh] = useState<Set<string>>(() => new Set());
@@ -181,18 +186,42 @@ export default function NotificationBell({ notes, onPick, settingsPath }: Props)
       </div>
     );
   } else {
+    // The newest hand-in of each task that still waits for your check (an older one was sent back since).
+    const standOut = new Set<string>();
+    const seen = new Set<string>();
+    for (const n of items) {
+      if (n.kind !== 'task_submitted' || !n.taskId || !waiting.has(n.taskId) || seen.has(n.taskId)) continue;
+      seen.add(n.taskId);
+      standOut.add(n.id);
+    }
     content = (
       <>
         {error && <p className="notif-note">{error}</p>}
         <ul className="notif-list">
           {items.map((n) => {
             const isNew = fresh.has(n.id) || !n.read;
+            const waits = standOut.has(n.id);
             const inner = (
               <>
-                <Picture n={n} />
+                {waits ? (
+                  <span className="notif-pic">
+                    <Picture n={n} />
+                    <span className="notif-badge" aria-hidden="true">
+                      <Send size={10} strokeWidth={2.6} />
+                    </span>
+                  </span>
+                ) : (
+                  <Picture n={n} />
+                )}
                 <span className="notif-text">
                   <span className="notif-says">{describe(n)}</span>
                   <span className="notif-when">{footer(n, now.getTime())}</span>
+                  {/* Only a look: the whole notification is the button (it goes to the task's card). */}
+                  {waits && (
+                    <span className="btn btn-primary btn-sm notif-check">
+                      Check it <ArrowRight size={14} />
+                    </span>
+                  )}
                 </span>
                 {isNew && <span className="notif-dot" role="img" aria-label="New" />}
               </>
@@ -200,7 +229,7 @@ export default function NotificationBell({ notes, onPick, settingsPath }: Props)
             return (
               <li key={n.id}>
                 {targetOf(n) ? (
-                  <button type="button" className={`notif-item ${isNew ? 'new' : ''}`} onClick={() => pick(n)}>
+                  <button type="button" className={`notif-item ${isNew ? 'new' : ''} ${waits ? 'waiting' : ''}`} onClick={() => pick(n)}>
                     {inner}
                   </button>
                 ) : (
@@ -214,13 +243,13 @@ export default function NotificationBell({ notes, onPick, settingsPath }: Props)
     );
   }
 
-  const label = unread ? `Notifications: ${unread} new` : 'Notifications';
+  const label = [unread ? `Notifications: ${unread} new` : 'Notifications', waiting.size ? waitingText(waiting.size) : ''].filter(Boolean).join(' · ');
   return (
     <>
       <button
         ref={button}
         type="button"
-        className={`bell-btn ${open ? 'active' : ''}`}
+        className={`bell-btn ${open ? 'active' : ''} ${waiting.size ? 'waiting' : ''}`}
         onClick={() => (open ? close() : setOpen(true))}
         aria-label={label}
         title={label}
