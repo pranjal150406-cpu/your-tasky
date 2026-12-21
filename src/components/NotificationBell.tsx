@@ -54,6 +54,8 @@ function describe(n: AppNotification): ReactNode {
       return <>{task} is due {due}</>;
     case 'overdue':
       return n.actorName ? <>{task} ({n.actorName}) is overdue: it was due {due}</> : <>{task} is overdue: it was due {due}</>;
+    case 'reminder':
+      return <>Reminder: {task}</>;
     case 'member_joined':
       return <>{who} joined {team}</>;
     case 'member_left':
@@ -75,7 +77,7 @@ function describe(n: AppNotification): ReactNode {
 
 /** The picture on the left: the person who did it, or a clock for reminders. */
 function Picture({ n }: { n: AppNotification }) {
-  if (n.kind === 'due_soon') {
+  if (n.kind === 'due_soon' || n.kind === 'reminder') {
     return (
       <span className="notif-icon soon" aria-hidden="true">
         <AlarmClock size={17} />

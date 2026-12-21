@@ -1,8 +1,10 @@
-import { CalendarClock, Check, CircleCheckBig, Flag, Pencil, Play, Trash2 } from 'lucide-react';
+import { AlarmClock, CalendarClock, Check, CircleCheckBig, Flag, Pencil, Play, Trash2 } from 'lucide-react';
+import { useRef, type ReactNode } from 'react';
 import { PRIORITY_LABELS, STATUS_LABELS } from '../constants';
 import { useFlashCard } from '../hooks/useFlashCard';
-import type { Task } from '../types';
+import type { Reminder, Task } from '../types';
 import { formatDate, formatDateTime } from '../utils/dates';
+import { nextReminder } from '../utils/reminders';
 import { isOverdue } from '../utils/taskFilters';
 
 interface Props {
@@ -14,15 +16,27 @@ interface Props {
   onDelete: () => void;
   /** Pointed at from a notification: scroll to this card and make it glow (a new number each time; 0 = no). */
   flash?: number;
+  /** Its reminders (without them: no ⏰ button, e.g. with no database). The next one to come shows on the card. */
+  reminders?: Reminder[];
+  /** The ⏰ button: opens or closes `remindersPanel`. */
+  onReminders?: () => void;
+  /** The reminders pop-over, while it's open (it hangs from the card). It gets the button back to focus. */
+  remindersPanel?: (button: HTMLButtonElement | null) => ReactNode;
 }
 
-export default function TaskItem({ task, now, onToggle, onEdit, onDelete, flash = 0 }: Props) {
+export default function TaskItem({ task, now, onToggle, onEdit, onDelete, flash = 0, reminders, onReminders, remindersPanel }: Props) {
   const done = task.status === 'done';
   const overdue = isOverdue(task, now);
   const ref = useFlashCard<HTMLLIElement>(flash);
+  const bell = useRef<HTMLButtonElement>(null);
+  const next = done ? null : nextReminder(reminders, (now ?? new Date()).getTime());
+  const panel = remindersPanel?.(bell.current);
 
   return (
-    <li ref={ref} className={`task ${done ? 'is-done' : ''} ${overdue ? 'is-overdue' : ''} ${flash ? 'flash' : ''} priority-edge-${task.priority}`}>
+    <li
+      ref={ref}
+      className={`task ${done ? 'is-done' : ''} ${overdue ? 'is-overdue' : ''} ${flash ? 'flash' : ''} ${panel ? 'reminders-open' : ''} priority-edge-${task.priority}`}
+    >
       <button
         className={`check ${done ? 'checked' : ''}`}
         onClick={onToggle}
@@ -67,6 +81,12 @@ export default function TaskItem({ task, now, onToggle, onEdit, onDelete, flash 
               {formatDateTime(task.dueDate)}
             </span>
           )}
+          {next?.firesAt && (
+            <span className="meta reminder-meta" title={`Next reminder: ${formatDateTime(next.firesAt)}`}>
+              <AlarmClock size={12} />
+              {formatDateTime(next.firesAt)}
+            </span>
+          )}
           {task.completedAt && (
             <span className="meta completed">
               <CircleCheckBig size={12} />
@@ -78,6 +98,21 @@ export default function TaskItem({ task, now, onToggle, onEdit, onDelete, flash 
       </div>
 
       <div className="task-actions">
+        {/* (A finished task's reminders don't go off: no ⏰ on it, unless it still has some to remove.) */}
+        {reminders && onReminders && (!done || reminders.length > 0) && (
+          <button
+            ref={bell}
+            type="button"
+            className={`icon-btn reminders-btn ${reminders.length ? 'has' : ''}`}
+            onClick={onReminders}
+            title={reminders.length ? `Reminders (${reminders.length})` : 'Add a reminder'}
+            aria-label={reminders.length ? `Reminders (${reminders.length})` : 'Add a reminder'}
+            aria-expanded={Boolean(panel)}
+            data-reminders-toggle=""
+          >
+            <AlarmClock size={16} />
+          </button>
+        )}
         <button className="icon-btn" onClick={onEdit} title="Edit">
           <Pencil size={16} />
         </button>
@@ -85,6 +120,7 @@ export default function TaskItem({ task, now, onToggle, onEdit, onDelete, flash 
           <Trash2 size={16} />
         </button>
       </div>
+      {panel}
     </li>
   );
 }

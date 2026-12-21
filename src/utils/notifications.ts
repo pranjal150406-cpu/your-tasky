@@ -21,6 +21,7 @@ const TASK_KINDS: NotificationKind[] = [
   'task_edited',
   'due_soon',
   'overdue',
+  'reminder',
 ];
 
 /** "2 tasks waiting for your check" (handed in to you; the bell blinks until you've checked them). */

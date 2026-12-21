@@ -4,6 +4,8 @@ import { Link, useLocation, useMatch, useNavigate, useSearchParams } from 'react
 import ChatPage from '../components/ChatPage';
 import { modeOf, type Mode } from '../components/ModeSwitch';
 import NotificationBell from '../components/NotificationBell';
+import ReminderAlerts from '../components/ReminderAlerts';
+import { AddToAllDialog, ReminderPopover, type AddToAll, type ReminderChanges } from '../components/Reminders';
 import SaveAccountModal from '../components/SaveAccountModal';
 import SettingsPage from '../components/SettingsPage';
 import Sidebar, { VIEWS, type TeamTaskCounts } from '../components/Sidebar';
@@ -24,6 +26,7 @@ import type { CardFlash } from '../hooks/useFlashCard';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import { useNotifications } from '../hooks/useNotifications';
 import { useNow } from '../hooks/useNow';
+import { useReminders } from '../hooks/useReminders';
 import { useScrollLock } from '../hooks/useScrollLock';
 import { useAnnounceOnline } from '../hooks/usePresence';
 import { useTasks } from '../hooks/useTasks';
@@ -32,11 +35,14 @@ import { useTeams } from '../hooks/useTeams';
 import { dmService } from '../services/dmChat';
 import { addFiles } from '../services/fileUploads';
 import { notificationService } from '../services/notifications';
+import { reminderService } from '../services/reminders';
 import type { TeamTaskChanges } from '../services/teamTasks';
 import { teamService } from '../services/teams';
-import type { AppNotification, Priority, Task, TaskInput, TaskStatus, TeamTask, User } from '../types';
+import type { AppNotification, Priority, ReminderWhen, Task, TaskInput, TaskStatus, TeamTask, User } from '../types';
+import { firstTimeSeen, popUp } from '../utils/browserPopUps';
 import { greeting } from '../utils/dates';
 import { targetOf, waitingText } from '../utils/notifications';
+import { dueLine } from '../utils/reminders';
 import { matchesView, sortTasks, type SortKey, type View } from '../utils/taskFilters';
 import { teamTaskState } from '../utils/teamTasks';
 
@@ -209,8 +215,19 @@ export default function TasksPage({ user }: { user: User }) {
   const onChatRead = () => void reloadTeamTasks();
   const onDmRead = () => void reloadDms();
 
-  // The bell's notifications (live while you're in a team; reminders for your own tasks too).
-  const notes = useNotifications(user.id, inTeams);
+  // Your reminders (Personal mode): when one's time comes, the bell loads, and the database makes its notification.
+  const loadBell = useRef<() => void>(() => undefined);
+  const reminders = useReminders(user.id, () => loadBell.current(), inTeams);
+  // The bell's notifications: live while you're in a team or have reminders (one handled on another device goes).
+  const notes = useNotifications(user.id, inTeams || Boolean(reminders.list?.length));
+  useEffect(() => {
+    loadBell.current = () => void notes.reload();
+  });
+  // The ⏰ pop-over open on a card (its task's id).
+  const [reminderFor, setReminderFor] = useState<string | null>(null);
+  // "Add to all my tasks…": the question that's open, and who waits for the answer (how many got it, or null).
+  const [askAll, setAskAll] = useState<{ when: ReminderWhen; answer: (n: number | null) => void } | null>(null);
+  const addToAll: AddToAll = (when) => new Promise((answer) => setAskAll({ when, answer }));
   // The task card a notification points at: the page scrolls to it and it glows for a moment.
   const [flash, setFlash] = useState<CardFlash | null>(null);
   const pointAt = (id: string) => setFlash((f) => ({ id, n: (f?.n ?? 0) + 1 }));
@@ -284,6 +301,80 @@ export default function TasksPage({ user }: { user: User }) {
 
   // Ticks every minute, so tasks turn overdue (and counts update) without a refresh.
   const now = useNow();
+
+  // Reminders that went off: the bell's unread 'reminder' notifications of the last day, for tasks still to do.
+  // Each shows in a box in the corner until it's handled (closed, opened, snoozed, done: hidden at once, then read).
+  const [handled, setHandled] = useState<ReadonlySet<string>>(new Set());
+  const handle = (n: AppNotification) => setHandled((h) => new Set(h).add(n.id));
+  const unhandle = (n: AppNotification) =>
+    setHandled((h) => {
+      const left = new Set(h);
+      left.delete(n.id);
+      return left;
+    });
+  const alerts = useMemo(() => {
+    const dayAgo = now.getTime() - 24 * 60 * 60 * 1000;
+    return (notes.items ?? []).filter(
+      (n) =>
+        n.kind === 'reminder' &&
+        !n.read &&
+        !handled.has(n.id) &&
+        n.remindFor &&
+        Date.parse(n.remindFor) > dayAgo &&
+        tasks.some((t) => t.id === n.taskId && t.status !== 'done'),
+    );
+  }, [notes.items, handled, tasks, now]);
+  const openReminder = (n: AppNotification) => {
+    handle(n);
+    notes.markRead([n.id]);
+    openNotification(n);
+  };
+  const snoozeReminder = (n: AppNotification, minutes: number) => {
+    handle(n);
+    reminderService!.snooze(n.id, minutes).then(
+      () => {
+        void notes.reload();
+        void reminders.reload();
+      },
+      (err: unknown) => {
+        unhandle(n);
+        setError(err instanceof Error ? err.message : 'Couldn’t snooze it.');
+      },
+    );
+  };
+  const finishReminded = (n: AppNotification) => {
+    handle(n);
+    notes.markRead([n.id]);
+    if (n.taskId) void report(updateTask(n.taskId, { status: 'done' }));
+  };
+  // While you're in another tab or app, the browser's own pop-up too (if you allowed them). Once per reminder.
+  const openReminderRef = useRef(openReminder);
+  useEffect(() => {
+    openReminderRef.current = openReminder;
+  });
+  useEffect(() => {
+    for (const n of alerts) {
+      if (!firstTimeSeen(n.id) || (document.visibilityState === 'visible' && document.hasFocus())) continue;
+      const task = tasks.find((t) => t.id === n.taskId);
+      popUp(`⏰ ${task?.title ?? n.taskTitle ?? 'Reminder'}`, dueLine(task?.dueDate ?? null, Date.now()), n.id, () => openReminderRef.current(n));
+    }
+  }, [alerts, tasks]);
+  // The ⏰ pop-over closes when you go to another page or mode.
+  useEffect(() => setReminderFor(null), [mode, view, onSettings]);
+
+  // The task's window saved: then the reminders added and removed in it. (If one doesn't save, the task has: say so
+  // on the page, rather than in the window, where saving again would add a new task twice.)
+  async function saveReminders(taskId: string, changes: ReminderChanges | undefined) {
+    if (!reminderService || !changes || (!changes.add.length && !changes.remove.length)) return;
+    try {
+      for (const id of changes.remove) await reminderService.remove(id);
+      for (const when of changes.add) await reminderService.add(taskId, when);
+    } catch (err) {
+      setError(`The task is saved, but not all its reminders: ${err instanceof Error ? err.message : 'something went wrong.'}`);
+    } finally {
+      void reminders.reload();
+    }
+  }
 
   const toMeTasks = useMemo(() => teamTasks?.filter((t) => t.assigneeId === user.id && t.ownerId !== user.id) ?? null, [teamTasks, user.id]);
   const byMeTasks = useMemo(() => teamTasks?.filter((t) => t.ownerId === user.id) ?? null, [teamTasks, user.id]);
@@ -371,7 +462,8 @@ export default function TasksPage({ user }: { user: User }) {
       const el = e.target as HTMLElement;
       const typing = el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable;
       // (The bell's list too: it lives in the sidebar, so it's looked for on the page.)
-      const windowOpen = modalTask || savingAccount || newTeamOpen || teamWindow || chatPageOpen || document.querySelector('.notif-panel');
+      const windowOpen =
+        modalTask || savingAccount || newTeamOpen || teamWindow || chatPageOpen || document.querySelector('.notif-panel, .reminder-popover, .add-all');
       if (!typing && !windowOpen && e.key.toLowerCase() === 'n' && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault();
         if (mode === 'personal') setModalTask('new');
@@ -801,6 +893,32 @@ export default function TasksPage({ user }: { user: User }) {
                     onEdit={() => setModalTask(task)}
                     onDelete={() => void report(handleDelete(task))}
                     flash={flash?.id === task.id ? flash.n : 0}
+                    reminders={reminderService ? (reminders.byTask.get(task.id) ?? []) : undefined}
+                    onReminders={() => setReminderFor((open) => (open === task.id ? null : task.id))}
+                    remindersPanel={
+                      reminderFor === task.id
+                        ? (button) => (
+                            <ReminderPopover
+                              task={task}
+                              reminders={reminders.byTask.get(task.id) ?? []}
+                              missing={reminders.missing}
+                              onAdd={async (when) => {
+                                await reminderService!.add(task.id, when);
+                                await reminders.reload();
+                              }}
+                              onRemove={async (id) => {
+                                await reminderService!.remove(id);
+                                await reminders.reload();
+                              }}
+                              onAddToAll={addToAll}
+                              onClose={(byKey) => {
+                                setReminderFor(null);
+                                if (byKey) button?.focus();
+                              }}
+                            />
+                          )
+                        : undefined
+                    }
                   />
                 ))}
               </ul>
@@ -814,8 +932,25 @@ export default function TasksPage({ user }: { user: User }) {
       {modalTask && (
         <TaskModal
           task={modalTask === 'new' ? null : modalTask}
+          reminders={
+            reminderService
+              ? {
+                  saved: modalTask === 'new' ? [] : (reminders.byTask.get(modalTask.id) ?? []),
+                  missing: reminders.missing,
+                  onAddToAll: addToAll,
+                }
+              : undefined
+          }
           onClose={() => setModalTask(null)}
-          onSave={(input) => (modalTask === 'new' ? createTask(input) : updateTask(modalTask.id, input))}
+          onSave={async (input, _give, reminderChanges) => {
+            if (modalTask === 'new') {
+              const made = await createTask(input);
+              await saveReminders(made.id, reminderChanges);
+            } else {
+              await updateTask(modalTask.id, input);
+              await saveReminders(modalTask.id, reminderChanges);
+            }
+          }}
           onDelete={modalTask === 'new' ? undefined : () => void report(handleDelete(modalTask))}
         />
       )}
@@ -892,6 +1027,34 @@ export default function TasksPage({ user }: { user: User }) {
           onTaskRead={onChatRead}
           onDmRead={onDmRead}
           onOpenTask={chatTask ? () => setTeamWindow({ kind: 'task', id: chatTask.id, opened: chatTask }) : undefined}
+        />
+      )}
+      <ReminderAlerts
+        alerts={alerts}
+        tasks={tasks}
+        now={now}
+        onOpen={openReminder}
+        onSnooze={snoozeReminder}
+        onDone={finishReminded}
+        onClose={(n) => {
+          handle(n);
+          notes.markRead([n.id]);
+        }}
+      />
+      {askAll && (
+        <AddToAllDialog
+          when={askAll.when}
+          tasks={tasks}
+          byTask={reminders.byTask}
+          onConfirm={async () => {
+            const n = await reminderService!.addToAll(askAll.when);
+            await reminders.reload();
+            return n;
+          }}
+          onDone={(n) => {
+            askAll.answer(n);
+            setAskAll(null);
+          }}
         />
       )}
       {savingAccount && user.isGuest && <SaveAccountModal onClose={() => setSavingAccount(false)} />}

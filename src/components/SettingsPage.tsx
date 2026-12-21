@@ -9,6 +9,7 @@ import { teamService } from '../services/teams';
 import type { NotificationGroup, Team, User } from '../types';
 import { circleReveal } from '../utils/circleReveal';
 import { shake } from '../utils/dom';
+import { askForPopUps, popUpState, type PopUpState } from '../utils/browserPopUps';
 import { NOTIFICATION_SWITCHES } from '../utils/notifications';
 import Avatar, { initials } from './Avatar';
 import FieldMessage from './FieldMessage';
@@ -328,8 +329,53 @@ function NotificationsCard() {
           </div>
         ))
       )}
+      <PopUpsSetting />
       <ErrorNote message={error} onClose={() => setError('')} />
     </Card>
+  );
+}
+
+const POP_UP_HINTS: Record<PopUpState, string> = {
+  on: 'On in this browser: a reminder that goes off while you’re in another tab or app pops up on your screen.',
+  off: 'Allow them, so a reminder that goes off while you’re in another tab or app pops up on your screen.',
+  blocked: 'Blocked in this browser. To allow them: press the icon left of the web address, then Notifications → Allow.',
+  none: 'This browser can’t show them (most phones can’t). Reminders still show in a box in the corner, and in the bell.',
+};
+
+/** Your reminders as the browser's own pop-ups (this browser only: each one asks for itself). */
+function PopUpsSetting() {
+  const [state, setState] = useState<PopUpState>(popUpState);
+  // Changed in the browser's own settings meanwhile: show it when you come back.
+  useEffect(() => {
+    const look = () => setState(popUpState());
+    window.addEventListener('focus', look);
+    document.addEventListener('visibilitychange', look);
+    return () => {
+      window.removeEventListener('focus', look);
+      document.removeEventListener('visibilitychange', look);
+    };
+  }, []);
+  return (
+    <div className="notif-settings">
+      <h3 className="notif-settings-heading">Your reminders</h3>
+      <ul className="notif-settings-list">
+        <li className="notif-setting">
+          <span className="notif-setting-text">
+            <span className="notif-setting-label">Pop-ups from your browser</span>
+            <span id="notif-hint-popups" className="field-hint">
+              {POP_UP_HINTS[state]}
+            </span>
+          </span>
+          {state === 'off' ? (
+            <button type="button" className="btn btn-ghost popups-allow" onClick={() => void askForPopUps().then(setState)} aria-describedby="notif-hint-popups">
+              Allow
+            </button>
+          ) : (
+            <span className={`popups-state ${state}`}>{state === 'on' ? 'On' : state === 'blocked' ? 'Blocked' : 'Not here'}</span>
+          )}
+        </li>
+      </ul>
+    </div>
   );
 }
 

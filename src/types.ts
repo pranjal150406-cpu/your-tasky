@@ -239,6 +239,7 @@ export type NotificationKind =
   | 'dm'
   | 'due_soon'
   | 'overdue'
+  | 'reminder'
   | 'member_joined'
   | 'member_left'
   | 'removed'
@@ -262,7 +263,7 @@ export interface AppNotification {
   body: string | null;
   /** Chat: how many new messages; task_edited: how many changes. */
   times: number;
-  /** The due date it's about (reminders, a new due date, a task given). */
+  /** The due date it's about (reminders, a new due date, a task given); for your own reminders: when it went off. */
   remindFor: string | null;
   createdAt: string;
   read: boolean;
@@ -277,6 +278,22 @@ export interface AppNotification {
   /** …and you can open it. */
   dmOpen: boolean;
 }
+
+/** A reminder on one of your own tasks (Personal mode; see "Reminders" in supabase/schema.sql). */
+export interface Reminder {
+  id: string;
+  taskId: string;
+  /** A set time (ISO)… */
+  at: string | null;
+  /** …or this many minutes before the task is due (0: when it's due). */
+  beforeDue: number | null;
+  /** When it goes off (ISO; null: "before it's due" on a task with no due date). */
+  firesAt: string | null;
+  createdAt: string;
+}
+
+/** A new reminder: a set time ("in a while" is worked out into one), or minutes before the due date. */
+export type ReminderWhen = { at: string } | { beforeDue: number };
 
 /** A switch in Settings → Notifications (see notification_group() in supabase/schema.sql). */
 export type NotificationGroup = 'given' | 'progress' | 'checked' | 'changes' | 'chat' | 'dm' | 'due_soon' | 'overdue' | 'people' | 'teams';

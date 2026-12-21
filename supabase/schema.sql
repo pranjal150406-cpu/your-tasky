@@ -1561,6 +1561,7 @@ alter table public.notifications add constraint notifications_kind_check check (
   'chat',                                                 -- chat: new messages and files
   'dm',                                                   -- dm: personal chats (see "Personal chats" at the end)
   'due_soon', 'overdue',                                  -- reminders
+  'reminder',                                             -- yours, on your own tasks (see "Reminders" at the end)
   'member_joined', 'member_left',                         -- people: to the team owner
   'removed', 'team_handed_over', 'team_new_owner', 'team_renamed', 'team_deleted' -- teams: to the people in it
 ));
@@ -1602,6 +1603,7 @@ as $$
     when what = 'dm' then 'dm'
     when what = 'due_soon' then 'due_soon'
     when what = 'overdue' then 'overdue'
+    when what = 'reminder' then 'reminder' -- (no switch: you set them yourself, and remove them on the task)
     when what in ('member_joined', 'member_left') then 'people'
     else 'teams'
   end;
@@ -1905,8 +1907,9 @@ create trigger task_chat_reads_notify
 -- dm_chat_id / dm_open: the personal chat a "new messages" one is about (see "Personal chats" at the end).
 -- First it adds the reminders that are due: "due soon" (within a day) for the tasks you do, your own ones too,
 -- and "overdue" (up to a week late) for those and for the tasks you gave. Each comes once per due date; one that no
--- longer applies (the task is done, handed in, has a new due date) is marked read. Old ones go: read ones after
--- 60 days, and anything past your newest 200.
+-- longer applies (the task is done, handed in, has a new due date) is marked read. Then the reminders you set
+-- yourself that have gone off (see "Reminders" at the end). Old ones go: read ones after 60 days, and anything
+-- past your newest 200.
 drop function if exists public.my_notifications(int);
 create function public.my_notifications(max_rows int default 50)
 returns table (
@@ -1959,6 +1962,19 @@ begin
     on conflict (user_id, task_id, kind, remind_for) where kind in ('due_soon', 'overdue') do nothing;
   end if;
 
+  -- Your own reminders that have gone off in the last week, on unfinished tasks: once for each task and time. Only
+  -- ones whose time came after they were set ("1 day before it's due" on a task due in 2 hours never goes off).
+  -- Up to 30 seconds early: the app asks at the time by its own clock, which may be a little ahead.
+  insert into public.notifications as n (user_id, kind, task_id, task_title, remind_for, created_at)
+  select distinct on (t.id, f.at) me, 'reminder', t.id, t.title, f.at, least(f.at, now())
+  from public.task_reminders r
+  join public.tasks t on t.id = r.task_id
+  cross join lateral (select coalesce(r.remind_at, t.due_date - make_interval(mins => r.before_due)) as at) f
+  where r.user_id = me and t.user_id = me and t.team_id is null and t.status <> 'done'
+    and f.at <= now() + interval '30 seconds' and f.at > now() - interval '7 days'
+    and f.at >= r.created_at - interval '1 minute'
+  on conflict (user_id, task_id, remind_for) where kind = 'reminder' do nothing;
+
   update public.notifications n set read_at = now()
   where n.user_id = me and n.read_at is null and n.kind in ('due_soon', 'overdue')
     and ((n.kind = 'due_soon' and n.remind_for <= now()) -- it's overdue now (that one says so)
@@ -1967,6 +1983,10 @@ begin
            where t.id = n.task_id and t.status in ('todo', 'in_progress') and t.due_date = n.remind_for
              and (t.user_id = me or t.assignee_id = me)
          ));
+  -- A reminder for a task that's done now: nothing to remind you of.
+  update public.notifications n set read_at = now()
+  where n.user_id = me and n.read_at is null and n.kind = 'reminder'
+    and not exists (select 1 from public.tasks t where t.id = n.task_id and t.status <> 'done');
 
   delete from public.notifications n
   where n.user_id = me
@@ -2818,3 +2838,273 @@ grant execute on function public.dm_people(), public.start_dm(uuid), public.my_d
   public.can_open_dm_file(text), public.can_upload_dm_file(text), public.can_remove_dm_file(text),
   public.new_dm_file(uuid, text, bigint), public.dm_file_added(uuid), public.remove_dm_file(uuid),
   public.dm_files(uuid) to authenticated;
+
+-- ───────────────────────────────────────────── Reminders (Personal mode) ─────
+-- Reminders you set on your own tasks, as many as 10 a task: at a set time ("Tue 22 Dec, 9:00 am"; "in 30 minutes"
+-- and Snooze are a set time too), or a number of minutes before the task is due ("1 hour before it's due": it moves
+-- with the due date). When one goes off, my_notifications (in "Notifications" above) makes a 'reminder'
+-- notification, once for each task and time: the app shows it in a box in the corner (or the browser's own pop-up
+-- while you're in another tab) and in the bell. The app keeps a timer for the next one and loads the bell then.
+-- One only goes off if its time came after it was set, and not for a finished task. Set times more than a week
+-- old are cleared away. The app never reads or writes the table directly, only through the functions below.
+
+create table if not exists public.task_reminders (
+  id         uuid primary key default gen_random_uuid(),
+  task_id    uuid not null references public.tasks (id) on delete cascade,
+  user_id    uuid not null references auth.users (id) on delete cascade,
+  remind_at  timestamptz, -- a set time…
+  before_due int,         -- …or this many minutes before the task is due (0: when it's due)
+  created_at timestamptz not null default now(),
+  constraint task_reminders_kind_check check ((remind_at is null) <> (before_due is null)),
+  constraint task_reminders_before_check check (before_due is null or before_due between 0 and 86400)
+);
+-- The same reminder twice on one task is one reminder.
+create unique index if not exists task_reminders_at_idx on public.task_reminders (task_id, remind_at)
+  where remind_at is not null;
+create unique index if not exists task_reminders_before_idx on public.task_reminders (task_id, before_due)
+  where before_due is not null;
+create index if not exists task_reminders_user_idx on public.task_reminders (user_id);
+
+alter table public.task_reminders enable row level security;
+revoke all on public.task_reminders from anon, authenticated;
+
+-- A reminder's notification comes once for each task and time (two reminders at the same time make one).
+create unique index if not exists notifications_reminder_once_idx on public.notifications (user_id, task_id, remind_for)
+  where kind = 'reminder';
+
+-- Tells your open apps that your reminders changed: they load them again and set their timers.
+create or replace function public.tell_about_reminders(person uuid)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  perform realtime.send(jsonb_build_object('reminders', true), 'reminders_changed', 'tasks:' || person::text, true);
+exception when others then
+  null; -- Realtime isn't there: the app loads them again when you come back to it
+end;
+$$;
+
+-- What's wrong with a new reminder (null: nothing). Exactly one of: a set time (not in the past, at most 2 years
+-- ahead), or minutes before the due date (0 to 60 days).
+create or replace function public.reminder_problem(at_time timestamptz, minutes_before int)
+returns text
+language sql
+stable
+set search_path = ''
+as $$
+  select case
+    when (at_time is null) = (minutes_before is null) then 'Pick when to remind you.'
+    when at_time < now() - interval '1 minute' then 'That time has already passed.'
+    when at_time > now() + interval '2 years' then 'That’s too far ahead: 2 years at most.'
+    when minutes_before not between 0 and 86400 then 'A reminder can be up to 60 days before the due date.'
+  end;
+$$;
+
+-- Your reminders, on your own tasks, with when each goes off (fires_at; null: "before it's due" on a task with
+-- no due date), the soonest first. Set times more than a week old are cleared away first.
+drop function if exists public.my_reminders();
+create function public.my_reminders()
+returns table (id uuid, task_id uuid, remind_at timestamptz, before_due int, fires_at timestamptz, created_at timestamptz)
+language plpgsql
+security definer
+set search_path = ''
+as $$
+#variable_conflict use_column
+declare
+  me uuid := (select auth.uid());
+begin
+  if me is null then
+    raise exception 'Please log in first.';
+  end if;
+  delete from public.task_reminders r where r.user_id = me and r.remind_at < now() - interval '7 days';
+  return query
+    select r.id, r.task_id, r.remind_at, r.before_due,
+           coalesce(r.remind_at, t.due_date - make_interval(mins => r.before_due)), r.created_at
+    from public.task_reminders r
+    join public.tasks t on t.id = r.task_id
+    where r.user_id = me and t.user_id = me and t.team_id is null
+    order by 5 nulls last, r.created_at, r.id;
+end;
+$$;
+
+-- Adds a reminder to one of your own tasks: at a set time, or minutes before it's due. One it already has: nothing
+-- changes. Returns the reminder's id.
+drop function if exists public.add_reminder(uuid, timestamptz, int);
+create function public.add_reminder(task uuid, at_time timestamptz default null, minutes_before int default null)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  me uuid := (select auth.uid());
+  problem text := public.reminder_problem(at_time, minutes_before);
+  found_id uuid;
+begin
+  if me is null then
+    raise exception 'Please log in first.';
+  end if;
+  if not exists (select 1 from public.tasks t where t.id = task and t.user_id = me and t.team_id is null) then
+    raise exception 'That task isn’t there any more.';
+  end if;
+  if problem is not null then
+    raise exception '%', problem;
+  end if;
+  select r.id into found_id from public.task_reminders r
+  where r.task_id = task and (r.remind_at = at_time or r.before_due = minutes_before);
+  if found_id is not null then
+    return found_id; -- it has that one already
+  end if;
+  if (select count(*) from public.task_reminders r where r.task_id = task) >= 10 then
+    raise exception 'A task can have up to 10 reminders.';
+  end if;
+  insert into public.task_reminders (task_id, user_id, remind_at, before_due)
+  values (task, me, at_time, minutes_before)
+  on conflict do nothing
+  returning id into found_id;
+  if found_id is null then -- added at the same moment on another device
+    select r.id into found_id from public.task_reminders r
+    where r.task_id = task and (r.remind_at = at_time or r.before_due = minutes_before);
+  end if;
+  perform public.tell_about_reminders(me);
+  return found_id;
+end;
+$$;
+
+-- Removes one of your reminders (one that's gone already: nothing happens).
+drop function if exists public.remove_reminder(uuid);
+create function public.remove_reminder(reminder uuid)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  me uuid := (select auth.uid());
+begin
+  if me is null then
+    raise exception 'Please log in first.';
+  end if;
+  delete from public.task_reminders r where r.id = reminder and r.user_id = me;
+  if found then
+    perform public.tell_about_reminders(me);
+  end if;
+end;
+$$;
+
+-- "Add to all my tasks": the reminder goes on each of your unfinished tasks that has room for it (fewer than 10);
+-- one "before it's due" only on those with a due date still ahead. Tasks that have it already stay as they are.
+-- Returns how many tasks got it.
+drop function if exists public.apply_reminder_to_all(timestamptz, int);
+create function public.apply_reminder_to_all(at_time timestamptz default null, minutes_before int default null)
+returns int
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  me uuid := (select auth.uid());
+  problem text := public.reminder_problem(at_time, minutes_before);
+  added int;
+begin
+  if me is null then
+    raise exception 'Please log in first.';
+  end if;
+  if problem is not null then
+    raise exception '%', problem;
+  end if;
+  with added_rows as (
+    insert into public.task_reminders (task_id, user_id, remind_at, before_due)
+    select t.id, me, at_time, minutes_before
+    from public.tasks t
+    where t.user_id = me and t.team_id is null and t.status <> 'done'
+      and (minutes_before is null or t.due_date > now())
+      and (select count(*) from public.task_reminders r where r.task_id = t.id) < 10
+    on conflict do nothing
+    returning 1
+  )
+  select count(*)::int into added from added_rows;
+  if added > 0 then
+    perform public.tell_about_reminders(me);
+  end if;
+  return added;
+end;
+$$;
+
+-- Snooze: the reminder (its notification) goes off again in a while. It's marked read; a set time that just went
+-- off moves (a "before it's due" one stays: it belongs to the due date). Returns when it goes off again.
+drop function if exists public.snooze_reminder(uuid, int);
+create function public.snooze_reminder(notification uuid, minutes int)
+returns timestamptz
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  me uuid := (select auth.uid());
+  task uuid;
+  fired timestamptz;
+  again timestamptz := date_trunc('second', now()) + make_interval(mins => minutes);
+begin
+  if me is null then
+    raise exception 'Please log in first.';
+  end if;
+  if minutes is null or minutes not between 1 and 10080 then
+    raise exception 'Snooze for a week at most.';
+  end if;
+  select n.task_id, n.remind_for into task, fired
+  from public.notifications n
+  where n.id = notification and n.user_id = me and n.kind = 'reminder';
+  if task is null
+     or not exists (select 1 from public.tasks t where t.id = task and t.user_id = me and t.team_id is null) then
+    raise exception 'That task isn’t there any more.';
+  end if;
+  update public.notifications n set read_at = now() where n.id = notification and n.read_at is null;
+  delete from public.task_reminders r where r.task_id = task and r.remind_at = fired;
+  if (select count(*) from public.task_reminders r where r.task_id = task) >= 10 then
+    raise exception 'A task can have up to 10 reminders.';
+  end if;
+  insert into public.task_reminders (task_id, user_id, remind_at) values (task, me, again) on conflict do nothing;
+  perform public.tell_about_reminders(me);
+  begin
+    perform realtime.send(jsonb_build_object('read', true), 'notification', 'tasks:' || me::text, true);
+  exception when others then
+    null;
+  end;
+  return again;
+end;
+$$;
+
+-- A task with reminders gets a new due date, or is finished (or not any more): your other open apps set their
+-- timers again.
+create or replace function public.tasks_tell_reminders()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if new.team_id is null
+     and (new.due_date is distinct from old.due_date or new.status is distinct from old.status)
+     and exists (select 1 from public.task_reminders r where r.task_id = new.id) then
+    perform public.tell_about_reminders(new.user_id);
+  end if;
+  return null;
+end;
+$$;
+
+drop trigger if exists tasks_tell_reminders on public.tasks;
+create trigger tasks_tell_reminders
+  after update of due_date, status on public.tasks
+  for each row execute function public.tasks_tell_reminders();
+
+revoke execute on function public.tell_about_reminders(uuid), public.reminder_problem(timestamptz, int),
+  public.tasks_tell_reminders() from public, anon, authenticated;
+revoke execute on function public.my_reminders(), public.add_reminder(uuid, timestamptz, int),
+  public.remove_reminder(uuid), public.apply_reminder_to_all(timestamptz, int), public.snooze_reminder(uuid, int)
+  from public, anon;
+grant execute on function public.my_reminders(), public.add_reminder(uuid, timestamptz, int),
+  public.remove_reminder(uuid), public.apply_reminder_to_all(timestamptz, int), public.snooze_reminder(uuid, int)
+  to authenticated;

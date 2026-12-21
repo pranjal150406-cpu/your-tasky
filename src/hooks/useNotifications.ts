@@ -5,7 +5,8 @@ import type { AppNotification } from '../types';
 
 /** New ones that come in quick succession (several messages at once) are loaded together. */
 const RELOAD_DELAY_MS = 300;
-/** Loads again every 5 minutes while the app is open, so "due soon" and "overdue" reminders show up by themselves. */
+/** Loads again every 5 minutes while the app is open, so "due soon" and "overdue" reminders show up by themselves.
+ * (Your own reminders go off on time: useReminders loads the bell when one is due.) */
 const EVERY_MS = 5 * 60 * 1000;
 
 export interface Notifications {
@@ -18,6 +19,8 @@ export interface Notifications {
   missing: boolean;
   /** Marks these read (or all, with no list): straight away here, then in the database. */
   markRead: (ids?: string[]) => void;
+  /** Loads them again (e.g. when one of your reminders goes off: the database makes its notification then). */
+  reload: () => Promise<void>;
 }
 
 /**
@@ -103,5 +106,5 @@ export function useNotifications(userId: string, live: boolean): Notifications {
     [reload],
   );
 
-  return { items, unread, error, missing, markRead };
+  return { items, unread, error, missing, markRead, reload };
 }

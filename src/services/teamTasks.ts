@@ -212,6 +212,8 @@ interface Listener {
   onDmChanged?: (chatId: string) => void;
   /** A personal chat's files changed (its id). */
   onDmFiles?: (chatId: string) => void;
+  /** Your reminders changed (added, removed, snoozed, or a task with reminders got a new due date or was finished). */
+  onReminders?: () => void;
   /** Back after a break (lost connection, closed channel): something may have been missed. */
   onResync?: () => void;
 }
@@ -263,6 +265,8 @@ function connect(userId: string) {
       l.onDmChanged?.(chatId);
     });
   });
+  // Reminders (Personal mode): load them again, and set the timer for the next one.
+  ch.on('broadcast', { event: 'reminders_changed' }, () => listeners.forEach((l) => l.onReminders?.()));
   ch.subscribe((status, err) => {
     if (channel !== ch) return;
     if (status === REALTIME_SUBSCRIBE_STATES.SUBSCRIBED) {
@@ -356,6 +360,11 @@ export function watchDms(
   handlers: Pick<Listener, 'onDm' | 'onDmChanged' | 'onDmFiles' | 'onResync'>,
 ): () => void {
   return watchChannel(userId, { ...handlers });
+}
+
+/** Your reminders, live: `onReminders` when they changed on any of your devices. Returns a function that stops it. */
+export function watchReminders(userId: string, onReminders: () => void, onResync: () => void): () => void {
+  return watchChannel(userId, { onReminders, onResync });
 }
 
 function watchChannel(userId: string, listener: Listener): () => void {

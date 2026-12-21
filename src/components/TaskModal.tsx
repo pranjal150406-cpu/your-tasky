@@ -3,9 +3,10 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { PRIORITIES, PRIORITY_LABELS, STATUSES, STATUS_LABELS } from '../constants';
 import { useNow } from '../hooks/useNow';
 import { teamService } from '../services/teams';
-import type { Priority, Task, TaskInput, TaskStatus, Team, TeamMember } from '../types';
+import type { Priority, Reminder, Task, TaskInput, TaskStatus, Team, TeamMember } from '../types';
 import { atHour, formatDateTime, fromInputValue, toInputValue } from '../utils/dates';
 import { useScrollLock } from '../hooks/useScrollLock';
+import { NO_CHANGES, WindowReminders, type AddToAll, type ReminderChanges } from './Reminders';
 import { StagedFiles } from './TaskFiles';
 
 /** Team mode (the owner): the task goes to someone in one of your teams. */
@@ -34,13 +35,25 @@ export interface GiveChoice {
   files?: File[];
 }
 
+/** Personal mode: the task's reminders (the "Reminders" part, saved with the task). */
+export interface WindowReminderProps {
+  /** As saved (none for a new task). */
+  saved: Reminder[];
+  /** The database hasn't got reminders yet. */
+  missing: boolean;
+  onAddToAll: AddToAll;
+}
+
 interface Props {
   /** The task being edited, or null when creating a new one. */
   task: Task | null;
   /** Team mode: who to give it to. Without it, it's a personal task. */
   giveTo?: GiveTo;
+  /** Personal mode: its reminders. */
+  reminders?: WindowReminderProps;
   onClose: () => void;
-  onSave: (input: TaskInput, give?: GiveChoice) => Promise<void>;
+  /** `reminderChanges`: the reminders added and removed in the window (with `reminders` only). */
+  onSave: (input: TaskInput, give?: GiveChoice, reminderChanges?: ReminderChanges) => Promise<void>;
   onDelete?: () => void;
   /** Editing a team task: its files (the Files section), under the details. */
   files?: ReactNode;
@@ -93,7 +106,7 @@ function quickRange(option: Quick): { start: string; due: string } {
   return { start: toInputValue(now.toISOString()), due: toInputValue(due.toISOString()) };
 }
 
-export default function TaskModal({ task, giveTo, onClose, onSave, onDelete, files }: Props) {
+export default function TaskModal({ task, giveTo, reminders, onClose, onSave, onDelete, files }: Props) {
   useScrollLock(); // the page behind the window doesn't scroll
   const [title, setTitle] = useState(task?.title ?? '');
   const [description, setDescription] = useState(task?.description ?? '');
@@ -131,6 +144,8 @@ export default function TaskModal({ task, giveTo, onClose, onSave, onDelete, fil
   ].filter(Boolean).join(' · ');
   // A new team task: files to upload once it's given.
   const [staged, setStaged] = useState<File[]>([]);
+  // Reminders added and removed here: saved with the task.
+  const [reminderChanges, setReminderChanges] = useState<ReminderChanges>(NO_CHANGES);
 
   // A task is marked done with the tick on its card, so "Done" only shows here for a task that's
   // already done (to see it, or to undo it). A new task can't be done yet.
@@ -168,6 +183,9 @@ export default function TaskModal({ task, giveTo, onClose, onSave, onDelete, fil
     if (start && due && new Date(due) < new Date(start)) {
       return setError('The due date can’t be before the start date.');
     }
+    if (reminderChanges.add.some((w) => 'at' in w && Date.parse(w.at) <= Date.now())) {
+      return setError('A new reminder’s time has passed: remove it, or pick another time.');
+    }
     setSaving(true);
     try {
       await onSave(
@@ -180,6 +198,7 @@ export default function TaskModal({ task, giveTo, onClose, onSave, onDelete, fil
           dueDate: fromInputValue(due),
         },
         giveTo && teamId ? { teamId, assigneeId, shareChat: offerShare && shareChat, files: task ? undefined : staged } : undefined,
+        reminders ? reminderChanges : undefined,
       );
       onClose();
     } catch (err) {
@@ -402,17 +421,30 @@ export default function TaskModal({ task, giveTo, onClose, onSave, onDelete, fil
                   setTitleError(false);
                   setStatus('todo');
                   setPriority('medium');
+                  setReminderChanges(NO_CHANGES);
                 }}
                 disabled={
                   task
                     ? !start && !due
-                    : !title && !description && !start && !due && status === 'todo' && priority === 'medium'
+                    : !title && !description && !start && !due && status === 'todo' && priority === 'medium' && !reminderChanges.add.length
                 }
               >
                 Clear
               </button>
             </div>
           </div>
+
+          {reminders && (
+            <WindowReminders
+              saved={reminders.saved}
+              missing={reminders.missing}
+              due={fromInputValue(due)}
+              isNew={!task}
+              changes={reminderChanges}
+              onChange={setReminderChanges}
+              onAddToAll={reminders.onAddToAll}
+            />
+          )}
 
           {task && (
             <dl className="timeline-info">

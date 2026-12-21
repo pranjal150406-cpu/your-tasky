@@ -37,6 +37,7 @@ export function useTasks(userId: string) {
     async (input: TaskInput) => {
       const task = await taskService.create(userId, input);
       setTasks((prev) => [...prev, task]);
+      return task;
     },
     [userId],
   );
