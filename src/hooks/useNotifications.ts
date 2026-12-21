@@ -21,6 +21,11 @@ export interface Notifications {
   markRead: (ids?: string[]) => void;
   /** Loads them again (e.g. when one of your reminders goes off: the database makes its notification then). */
   reload: () => Promise<void>;
+  /**
+   * Clears these off the list: one (the ✕), or the ones a filter shows (the bin). They go straight away, then in
+   * the database (`kinds`/`upTo`, so the ones not loaded go too, but not one that came in meanwhile).
+   */
+  clear: (shown: AppNotification[], what: { ids?: string[]; kinds?: string[] | null; upTo?: string | null }) => void;
 }
 
 /**
@@ -106,5 +111,22 @@ export function useNotifications(userId: string, live: boolean): Notifications {
     [reload],
   );
 
-  return { items, unread, error, missing, markRead, reload };
+  const clear = useCallback(
+    (shown: AppNotification[], what: { ids?: string[]; kinds?: string[] | null; upTo?: string | null }) => {
+      if (!notificationService || !shown.length) return;
+      const gone = new Set(shown.map((n) => n.id));
+      const unreadGone = shown.filter((n) => !n.read).length;
+      setItems((prev) => prev?.filter((n) => !gone.has(n.id)) ?? prev);
+      setUnread((u) => Math.max(0, u - unreadGone));
+      notificationService.clear(what).then(
+        () => void reload(), // the ones not loaded yet may come up now
+        (err: unknown) => {
+          void reload().then(() => setError(err instanceof Error ? err.message : 'Couldn’t clear them.'));
+        },
+      );
+    },
+    [reload],
+  );
+
+  return { items, unread, error, missing, markRead, reload, clear };
 }

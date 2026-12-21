@@ -1909,7 +1909,8 @@ create trigger task_chat_reads_notify
 -- and "overdue" (up to a week late) for those and for the tasks you gave. Each comes once per due date; one that no
 -- longer applies (the task is done, handed in, has a new due date) is marked read. Then the reminders you set
 -- yourself that have gone off (see "Reminders" at the end). Old ones go: read ones after 60 days, and anything
--- past your newest 200.
+-- past your newest 200. Ones you cleared (clear_notifications, below) aren't in it.
+alter table public.notifications add column if not exists cleared_at timestamptz;
 drop function if exists public.my_notifications(int);
 create function public.my_notifications(max_rows int default 50)
 returns table (
@@ -1988,11 +1989,13 @@ begin
   where n.user_id = me and n.read_at is null and n.kind = 'reminder'
     and not exists (select 1 from public.tasks t where t.id = n.task_id and t.status <> 'done');
 
+  -- (Cleared reminders stay out of sight until they can't come back: a week after their time. See clear_notifications.)
   delete from public.notifications n
   where n.user_id = me
     and ((n.read_at is not null and n.created_at < now() - interval '60 days')
+         or (n.cleared_at is not null and (n.remind_for is null or n.remind_for < now() - interval '8 days'))
          or n.id in (
-           select x.id from public.notifications x where x.user_id = me
+           select x.id from public.notifications x where x.user_id = me and x.cleared_at is null
            order by x.created_at desc, x.id desc offset 200
          ));
 
@@ -2006,7 +2009,7 @@ begin
     coalesce(case when o.task_open then t.title end, n.task_title),
     n.body, n.times, n.remind_for, n.created_at, n.read_at,
     o.task_open, coalesce(o.task_open and t.team_id is null, false), o.team_open,
-    (select count(*)::int from public.notifications u where u.user_id = me and u.read_at is null),
+    (select count(*)::int from public.notifications u where u.user_id = me and u.read_at is null and u.cleared_at is null),
     n.dm_chat_id, coalesce(n.dm_chat_id is not null and public.dm_is_mine(n.dm_chat_id), false)
   from public.notifications n
   left join public.tasks t on t.id = n.task_id
@@ -2021,7 +2024,7 @@ begin
       ), false) as task_open,
       exists (select 1 from public.team_members m where m.team_id = tm.id and m.user_id = me) as team_open
   ) o
-  where n.user_id = me
+  where n.user_id = me and n.cleared_at is null
   order by n.created_at desc, n.id desc
   limit least(greatest(coalesce(max_rows, 50), 1), 100);
 end;
@@ -2051,6 +2054,48 @@ begin
   end if;
 end;
 $$;
+
+-- Clears notifications off your list (the ✕ on one, or the bin at the top): these (ids), or all of yours of these
+-- kinds (kinds; none = every kind) up to a time (up_to: the newest one you saw, so one that came in meanwhile stays).
+-- The reminders the list makes by itself ("due soon", "overdue", your own reminders) are kept out of sight instead
+-- of deleted, or they would come back the next time it loads; they go for good once they can't come back (a week
+-- after their time, in my_notifications). Your other open apps hear about it. Resolves to how many went.
+create or replace function public.clear_notifications(ids uuid[] default null, kinds text[] default null, up_to timestamptz default null)
+returns int
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  me uuid := (select auth.uid());
+  kept int;
+  gone int;
+begin
+  if me is null then
+    raise exception 'Please log in first.';
+  end if;
+  update public.notifications n set cleared_at = now(), read_at = coalesce(n.read_at, now())
+  where n.user_id = me and n.cleared_at is null and n.kind in ('due_soon', 'overdue', 'reminder')
+    and (ids is null or n.id = any (ids)) and (kinds is null or n.kind = any (kinds))
+    and (up_to is null or date_trunc('milliseconds', n.created_at) <= up_to);
+  get diagnostics kept = row_count;
+  delete from public.notifications n
+  where n.user_id = me and n.kind not in ('due_soon', 'overdue', 'reminder')
+    and (ids is null or n.id = any (ids)) and (kinds is null or n.kind = any (kinds))
+    and (up_to is null or date_trunc('milliseconds', n.created_at) <= up_to);
+  get diagnostics gone = row_count;
+  if kept + gone > 0 then
+    begin
+      perform realtime.send(jsonb_build_object('cleared', kept + gone), 'notification', 'tasks:' || me::text, true);
+    exception when others then
+      null; -- Realtime isn't there: the other apps see it when they load the list again
+    end;
+  end if;
+  return kept + gone;
+end;
+$$;
+revoke execute on function public.clear_notifications(uuid[], text[], timestamptz) from public, anon;
+grant execute on function public.clear_notifications(uuid[], text[], timestamptz) to authenticated;
 
 -- Your switches in Settings: the groups you turned off.
 create or replace function public.notification_prefs()

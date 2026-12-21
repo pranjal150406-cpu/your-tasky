@@ -5295,3 +5295,113 @@ button.notif-item:hover .notif-check {
   background: var(--red-soft);
   color: var(--red);
 }
+
+/* ───────────── Notifications: the filter (funnel ▸ menu), the bin, and ✕ on each ───────────── */
+.notif-head .icon-btn.on {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+.notif-head .icon-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+  background: none;
+}
+.notif-clear:not(:disabled):hover {
+  color: var(--red);
+  background: var(--red-soft);
+}
+/* Room for the menu when the list is short (it opens inside the panel, which clips what sticks out). */
+.notif-panel.menu-open {
+  min-height: 300px;
+}
+.notif-menu {
+  position: absolute;
+  top: 50px;
+  right: 54px;
+  z-index: 2;
+  min-width: 200px;
+  padding: 6px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: var(--shadow-lg);
+  animation: notif-menu-in 0.12s ease;
+}
+@keyframes notif-menu-in {
+  from { opacity: 0; transform: translateY(-4px); }
+}
+.notif-menu button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 8px;
+  color: var(--text);
+  font-size: 13.5px;
+  text-align: left;
+}
+.notif-menu button:hover,
+.notif-menu button:focus-visible {
+  background: var(--surface-2);
+  outline: none;
+}
+.notif-menu button.on {
+  background: var(--accent-soft);
+  font-weight: 600;
+}
+.notif-menu-check {
+  display: inline-grid;
+  width: 15px;
+  color: var(--accent);
+}
+.notif-menu small {
+  margin-left: auto;
+  color: var(--text-muted);
+  font-weight: 500;
+}
+/* ✕ on each: top right, over the room kept free for it; shows when you point at the notification (always on phones). */
+.notif-list li {
+  position: relative;
+}
+.notif-list .notif-item {
+  padding-right: 38px;
+}
+.notif-x {
+  position: absolute;
+  top: 9px;
+  right: 9px;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-muted);
+  box-shadow: 0 2px 6px -2px rgba(30, 20, 70, 0.18);
+  opacity: 0;
+  transform: scale(0.7);
+  transition: opacity 0.12s, transform 0.18s cubic-bezier(0.3, 1.5, 0.5, 1), color 0.12s, border-color 0.12s;
+}
+.notif-list li:hover .notif-x,
+.notif-list li:focus-within .notif-x {
+  opacity: 1;
+  transform: none;
+}
+.notif-x:hover,
+.notif-x:focus-visible {
+  color: var(--red);
+  border-color: var(--red);
+  outline: none;
+}
+@media (hover: none) {
+  .notif-x {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .notif-menu { animation: none; }
+  .notif-x { transition: none; }
+}

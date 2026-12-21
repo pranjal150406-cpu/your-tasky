@@ -24,6 +24,32 @@ const TASK_KINDS: NotificationKind[] = [
   'reminder',
 ];
 
+/** The filter in the bell's list (the funnel at the top). */
+export type NotificationFilter = 'all' | 'tasks' | 'chats' | 'reminders' | 'teams';
+
+/**
+ * The filter's choices, with the kinds each shows (null: all of them). `what` names them in "Clear these 3 chat
+ * notifications?". Every kind is in exactly one.
+ */
+export const NOTIFICATION_FILTERS: { id: NotificationFilter; label: string; kinds: NotificationKind[] | null; what: string }[] = [
+  { id: 'all', label: 'All', kinds: null, what: '' },
+  {
+    id: 'tasks',
+    label: 'Tasks',
+    kinds: ['task_given', 'task_taken', 'task_deleted', 'task_started', 'task_submitted', 'task_unsubmitted', 'task_done',
+      'task_sent_back', 'task_reopened', 'task_due_changed', 'task_edited'],
+    what: 'task',
+  },
+  { id: 'chats', label: 'Chats', kinds: ['chat', 'dm'], what: 'chat' },
+  { id: 'reminders', label: 'Reminders', kinds: ['due_soon', 'overdue', 'reminder'], what: 'reminder' },
+  {
+    id: 'teams',
+    label: 'Teams & people',
+    kinds: ['member_joined', 'member_left', 'removed', 'team_handed_over', 'team_new_owner', 'team_renamed', 'team_deleted'],
+    what: 'team',
+  },
+];
+
 /** "2 tasks waiting for your check" (handed in to you; the bell blinks until you've checked them). */
 export const waitingText = (n: number) => `${n} task${n === 1 ? '' : 's'} waiting for your check`;
 

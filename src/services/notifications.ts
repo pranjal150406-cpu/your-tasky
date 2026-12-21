@@ -7,8 +7,8 @@ import { fail as teamFail } from './teams';
 
 type Client = NonNullable<typeof supabase>;
 
-/** How many the bell loads (the newest). */
-export const NOTIFICATIONS_PAGE = 50;
+/** How many the bell loads (the newest; the database keeps up to 200). The filter picks from these. */
+export const NOTIFICATIONS_PAGE = 100;
 
 /** The database hasn't got the notifications part yet (schema.sql not run again since step 7). */
 export class NotificationsMissingError extends Error {
@@ -87,6 +87,25 @@ function cloudNotifications(client: Client) {
       if (ids && !ids.length) return;
       const { error } = await client.rpc('read_notifications', { ids: ids ?? null });
       if (error) fail(error, client);
+    },
+
+    /**
+     * Clears notifications off your list: these (`ids`), or all of these kinds (`kinds`; none: every kind) up to
+     * `upTo` (the newest one you saw: one that came in meanwhile stays). Resolves to how many went.
+     */
+    async clear(what: { ids?: string[]; kinds?: string[] | null; upTo?: string | null }): Promise<number> {
+      const { data, error } = await client.rpc('clear_notifications', {
+        ids: what.ids ?? null,
+        kinds: what.kinds ?? null,
+        up_to: what.upTo ?? null,
+      });
+      if (error) {
+        if (error.code === 'PGRST202' || error.code === '42883') {
+          throw new Error('Clearing notifications isn’t set up in the database yet. Run supabase/schema.sql again in Supabase’s SQL Editor.');
+        }
+        fail(error, client);
+      }
+      return Number(data ?? 0);
     },
 
     /** The groups you switched off in Settings. */
