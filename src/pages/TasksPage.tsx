@@ -129,6 +129,7 @@ export default function TasksPage({ user }: { user: User }) {
     update: updateTeamTask,
     remove: removeTeamTask,
     removeMany: removeTeamTasks,
+    hideDone: hideDoneTeamTasks,
     reload: reloadTeamTasks,
   } = useTeamTasks(user.id, inTeams);
   const [teamWindow, setTeamWindow] = useState<TeamWindow | null>(null);
@@ -423,6 +424,23 @@ export default function TasksPage({ user }: { user: User }) {
   }
   const onDeleteDone = (done: TeamTask[]) => void reportTeam(deleteDoneTeamTasks(done));
 
+  // The member: done tasks given to you off your own list (the ✕ list button on a card, or "Clear all"), after
+  // asking once. The owner keeps them; one comes back if it's opened again or someone writes in its chat.
+  async function hideDone(done: TeamTask[]) {
+    const n = done.length;
+    const question =
+      n === 1
+        ? `Remove “${done[0].title}” from your list?\n\n${done[0].ownerName} keeps it, with its chat and files. It comes back if they open it again or write in its chat.`
+        : `Remove all ${n} done tasks from your list?\n\nThe people who gave them keep them, with their chats and files. A task comes back if it’s opened again or someone writes in its chat.`;
+    if (!window.confirm(question)) return;
+    const ids = done.map((t) => t.id);
+    if (teamWindow?.kind === 'task' && ids.includes(teamWindow.id)) setTeamWindow(null);
+    ids.forEach((id) => deletedHere.current.add(id)); // its chat, if open, closes without "isn't there any more"
+    await hideDoneTeamTasks(ids);
+    void notes.reload(); // their notifications were marked read
+  }
+  const onHideDone = (done: TeamTask[]) => void reportTeam(hideDone(done));
+
   /** The same handlers for every team task list. */
   const teamListProps = {
     userId: user.id,
@@ -432,6 +450,7 @@ export default function TasksPage({ user }: { user: User }) {
     chatTaskId,
     onStatus: (task: TeamTask, status: TaskStatus) => void reportTeam(updateTeamTask(task.id, { status })),
     onDelete: (task: TeamTask) => void reportTeam(deleteTeamTask(task)),
+    onHideDone,
     flash,
   };
 

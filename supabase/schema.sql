@@ -2122,10 +2122,124 @@ $$;
 revoke execute on function public.task_chat_last(uuid) from public, anon;
 grant execute on function public.task_chat_last(uuid) to authenticated;
 
+-- ───────────────────────────────────────────── Done tasks off your list (Team mode) ─────
+-- The person a task was given to can't delete it (it's the owner's), but once it's done they can take it off their
+-- own list. The owner keeps it, with its chat and files. It comes back to them when the owner opens it again (or gives
+-- it to someone else and back), or writes in its chat (a message or a file).
+-- The app never reads or writes this table directly: hide_done_tasks() and team_tasks() below do.
+
+create table if not exists public.task_hides (
+  task_id   uuid not null references public.tasks (id) on delete cascade,
+  user_id   uuid not null references auth.users (id) on delete cascade,
+  hidden_at timestamptz not null default now(),
+  primary key (task_id, user_id)
+);
+create index if not exists task_hides_user_idx on public.task_hides (user_id);
+alter table public.task_hides enable row level security;
+revoke all on public.task_hides from anon, authenticated;
+
+-- True when you took this task off your list.
+create or replace function public.task_hidden_by_me(task uuid)
+returns boolean
+language sql
+stable
+security definer -- reads task_hides, which the app can't
+set search_path = ''
+as $$
+  select exists (select 1 from public.task_hides h where h.task_id = task and h.user_id = (select auth.uid()));
+$$;
+revoke execute on function public.task_hidden_by_me(uuid) from public, anon;
+grant execute on function public.task_hidden_by_me(uuid) to authenticated;
+
+-- Takes done tasks given to you off your list ("Remove from my list", "Clear all"). Tasks that aren't done, aren't
+-- given to you, or that you gave yourself are skipped. Their unread notifications are marked read. Your other
+-- devices hear about it. Resolves to how many went.
+create or replace function public.hide_done_tasks(task_ids uuid[])
+returns int
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  me uuid := (select auth.uid());
+  hidden uuid[];
+begin
+  if me is null then
+    raise exception 'Please log in first.';
+  end if;
+  with added as (
+    insert into public.task_hides (task_id, user_id)
+    select t.id, me
+    from public.tasks t
+    where t.id = any (task_ids)
+      and t.team_id is not null and t.assignee_id = me and t.user_id <> me and t.status = 'done'
+    on conflict do nothing
+    returning task_id
+  )
+  select coalesce(array_agg(added.task_id), '{}') into hidden from added;
+  if cardinality(hidden) = 0 then
+    return 0;
+  end if;
+  update public.notifications n set read_at = now()
+  where n.user_id = me and n.read_at is null and n.task_id = any (hidden);
+  begin
+    perform realtime.send(jsonb_build_object('hidden', cardinality(hidden)), 'tasks_changed', 'tasks:' || me::text, true);
+    perform realtime.send(jsonb_build_object('read', true), 'notification', 'tasks:' || me::text, true);
+  exception when others then
+    null; -- Realtime isn't there: the other devices see it when they load the tasks again
+  end;
+  return cardinality(hidden);
+end;
+$$;
+revoke execute on function public.hide_done_tasks(uuid[]) from public, anon;
+grant execute on function public.hide_done_tasks(uuid[]) to authenticated;
+
+-- Back on the list: the owner opened it again (any change of status) or gave it to someone else.
+create or replace function public.tasks_unhide()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  delete from public.task_hides h where h.task_id = new.id;
+  return null;
+end;
+$$;
+revoke execute on function public.tasks_unhide() from public, anon, authenticated;
+
+drop trigger if exists tasks_unhide on public.tasks;
+create trigger tasks_unhide
+  after update of status, assignee_id on public.tasks
+  for each row
+  when (old.status is distinct from new.status or old.assignee_id is distinct from new.assignee_id)
+  execute function public.tasks_unhide();
+
+-- Back on the list: someone else wrote in its chat (a message, or a file added).
+create or replace function public.task_messages_unhide()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  delete from public.task_hides h
+  where h.task_id = new.task_id and h.user_id = new.member_id and new.sender_id is distinct from new.member_id;
+  return null;
+end;
+$$;
+revoke execute on function public.task_messages_unhide() from public, anon, authenticated;
+
+drop trigger if exists task_messages_unhide on public.task_messages;
+create trigger task_messages_unhide
+  after insert on public.task_messages
+  for each row
+  execute function public.task_messages_unhide();
+
 -- The team tasks you can see (the ones you gave, and the ones given to you), with the names the app shows:
 -- the team, its owner, and the person doing it, the chat and file numbers, and the chat's newest message.
 -- Runs with your own permissions, so the task rules above apply. assignee_in_team is false when that person has
--- left the team.
+-- left the team. Done tasks you took off your list ("Done tasks off your list" above) are left out.
 drop function if exists public.team_tasks();
 create function public.team_tasks()
 returns table (
@@ -2158,6 +2272,7 @@ as $$
   left join lateral public.task_file_counts(t.id) fc on true
   left join lateral public.task_chat_last(t.id) cl on true
   where t.team_id is not null
+    and (t.user_id = (select auth.uid()) or not public.task_hidden_by_me(t.id))
   order by t.created_at;
 $$;
 revoke execute on function public.team_tasks() from public, anon;

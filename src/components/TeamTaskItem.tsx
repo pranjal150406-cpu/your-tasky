@@ -1,4 +1,4 @@
-import { CalendarClock, Check, CircleCheckBig, Flag, MessageCircle, Paperclip, Pencil, Play, Send, Trash2, Undo2, UsersRound } from 'lucide-react';
+import { CalendarClock, Check, CircleCheckBig, Flag, ListX, MessageCircle, Paperclip, Pencil, Play, Send, Trash2, Undo2, UsersRound } from 'lucide-react';
 import { PRIORITY_LABELS, STATUS_LABELS } from '../constants';
 import { useFlashCard } from '../hooks/useFlashCard';
 import { useUploads } from '../hooks/useTaskFiles';
@@ -23,6 +23,8 @@ interface Props {
   onStatus: (status: TaskStatus) => void;
   /** Owner only. */
   onDelete?: () => void;
+  /** The member, on a done task: take it off your own list (the owner keeps it). */
+  onHide?: () => void;
   /** Pointed at from a notification: scroll to this card and make it glow (a new number each time; 0 = no). */
   flash?: number;
 }
@@ -98,7 +100,7 @@ function FilesMeta({ task }: { task: TeamTask }) {
 }
 
 /** A team task's card: the owner sees who does it and checks the work; the member moves it along. */
-export default function TeamTaskItem({ task, now, viewer, showTeam = false, onOpen, onChat, unread, onStatus, onDelete, flash = 0 }: Props) {
+export default function TeamTaskItem({ task, now, viewer, showTeam = false, onOpen, onChat, unread, onStatus, onDelete, onHide, flash = 0 }: Props) {
   const state = teamTaskState(task, now);
   const done = state === 'done';
   const overdue = state === 'overdue';
@@ -242,6 +244,19 @@ export default function TeamTaskItem({ task, now, viewer, showTeam = false, onOp
               <Trash2 size={16} />
             </button>
           )}
+        </div>
+      )}
+      {viewer === 'member' && done && onHide && (
+        <div className="task-actions">
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={onHide}
+            title={`Remove from my list (${firstName(task.ownerName)} keeps it)`}
+            aria-label={`Remove “${task.title}” from my list`}
+          >
+            <ListX size={16} />
+          </button>
         </div>
       )}
     </li>

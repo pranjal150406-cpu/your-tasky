@@ -2986,7 +2986,8 @@ kbd {
   gap: 8px;
   margin: 14px 0 8px;
 }
-.done-delete {
+.done-delete,
+.done-clear {
   flex-shrink: 0;
 }
 .done-toggle {

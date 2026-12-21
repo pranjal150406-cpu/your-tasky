@@ -115,5 +115,22 @@ export function useTeamTasks(userId: string, enabled: boolean) {
     [reload],
   );
 
-  return { tasks, error, setError, reload, give, update, remove, removeMany };
+  /**
+   * The member: takes done tasks given to them off their list (the owner keeps them). They go straight away;
+   * the load after it brings back any the owner opened again meanwhile.
+   */
+  const hideDone = useCallback(
+    async (ids: string[]) => {
+      const gone = new Set(ids);
+      setTasks((prev) => prev?.filter((t) => !gone.has(t.id)) ?? prev);
+      try {
+        await teamTaskService!.hideDone(ids);
+      } finally {
+        await reload();
+      }
+    },
+    [reload],
+  );
+
+  return { tasks, error, setError, reload, give, update, remove, removeMany, hideDone };
 }

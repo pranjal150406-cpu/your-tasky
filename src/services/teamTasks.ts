@@ -172,6 +172,21 @@ function cloudTeamTasks(client: Client) {
       if (ids.length && !gone) throw new Error('Only the team owner can delete these tasks.');
       return gone;
     },
+
+    /**
+     * The member: takes done tasks given to them off their own list ("Remove from my list", "Clear all").
+     * The owner keeps them. Resolves to how many went (tasks no longer done are skipped).
+     */
+    async hideDone(ids: string[]): Promise<number> {
+      const { data, error } = await client.rpc('hide_done_tasks', { task_ids: ids });
+      if (error) {
+        if (error.code === 'PGRST202' || error.code === '42883') {
+          throw new Error('Removing done tasks from your list isn’t set up in the database yet. Run supabase/schema.sql again in Supabase’s SQL Editor.');
+        }
+        fail(error, client);
+      }
+      return Number(data ?? 0);
+    },
   };
 }
 
