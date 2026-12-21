@@ -1501,14 +1501,15 @@ html:not(.reveal-shrink)::view-transition-new(root) {
 .task.is-done::after {
   opacity: 0.18;
 }
+/* Dark mode: a bit stronger than it was (0.28 / 0.08), so the lines show on dark cards too (picked 21 Dec 2026). */
 [data-theme='dark'] .task::after {
-  opacity: 0.28;
+  opacity: 0.42;
 }
 [data-theme='dark'] .task:hover::after {
-  opacity: 0.36;
+  opacity: 0.52;
 }
 [data-theme='dark'] .task.is-done::after {
-  opacity: 0.08;
+  opacity: 0.16;
 }
 /* Keep the card's text and buttons above the pattern. */
 .task > * {
