@@ -1528,9 +1528,35 @@ grant execute on function public.can_open_task_file(text), public.can_upload_tas
   public.new_task_file(uuid, text, bigint), public.task_file_added(uuid), public.remove_task_file(uuid),
   public.task_files(uuid), public.task_file_counts(uuid), public.task_file_paths(uuid[], uuid) to authenticated;
 
+-- The newest message in a task's chat that you can read (the owner: any; the member: their own conversation and
+-- the ones shared with them), for the list of chats on the chat page: when, the start of it, and who wrote it.
+-- (Down here, not with the chat, because it reads `kind`, which the files part adds to task_messages.)
+create or replace function public.task_chat_last(task uuid)
+returns table (last_at timestamptz, last_body text, last_kind text, last_sender_id uuid, last_sender_name text)
+language sql
+stable
+security definer -- reads the chat tables, which the app can't; the where below decides what you get
+set search_path = ''
+as $$
+  with me as (
+    select (select auth.uid()) as id, public.task_chat_role(task) as role
+  )
+  select m.created_at, left(m.body, 120), m.kind, m.sender_id, coalesce(p.name, 'Someone')
+  from me
+  join public.task_messages m on m.task_id = task
+  left join public.profiles p on p.id = m.sender_id
+  where me.role is not null
+    and (me.role = 'owner' or coalesce(public.task_chat_is_open_to(task, me.id, m.member_id), false))
+  order by m.created_at desc, m.id desc
+  limit 1;
+$$;
+revoke execute on function public.task_chat_last(uuid) from public, anon;
+grant execute on function public.task_chat_last(uuid) to authenticated;
+
 -- The team tasks you can see (the ones you gave, and the ones given to you), with the names the app shows:
--- the team, its owner, and the person doing it, and the chat and file numbers. Runs with your own permissions, so
--- the task rules above apply. assignee_in_team is false when that person has left the team.
+-- the team, its owner, and the person doing it, the chat and file numbers, and the chat's newest message.
+-- Runs with your own permissions, so the task rules above apply. assignee_in_team is false when that person has
+-- left the team.
 drop function if exists public.team_tasks();
 create function public.team_tasks()
 returns table (
@@ -1540,7 +1566,8 @@ returns table (
   start_date timestamptz, due_date timestamptz, submitted_at timestamptz, completed_at timestamptz,
   created_at timestamptz, updated_at timestamptz,
   chat_count int, chat_unread int,
-  file_count int, file_share int
+  file_count int, file_share int,
+  chat_last_at timestamptz, chat_last_body text, chat_last_kind text, chat_last_sender_id uuid, chat_last_sender_name text
 )
 language sql
 stable
@@ -1553,12 +1580,14 @@ as $$
          t.start_date, t.due_date, t.submitted_at, t.completed_at,
          t.created_at, t.updated_at,
          coalesce(c.total, 0), coalesce(c.unread, 0),
-         coalesce(fc.total, 0), coalesce(fc.doer_work, 0)
+         coalesce(fc.total, 0), coalesce(fc.doer_work, 0),
+         cl.last_at, cl.last_body, cl.last_kind, cl.last_sender_id, cl.last_sender_name
   from public.tasks t
   join public.teams tm on tm.id = t.team_id
   left join public.profiles op on op.id = tm.owner_id
   left join lateral public.task_chat_counts(t.id) c on true
   left join lateral public.task_file_counts(t.id) fc on true
+  left join lateral public.task_chat_last(t.id) cl on true
   where t.team_id is not null
   order by t.created_at;
 $$;

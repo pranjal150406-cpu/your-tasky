@@ -13,7 +13,11 @@ const TOUCH = '(hover: none) and (pointer: coarse)';
 /** The most files a task holds (the database says the same). */
 const TASK_FILES_MAX = 30;
 
-/** Files dragged in from the computer: `over` while they're above the area, `props` go on it. */
+/**
+ * Files dragged in from the computer: `over` while they're above the area, `props` go on it.
+ * An area inside another one (the Files panel inside the chat) keeps the drag to itself, so a file
+ * dropped there is added once, not by both.
+ */
 export function useFileDrop(enabled: boolean, onFiles: (files: File[]) => void) {
   const [over, setOver] = useState(false);
   const depth = useRef(0); // entering a child counts as entering again
@@ -23,22 +27,26 @@ export function useFileDrop(enabled: boolean, onFiles: (files: File[]) => void) 
         onDragEnter: (e: DragEvent) => {
           if (!withFiles(e)) return;
           e.preventDefault();
+          e.stopPropagation();
           depth.current++;
           setOver(true);
         },
         onDragOver: (e: DragEvent) => {
           if (!withFiles(e)) return;
           e.preventDefault();
+          e.stopPropagation();
           e.dataTransfer.dropEffect = 'copy';
         },
         onDragLeave: (e: DragEvent) => {
           if (!withFiles(e)) return;
+          e.stopPropagation();
           depth.current = Math.max(0, depth.current - 1);
           if (!depth.current) setOver(false);
         },
         onDrop: (e: DragEvent) => {
           if (!withFiles(e)) return;
           e.preventDefault();
+          e.stopPropagation();
           depth.current = 0;
           setOver(false);
           onFiles(Array.from(e.dataTransfer.files));
@@ -109,10 +117,11 @@ function UploadRow({ upload }: { upload: Upload }) {
 }
 
 /**
- * A team task's files, in its window (the owner's and the member's): open, download, add (button, or drop them
- * here on a computer), remove. Uploads carry on if the window is closed; they show here, in the chat and on the card.
+ * A team task's files, in its window (the owner's and the member's) and in the chat's Files panel: open, download,
+ * add (button, or drop them here on a computer), remove. Uploads carry on if the window is closed; they show here,
+ * in the chat and on the card. `onClose`: in the chat's panel, an ✕ that closes it.
  */
-export default function TaskFiles({ task, user }: { task: TeamTask; user: User }) {
+export default function TaskFiles({ task, user, onClose }: { task: TeamTask; user: User; onClose?: () => void }) {
   const { files, error, setError, remove } = useTaskFiles(task.id, user.id);
   const uploads = useUploads(task.id);
   const opener = useFileOpener();
@@ -171,6 +180,11 @@ export default function TaskFiles({ task, user }: { task: TeamTask; user: User }
             </button>
             <Picker inputRef={inputRef} onFiles={add} />
           </>
+        )}
+        {onClose && (
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close the files" title="Close (Esc)">
+            <X size={18} />
+          </button>
         )}
       </div>
 

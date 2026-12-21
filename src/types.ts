@@ -62,6 +62,21 @@ export interface TeamTask extends Task {
   fileCount: number;
   /** The member's files the person doing it can see (passed on with "…see the chat and files so far"). */
   fileShare: number;
+  /**
+   * The newest chat message you can read (the chat page's list shows it). null when there's none, and undefined
+   * while the database is older than the chat page (schema.sql not run again yet).
+   */
+  chatLast?: ChatLast | null;
+}
+
+/** A task's newest chat message, in short. */
+export interface ChatLast {
+  at: string;
+  /** The start of the text (a file's name for a file line). */
+  body: string;
+  kind: 'text' | 'file';
+  senderId: string | null;
+  senderName: string;
 }
 
 /** Team mode: a file on a team task (in Supabase Storage; only the people on the task can open it). */

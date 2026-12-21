@@ -1,4 +1,4 @@
-import { ArrowDown, Clock, MessageCircle, Paperclip, RotateCw, SendHorizontal, Trash2, X } from 'lucide-react';
+import { ArrowDown, ArrowLeft, Clock, Files, MessageCircle, Paperclip, RotateCw, SendHorizontal, Trash2 } from 'lucide-react';
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import { useOnline } from '../hooks/usePresence';
@@ -12,14 +12,18 @@ import { startOfDay } from '../utils/dates';
 import { FILE_ACCEPT, FILE_TYPES_TEXT, formatSize, previewOf } from '../utils/files';
 import Avatar from './Avatar';
 import { FileIcon, useFileOpener } from './FileViewer';
-import { percentOf, useFileDrop } from './TaskFiles';
+import TaskFiles, { percentOf, useFileDrop } from './TaskFiles';
+import ThemeToggle from './ThemeToggle';
 
 interface Props {
   task: TeamTask;
   user: User;
+  /** Back to the tasks (the ← in the header, or Esc). */
   onClose: () => void;
   /** After the chat is marked read (the page loads the task lists again, so the numbers go). */
   onRead?: () => void;
+  /** Opens the task's window (pressing the task's name under the person's). */
+  onOpenTask?: () => void;
 }
 
 /** What you were typing, per task, so closing the window by accident doesn't lose it (until the page reloads). */
@@ -58,17 +62,19 @@ function withLinks(text: string): ReactNode[] {
 }
 
 /**
- * A team task's chat: the owner and the member doing it. Opens from the chat button on the task's card.
- * New messages show up live; on phones the window fills the screen.
+ * A team task's chat: the owner and the member doing it. Opens from the chat button on the task's card, on the
+ * chat page (ChatPage.tsx: the list of chats on its left on computers, the whole screen on phones).
+ * New messages show up live. The Files button in the header shows every file on the task.
  */
-export default function TaskChat({ task, user, onClose, onRead }: Props) {
-  useScrollLock(); // the page behind the window doesn't scroll
+export default function TaskChat({ task, user, onClose, onRead, onOpenTask }: Props) {
+  useScrollLock(); // the page under the chat doesn't scroll
   const { messages, pending, loading, loadingOlder, more, error, loadOlder, send, retry, discard } = useTaskChat(task, user, onRead);
   const uploads = useUploads(task.id);
   const opener = useFileOpener();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [draft, setDraft] = useState(() => drafts.get(task.id) ?? '');
   const [newBelow, setNewBelow] = useState(false);
+  const [filesOpen, setFilesOpen] = useState(false); // the Files panel
   const bodyRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const atBottom = useRef(true);
@@ -96,11 +102,16 @@ export default function TaskChat({ task, user, onClose, onRead }: Props) {
   const attach = (files: File[]) => addFiles(task.id, files);
   const drop = useFileDrop(canAttach, attach);
 
+  // Esc: closes the Files panel if it's open, else the chat. A window opened over the chat (the task's) closes first.
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || document.querySelector('.modal-overlay')) return;
+      if (filesOpen) setFilesOpen(false);
+      else onClose();
+    };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  }, [onClose, filesOpen]);
 
   useEffect(() => {
     if (draft) drafts.set(task.id, draft);
@@ -223,25 +234,46 @@ export default function TaskChat({ task, user, onClose, onRead }: Props) {
   const tooLong = draft.length > CHAT_MAX;
 
   return (
-    <div className="modal-overlay chat-overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className={`modal chat-modal ${drop.over ? 'drop-over' : ''}`} role="dialog" aria-modal="true" aria-labelledby="chat-title" {...drop.props}>
-        <header className="modal-header chat-header">
-          <span className="avatar-wrap">
-            <Avatar name={otherName} />
-            {online && <span className="online-dot" title="Online" />}
-          </span>
-          <div className="chat-head-text">
-            <h2 id="chat-title">{otherName}</h2>
-            <p className="chat-head-sub" title={task.title}>
-              {online && <span className="chat-online">Online · </span>}
-              {task.title}
-            </p>
-          </div>
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close">
-            <X size={18} />
-          </button>
-        </header>
+    <section className={`chat-pane ${drop.over ? 'drop-over' : ''}`} aria-labelledby="chat-title" {...drop.props}>
+      <header className="chat-header">
+        {/* Phones (and narrow windows, where the list of chats doesn't fit): the way back to the tasks. */}
+        <button type="button" className="icon-btn chat-back" onClick={onClose} aria-label="Back to the tasks" title="Back to the tasks (Esc)">
+          <ArrowLeft size={20} />
+        </button>
+        <span className="avatar-wrap">
+          <Avatar name={otherName} />
+          {online && <span className="online-dot" title="Online" />}
+        </span>
+        <div className="chat-head-text">
+          <h2 id="chat-title">{otherName}</h2>
+          <p className="chat-head-sub">
+            {online && <span className="chat-online">Online · </span>}
+            {onOpenTask ? (
+              <button type="button" className="chat-head-task" onClick={onOpenTask} title={`Open the task: ${task.title}`}>
+                {task.title}
+              </button>
+            ) : (
+              <span title={task.title}>{task.title}</span>
+            )}
+          </p>
+        </div>
+        <button
+          type="button"
+          className={`chat-files-btn ${filesOpen ? 'active' : ''}`}
+          onClick={() => setFilesOpen((v) => !v)}
+          aria-expanded={filesOpen}
+          aria-label={`Files in this task${task.fileCount ? ` (${task.fileCount})` : ''}`}
+          title="Every file in this task"
+        >
+          <Files size={17} />
+          <span className="chat-files-label">Files</span>
+          {task.fileCount > 0 && <span className="chat-files-count">{task.fileCount}</span>}
+        </button>
+        <ThemeToggle className="chat-theme" />
+      </header>
 
+      {/* Messages and the box to write in; the Files panel opens over them, on the right. */}
+      <div className="chat-main">
         <div className="chat-body" ref={bodyRef} onScroll={onScroll} aria-live="polite" aria-busy={loading}>
           {loading ? (
             <div className="center"><div className="spinner" /></div>
@@ -407,8 +439,14 @@ export default function TaskChat({ task, user, onClose, onRead }: Props) {
             </button>
           </form>
         )}
+
+        {filesOpen && (
+          <div className="chat-files-panel">
+            <TaskFiles task={task} user={user} onClose={() => setFilesOpen(false)} />
+          </div>
+        )}
       </div>
-    </div>
+    </section>
   );
 }
 

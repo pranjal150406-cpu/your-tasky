@@ -3,7 +3,7 @@
 // The database checks every rule (only the owner gives tasks or marks them Done, the member only moves
 // them along); the app only shows or hides the buttons.
 import { REALTIME_SUBSCRIBE_STATES, type RealtimeChannel } from '@supabase/supabase-js';
-import type { Priority, TaskInput, TaskStatus, TeamTask } from '../types';
+import type { ChatLast, Priority, TaskInput, TaskStatus, TeamTask } from '../types';
 import { supabase } from './supabase';
 import { fail as teamFail } from './teams';
 
@@ -40,6 +40,24 @@ interface TeamTaskRow {
   /** Missing until schema.sql is run again for files (step 4). */
   file_count?: number;
   file_share?: number;
+  /** The chat's newest message (null: none). Missing until schema.sql is run again for the chat page. */
+  chat_last_at?: string | null;
+  chat_last_body?: string | null;
+  chat_last_kind?: string | null;
+  chat_last_sender_id?: string | null;
+  chat_last_sender_name?: string | null;
+}
+
+function chatLastOf(r: TeamTaskRow): ChatLast | null | undefined {
+  if (!('chat_last_at' in r)) return undefined; // the database is older than the chat page
+  if (!r.chat_last_at) return null;
+  return {
+    at: iso(r.chat_last_at)!,
+    body: r.chat_last_body ?? '',
+    kind: r.chat_last_kind === 'file' ? 'file' : 'text',
+    senderId: r.chat_last_sender_id ?? null,
+    senderName: r.chat_last_sender_name ?? 'Someone',
+  };
 }
 
 // Postgres sends "2026-12-05T06:00:00+00:00"; the app compares dates as ISO strings, so normalise.
@@ -70,6 +88,7 @@ function fromRow(r: TeamTaskRow): TeamTask {
     chatUnread: r.chat_unread ?? 0,
     fileCount: r.file_count ?? 0,
     fileShare: r.file_share ?? 0,
+    chatLast: chatLastOf(r),
   };
 }
 

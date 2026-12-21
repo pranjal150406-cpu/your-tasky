@@ -1,11 +1,11 @@
 import { ArrowUpDown, Check, ChevronsRight, ClipboardList, Flag, Inbox, ListChecks, ListFilter, Menu, Plus, Search, Send, ShieldCheck, Trash2, UserRound, UsersRound, X } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
-import { Link, useLocation, useMatch, useNavigate } from 'react-router-dom';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useLocation, useMatch, useNavigate, useSearchParams } from 'react-router-dom';
+import ChatPage from '../components/ChatPage';
 import { modeOf, type Mode } from '../components/ModeSwitch';
 import SaveAccountModal from '../components/SaveAccountModal';
 import SettingsPage from '../components/SettingsPage';
 import Sidebar, { VIEWS, type TeamTaskCounts } from '../components/Sidebar';
-import TaskChat from '../components/TaskChat';
 import TaskFiles from '../components/TaskFiles';
 import TaskItem from '../components/TaskItem';
 import TaskModal, { type GiveChoice } from '../components/TaskModal';
@@ -37,15 +37,19 @@ const MOBILE_QUERY = '(max-width: 860px)';
 const COLLAPSED_KEY = 'tm.sidebarCollapsed';
 
 /**
- * Team mode's open window: giving a new task, one task (the owner edits it, the member sees it),
- * or a task's chat.
+ * Team mode's open window: giving a new task, or one task (the owner edits it, the member sees it).
+ * (A task's chat isn't a window: it's the chat page, in the web address as ?chat=<task id>.)
  */
 type TeamWindow =
   | { kind: 'give'; teamId: string }
   // `opened`: the task as it was when the window opened, so saving only sends what the owner changed
   // (not, say, an older status, if the member submitted it in the meantime).
-  | { kind: 'task'; id: string; opened: TeamTask }
-  | { kind: 'chat'; id: string };
+  | { kind: 'task'; id: string; opened: TeamTask };
+
+/** Set on the history entry when the app opens a chat, so closing it can go Back (and not leave an extra entry). */
+interface ChatState {
+  chatOpened?: boolean;
+}
 
 /** What the owner changed in the task window. */
 function teamChanges(opened: TeamTask, input: TaskInput, give?: GiveChoice): TeamTaskChanges {
@@ -70,9 +74,11 @@ const EMPTY_MESSAGES: Record<View, string> = {
 export default function TasksPage({ user }: { user: User }) {
   const { signOut } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  const [searchParams, setSearchParams] = useSearchParams();
   // Personal mode lives at /, Team mode at /team, /team/<team id>, /team/to-me ("Given to me") and
   // /team/by-me ("Tasks I gave") (switched from the top of the sidebar).
-  const mode: Mode = modeOf(useLocation().pathname);
+  const mode: Mode = modeOf(location.pathname);
   const toMeMatch = useMatch('/team/to-me');
   const byMeMatch = useMatch('/team/by-me');
   const listPage = toMeMatch ? 'to-me' : byMeMatch ? 'by-me' : null;
@@ -108,21 +114,40 @@ export default function TasksPage({ user }: { user: User }) {
     reload: reloadTeamTasks,
   } = useTeamTasks(user.id, inTeams);
   const [teamWindow, setTeamWindow] = useState<TeamWindow | null>(null);
-  const windowTask =
-    teamWindow?.kind === 'task' || teamWindow?.kind === 'chat' ? (teamTasks?.find((t) => t.id === teamWindow.id) ?? null) : null;
-  const chatTaskId = teamWindow?.kind === 'chat' ? teamWindow.id : null;
+  const windowTask = teamWindow?.kind === 'task' ? (teamTasks?.find((t) => t.id === teamWindow.id) ?? null) : null;
   const reportTeam = (p: Promise<unknown>) =>
     p.catch((err: unknown) => setTeamTasksError(err instanceof Error ? err.message : 'Something went wrong.'));
 
-  // The open task was deleted (by the owner, on another device) or you left the team: close its window.
+  // The chat page: open while the web address has ?chat=<task id> (Team mode), so the browser's Back button
+  // (and Android's back gesture) closes it, and a refresh keeps it open.
+  const chatTaskId = mode === 'team' && !onSettings ? searchParams.get('chat') : null;
+  const chatTask = chatTaskId ? (teamTasks?.find((t) => t.id === chatTaskId) ?? null) : null;
+  const openChat = (task: TeamTask) => {
+    // From the list on the chat page: swap chats in place, so Back still goes straight back to the tasks.
+    const switching = Boolean(chatTaskId);
+    setSearchParams({ chat: task.id }, { replace: switching, state: switching ? location.state : ({ chatOpened: true } satisfies ChatState) });
+  };
+  const closeChat = () => {
+    if ((location.state as ChatState | null)?.chatOpened) navigate(-1);
+    else setSearchParams({}, { replace: true }); // opened from a link or after a refresh: nothing to go back to
+  };
+  // Tasks you delete yourself close their chat without the "isn't there any more" note.
+  const deletedHere = useRef(new Set<string>());
+
+  // The open task was deleted (by the owner, on another device) or you left the team: close its window or chat.
   useEffect(() => {
-    if ((teamWindow?.kind === 'task' || teamWindow?.kind === 'chat') && teamTasks && !windowTask) {
+    if (teamWindow?.kind === 'task' && teamTasks && !windowTask) {
       setTeamWindow(null);
       setTeamTasksError('That task isn’t there any more: it was deleted, or you’re no longer in its team.');
     }
   }, [teamWindow, teamTasks, windowTask, setTeamTasksError]);
-
-  const closeChat = () => setTeamWindow(null);
+  useEffect(() => {
+    if (!chatTaskId || !teamTasks || chatTask) return;
+    setSearchParams({}, { replace: true });
+    if (!deletedHere.current.has(chatTaskId)) {
+      setTeamTasksError('That task isn’t there any more: it was deleted, or you’re no longer in its team.');
+    }
+  }, [chatTaskId, chatTask, teamTasks, setSearchParams, setTeamTasksError]);
   // Once a chat is marked read, load the tasks again, so its number goes (also without live updates).
   const onChatRead = () => void reloadTeamTasks();
 
@@ -174,6 +199,7 @@ export default function TasksPage({ user }: { user: User }) {
     const who = task.assigneeName && task.assigneeInTeam ? `${task.assigneeName} won’t see it any more. ` : '';
     if (!window.confirm(`Delete “${task.title}”?\n\n${who}This can’t be undone.`)) return;
     setTeamWindow(null); // first, so the window doesn't see its task vanish and say it was deleted elsewhere
+    deletedHere.current.add(task.id); // the same for its chat, if it's open (it closes once the task has gone)
     await removeTeamTask(task.id);
   }
 
@@ -192,7 +218,7 @@ export default function TasksPage({ user }: { user: User }) {
     userId: user.id,
     now,
     onOpen: (task: TeamTask) => setTeamWindow({ kind: 'task', id: task.id, opened: task }),
-    onChat: (task: TeamTask) => setTeamWindow({ kind: 'chat', id: task.id }),
+    onChat: openChat,
     chatTaskId,
     onStatus: (task: TeamTask, status: TaskStatus) => void reportTeam(updateTeamTask(task.id, { status })),
     onDelete: (task: TeamTask) => void reportTeam(deleteTeamTask(task)),
@@ -224,7 +250,7 @@ export default function TasksPage({ user }: { user: User }) {
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement;
       const typing = el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable;
-      const windowOpen = modalTask || savingAccount || newTeamOpen || teamWindow;
+      const windowOpen = modalTask || savingAccount || newTeamOpen || teamWindow || chatTaskId;
       if (!typing && !windowOpen && e.key.toLowerCase() === 'n' && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault();
         if (mode === 'personal') setModalTask('new');
@@ -233,7 +259,7 @@ export default function TasksPage({ user }: { user: User }) {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [mode, onSettings, giveTeamId, modalTask, savingAccount, newTeamOpen, teamWindow]);
+  }, [mode, onSettings, giveTeamId, modalTask, savingAccount, newTeamOpen, teamWindow, chatTaskId]);
 
   // A guest has no email or password, so once they log out there's no way back into their tasks.
   const handleSignOut = () => {
@@ -308,7 +334,8 @@ export default function TasksPage({ user }: { user: User }) {
           on purpose: <main> is a size container, which would pin it to the content column instead. */}
       <ThemeToggle className="page-theme" />
 
-      <main className="main">
+      {/* While the chat page covers it, the page under it can't be reached with the keyboard either. */}
+      <main className="main" inert={Boolean(chatTask)}>
         <header className="page-header">
           {isMobile && (
             <button className="icon-btn" onClick={() => setSidebarOpen(true)} aria-label="Open menu">
@@ -698,7 +725,27 @@ export default function TasksPage({ user }: { user: User }) {
           onStatus={(status) => updateTeamTask(windowTask.id, { status })}
         />
       )}
-      {teamWindow?.kind === 'chat' && windowTask && <TaskChat key={windowTask.id} task={windowTask} user={user} onClose={closeChat} onRead={onChatRead} />}
+      {chatTask && (
+        <ChatPage
+          task={chatTask}
+          // Its list: the chats of the page it was opened from.
+          tasks={
+            (listPage === 'to-me'
+              ? toMeTasks
+              : listPage === 'by-me'
+                ? byMeTasks
+                : teamId
+                  ? teamTasks?.filter((t) => t.teamId === teamId)
+                  : teamTasks) ?? []
+          }
+          where={listPage === 'to-me' ? 'Given to me' : listPage === 'by-me' ? 'Tasks I gave' : (currentTeam?.name ?? 'Team')}
+          user={user}
+          onPick={openChat}
+          onClose={closeChat}
+          onRead={onChatRead}
+          onOpenTask={() => setTeamWindow({ kind: 'task', id: chatTask.id, opened: chatTask })}
+        />
+      )}
       {savingAccount && user.isGuest && <SaveAccountModal onClose={() => setSavingAccount(false)} />}
       {newTeamOpen && teamService && (
         <TeamNameModal
