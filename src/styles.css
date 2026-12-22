@@ -1746,6 +1746,12 @@ html:not(.reveal-shrink)::view-transition-new(root) {
   font-size: 12px;
   color: var(--text-subtle);
 }
+/* Phones (a touchscreen and no mouse): there's no key to press, so no "press N" tip. */
+@media (hover: none) and (pointer: coarse) {
+  .key-hint {
+    display: none;
+  }
+}
 kbd {
   font-family: inherit;
   font-size: 11px;

@@ -990,7 +990,8 @@ export default function TasksPage({ user }: { user: User }) {
               </ul>
             )}
 
-            <p className="hint">Tip: press <kbd>N</kbd> to add a task</p>
+            {/* Computers only: phones have no key to press (see .key-hint in styles.css). */}
+            <p className="hint key-hint">Tip: press <kbd>N</kbd> to add a task</p>
           </>
         )}
       </main>

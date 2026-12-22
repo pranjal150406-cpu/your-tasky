@@ -18,7 +18,7 @@ The basic framework everything else builds on.
 - ✅ Smart views: All, Today, Upcoming, Overdue, Completed (with counts). Today = what is due today (since 21 Dec 2026: a task that only starts today and is due later is in Upcoming only)
 - ✅ Search, filter by status/priority, sort by due date / priority / newest
 - ✅ Light & dark mode, responsive layout (desktop + phone browser)
-- ✅ Keyboard shortcut: `N` = new task
+- ✅ Keyboard shortcut: `N` = new task (the "Tip: press N to add a task" line under the list shows on computers only: taken off phones on 22 Dec 2026, asked by the user, as they have no key to press)
 - ✅ Data layer split into `src/services/` so the storage can be swapped without touching the UI
 
 **Design & polish added along the way (4 Dec 2026)**
