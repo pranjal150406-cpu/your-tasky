@@ -72,9 +72,10 @@ export interface TeamTask extends Task {
 /** A task's newest chat message, in short. */
 export interface ChatLast {
   at: string;
-  /** The start of the text (a file's name for a file line). */
+  /** The start of the text (a file's name for a file line; empty for a deleted one). */
   body: string;
-  kind: 'text' | 'file';
+  /** deleted: its sender deleted it for everyone (personal chats). */
+  kind: 'text' | 'file' | 'deleted';
   senderId: string | null;
   senderName: string;
 }
@@ -131,6 +132,8 @@ export interface ChatLine {
   createdAt: string;
   /** A file sent (then `body` is its name), not a typed message. */
   file: ChatFile | null;
+  /** Personal chats: its sender deleted it for everyone (no text or file any more: "This message was deleted"). */
+  deleted?: boolean;
 }
 
 /**

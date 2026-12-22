@@ -230,7 +230,8 @@ export const teamTaskService: TeamTaskService | null = supabase ? cloudTeamTasks
  * A file added to or removed from a task comes as "task_files_changed", with the task's id: its open
  * window loads the files again, and the task lists their numbers.
  * Personal chats use the same channel: "dm_message" (the whole message), "dm_changed" (read on another of your
- * devices) and "dm_files_changed" (with the chat's id).
+ * devices), "dm_files_changed" (with the chat's id), "dm_message_deleted" (a message deleted: for everyone, or just
+ * for you on another device) and "dm_chat_deleted" (you deleted a whole chat on another device).
  *
  * One channel for the whole page, shared and counted here (outside React), because Supabase hands back
  * the same channel object for the same name: React's double start-up in development must not open and
@@ -253,6 +254,10 @@ interface Listener {
   onDmChanged?: (chatId: string) => void;
   /** A personal chat's files changed (its id). */
   onDmFiles?: (chatId: string) => void;
+  /** A personal chat's message was deleted ({ chat_id, id, just_me }). */
+  onDmDeleted?: (payload: Record<string, unknown>) => void;
+  /** You deleted a whole personal chat (on another device): its id. */
+  onDmGone?: (chatId: string) => void;
   /** Your reminders changed (added, removed, snoozed, or a task with reminders got a new due date or was finished). */
   onReminders?: () => void;
   /** Back after a break (lost connection, closed channel): something may have been missed. */
@@ -303,6 +308,17 @@ function connect(userId: string) {
     if (typeof chatId !== 'string') return;
     listeners.forEach((l) => {
       l.onDmFiles?.(chatId);
+      l.onDmChanged?.(chatId);
+    });
+  });
+  ch.on('broadcast', { event: 'dm_message_deleted' }, ({ payload }) => {
+    listeners.forEach((l) => l.onDmDeleted?.(payload as Record<string, unknown>));
+  });
+  ch.on('broadcast', { event: 'dm_chat_deleted' }, ({ payload }) => {
+    const chatId = chatOf(payload);
+    if (typeof chatId !== 'string') return;
+    listeners.forEach((l) => {
+      l.onDmGone?.(chatId);
       l.onDmChanged?.(chatId);
     });
   });
@@ -393,12 +409,13 @@ export function watchNotifications(userId: string, onNotify: () => void, onResyn
 
 /**
  * Personal chats, live: `onDm` with each new message (yours too, from your other devices), `onDmChanged` when a
- * chat was read on another device or its files changed, `onDmFiles` when its files changed, and `onResync` when
- * the connection is back after a break. Returns a function that stops it.
+ * chat was read on another device or its files changed, `onDmFiles` when its files changed, `onDmDeleted` when a
+ * message was deleted, `onDmGone` when you deleted a whole chat on another device, and `onResync` when the
+ * connection is back after a break. Returns a function that stops it.
  */
 export function watchDms(
   userId: string,
-  handlers: Pick<Listener, 'onDm' | 'onDmChanged' | 'onDmFiles' | 'onResync'>,
+  handlers: Pick<Listener, 'onDm' | 'onDmChanged' | 'onDmFiles' | 'onDmDeleted' | 'onDmGone' | 'onResync'>,
 ): () => void {
   return watchChannel(userId, { ...handlers });
 }

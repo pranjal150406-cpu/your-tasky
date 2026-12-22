@@ -38,7 +38,7 @@ import { notificationService } from '../services/notifications';
 import { reminderService } from '../services/reminders';
 import type { TeamTaskChanges } from '../services/teamTasks';
 import { teamService } from '../services/teams';
-import type { AppNotification, Priority, ReminderWhen, Task, TaskInput, TaskStatus, TeamTask, User } from '../types';
+import type { AppNotification, DmChat, Priority, ReminderWhen, Task, TaskInput, TaskStatus, TeamTask, User } from '../types';
 import { firstTimeSeen, popUp } from '../utils/browserPopUps';
 import { greeting } from '../utils/dates';
 import { targetOf, waitingText } from '../utils/notifications';
@@ -138,7 +138,13 @@ export default function TasksPage({ user }: { user: User }) {
     p.catch((err: unknown) => setTeamTasksError(err instanceof Error ? err.message : 'Something went wrong.'));
 
   // Personal chats (step 6): yours, with how many new messages (live while you're in a team).
-  const { chats: dmChats, error: dmError, reload: reloadDms } = useDmChats(user.id, inTeams);
+  const {
+    chats: dmChats,
+    error: dmError,
+    reload: reloadDms,
+    wasDeleted: dmWasDeleted,
+    markDeleted: markDmDeleted,
+  } = useDmChats(user.id, inTeams);
   const [dmNotice, setDmNotice] = useState('');
 
   // The chat page: open while the web address has ?chat=<task id> or ?dm=<chat id> (Team mode), so the browser's
@@ -178,6 +184,13 @@ export default function TasksPage({ user }: { user: User }) {
   };
   // Tasks you delete yourself close their chat without the "isn't there any more" note.
   const deletedHere = useRef(new Set<string>());
+  // The 🗑 in a personal chat: deleted only for you (the other person keeps theirs), so it closes and leaves your list.
+  const deleteDm = async (chat: DmChat) => {
+    await dmService!.deleteChat(chat.id);
+    markDmDeleted(chat.id);
+    closeChat();
+    void reloadDms();
+  };
 
   // The open task was deleted (by the owner, on another device) or you left the team: close its window or chat.
   useEffect(() => {
@@ -203,6 +216,11 @@ export default function TasksPage({ user }: { user: User }) {
     }
     if (dmChat) return setDmNotice(''); // one opened (also by Back, or from the bell): an old note goes
     if (!dmChats) return;
+    if (dmWasDeleted(dmId)) {
+      // You deleted it (on another device, or an old link to it): back to the Chats page, nothing to say.
+      navigate('/team/chats', { replace: true });
+      return;
+    }
     if (dmRecheck?.id !== dmId) {
       setDmRecheck({ id: dmId, done: false });
       void reloadDms().finally(() => setDmRecheck((r) => (r?.id === dmId ? { id: dmId, done: true } : r)));
@@ -211,7 +229,7 @@ export default function TasksPage({ user }: { user: User }) {
     if (!dmRecheck.done) return; // still loading
     setDmNotice('That chat isn’t open to you.');
     navigate('/team/chats', { replace: true });
-  }, [dmId, dmChats, dmChat, dmRecheck, reloadDms, navigate]);
+  }, [dmId, dmChats, dmChat, dmRecheck, reloadDms, navigate, dmWasDeleted]);
   // Once a chat is marked read, load the tasks (or the chats) again, so its number goes (also without live updates).
   const onChatRead = () => void reloadTeamTasks();
   const onDmRead = () => void reloadDms();
@@ -1074,6 +1092,7 @@ export default function TasksPage({ user }: { user: User }) {
           leaveLabel={chatsPage ? 'Close the chats' : 'Back to the tasks'}
           onTaskRead={onChatRead}
           onDmRead={onDmRead}
+          onDeleteDm={deleteDm}
           onOpenTask={chatTask ? () => setTeamWindow({ kind: 'task', id: chatTask.id, opened: chatTask }) : undefined}
         />
       )}

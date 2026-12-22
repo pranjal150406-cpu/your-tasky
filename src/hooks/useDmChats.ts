@@ -17,6 +17,8 @@ export function useDmChats(userId: string, enabled: boolean) {
   const [error, setError] = useState('');
   const latest = useRef(0); // only the newest load may update the list
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  // Chats you deleted (here, or on another device): when the open one leaves the list, it closes without a note.
+  const deleted = useRef(new Set<string>());
 
   const reload = useCallback(async () => {
     if (!dmService) return;
@@ -46,7 +48,12 @@ export function useDmChats(userId: string, enabled: boolean) {
     };
     const onVisible = () => document.visibilityState === 'visible' && void reload();
     document.addEventListener('visibilitychange', onVisible);
-    const stopWatching = watchDms(userId, { onDm: reloadSoon, onDmChanged: reloadSoon, onResync: reloadSoon });
+    const stopWatching = watchDms(userId, {
+      onDm: reloadSoon,
+      onDmChanged: reloadSoon,
+      onDmGone: (id) => deleted.current.add(id),
+      onResync: reloadSoon,
+    });
     return () => {
       clearTimeout(timer.current);
       document.removeEventListener('visibilitychange', onVisible);
@@ -54,5 +61,9 @@ export function useDmChats(userId: string, enabled: boolean) {
     };
   }, [enabled, userId, reload]);
 
-  return { chats, error, reload };
+  /** You deleted this chat (here: markDeleted, or on another device). */
+  const wasDeleted = useCallback((id: string) => deleted.current.has(id), []);
+  const markDeleted = useCallback((id: string) => void deleted.current.add(id), []);
+
+  return { chats, error, reload, wasDeleted, markDeleted };
 }

@@ -41,6 +41,8 @@ interface Props {
   leaveLabel: string;
   onTaskRead?: () => void;
   onDmRead?: () => void;
+  /** The 🗑 in a personal chat: deletes it, only for you. */
+  onDeleteDm?: (chat: DmChatInfo) => Promise<void>;
   onOpenTask?: () => void;
 }
 
@@ -223,7 +225,15 @@ export default function ChatPage(props: Props) {
                           const unread = active ? 0 : c.unread;
                           const last = c.last;
                           const said = last ? (last.kind === 'file' ? `📎 ${last.body}` : last.body) : '';
-                          const preview = !last ? 'No messages yet' : last.senderId === user.id ? `You: ${said}` : said;
+                          const preview = !last
+                            ? 'No messages yet'
+                            : last.kind === 'deleted'
+                              ? last.senderId === user.id
+                                ? 'You deleted a message'
+                                : 'A message was deleted'
+                              : last.senderId === user.id
+                                ? `You: ${said}`
+                                : said;
                           const isOnline = Boolean(c.otherId && online.has(c.otherId));
                           return (
                             <li key={c.id}>
@@ -354,7 +364,15 @@ export default function ChatPage(props: Props) {
           onOpenTask={props.onOpenTask}
         />
       ) : open?.kind === 'dm' ? (
-        <DmChat key={open.chat.id} chat={open.chat} user={user} onClose={onCloseChat} backLabel={closeChatLabel} onRead={props.onDmRead} />
+        <DmChat
+          key={open.chat.id}
+          chat={open.chat}
+          user={user}
+          onClose={onCloseChat}
+          backLabel={closeChatLabel}
+          onRead={props.onDmRead}
+          onDelete={props.onDeleteDm ? () => props.onDeleteDm!(open.chat) : undefined}
+        />
       ) : (
         <section className="chat-none" aria-label="No chat open">
           <ThemeToggle className="chat-none-theme" />

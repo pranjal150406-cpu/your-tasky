@@ -1,5 +1,5 @@
-import { ArrowDown, ArrowLeft, Clock, Files, MessageCircle, Paperclip, RotateCw, SendHorizontal, Trash2 } from 'lucide-react';
-import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { ArrowDown, ArrowLeft, Ban, Clock, Copy, Ellipsis, EyeOff, Files, MessageCircle, Paperclip, RotateCw, SendHorizontal, Trash2 } from 'lucide-react';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import { useScrollLock } from '../hooks/useScrollLock';
 import type { ChatState } from '../hooks/useTaskChat';
@@ -20,6 +20,8 @@ const drafts = new Map<string, string>();
 const GROUP_GAP_MS = 5 * 60 * 1000;
 /** The counter shows once a message gets this long. */
 const COUNTER_FROM = CHAT_MAX - 200;
+/** Phones: press and hold a message this long for its menu. */
+const HOLD_MS = 450;
 
 export const firstName = (name: string) => name.trim().split(/\s+/)[0] || name;
 const timeOf = (iso: string) => new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
@@ -82,6 +84,10 @@ interface Props<M extends ChatLine> {
   /** What an empty chat says under "No messages yet." */
   emptyText: string;
   threads?: ChatThreads<M>;
+  /** Personal chats: the 🗑 in the header (deletes the whole chat, only for you). */
+  onDeleteChat?: () => void;
+  /** Something that went wrong outside the messages (deleting the chat): shown under them. */
+  notice?: string;
 }
 
 /**
@@ -104,9 +110,11 @@ export default function ChatView<M extends ChatLine>({
   backLabel,
   emptyText,
   threads,
+  onDeleteChat,
+  notice,
 }: Props<M>) {
   useScrollLock(); // the page under the chat doesn't scroll
-  const { messages, pending, loading, loadingOlder, more, error, loadOlder, send, retry, discard } = chat;
+  const { messages, pending, loading, loadingOlder, more, error, loadOlder, send, retry, discard, canDelete, deleteMessage } = chat;
   const opener = useFileOpener();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [draft, setDraft] = useState(() => drafts.get(draftKey) ?? '');
@@ -119,17 +127,37 @@ export default function ChatView<M extends ChatLine>({
   const keepFromBottom = useRef<number | null>(null); // set while older messages load in above
   const touch = useMediaQuery('(hover: none) and (pointer: coarse)');
   const drop = useFileDrop(canAttach, onAttach);
+  // A message's menu (personal chats): which message, and whether it opens upwards (near the bottom of the chat).
+  const [menu, setMenu] = useState<{ id: string; up: boolean } | null>(null);
+  const menuFrom = useRef<HTMLElement | null>(null); // the ⋯ it was opened with: the cursor goes back to it on Esc
+  const hold = useRef<{ timer: ReturnType<typeof setTimeout>; x: number; y: number } | null>(null);
+  const held = useRef(false); // a press-and-hold just opened the menu: the tap it ends with does nothing else
 
-  // Esc: closes the Files panel if it's open, else the chat. A window opened over the chat (the task's) closes first.
+  // Esc: closes a message's menu, else the Files panel, else the chat. A window opened over the chat closes first.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || document.querySelector('.modal-overlay')) return;
-      if (filesOpen) setFilesOpen(false);
+      if (menu) {
+        setMenu(null);
+        menuFrom.current?.focus();
+      } else if (filesOpen) setFilesOpen(false);
       else onClose();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onClose, filesOpen]);
+  }, [onClose, filesOpen, menu]);
+
+  // A press anywhere else closes the menu.
+  useEffect(() => {
+    if (!menu) return;
+    const onDown = (e: PointerEvent) => {
+      if (!(e.target as Element | null)?.closest('.chat-menu, .chat-msg-tool')) setMenu(null);
+    };
+    document.addEventListener('pointerdown', onDown);
+    return () => document.removeEventListener('pointerdown', onDown);
+  }, [menu]);
+  // Its message gone (deleted on another device): no menu.
+  if (menu && !messages.some((m) => m.id === menu.id)) setMenu(null);
 
   useEffect(() => {
     if (draft) drafts.set(draftKey, draft);
@@ -203,6 +231,69 @@ export default function ChatView<M extends ChatLine>({
     void loadOlder();
   }
 
+  /** Opens a message's menu next to it: upwards when there isn't room under it. */
+  function openMenu(id: string, from: HTMLElement) {
+    const box = bodyRef.current?.getBoundingClientRect();
+    const at = (from.closest('.chat-bubble') ?? from).getBoundingClientRect();
+    menuFrom.current = from;
+    setMenu({ id, up: Boolean(box && at.bottom + 140 > box.bottom) });
+  }
+
+  // Phones: press and hold a message (without moving) for its menu.
+  function stopHold() {
+    if (hold.current) clearTimeout(hold.current.timer);
+    hold.current = null;
+  }
+  const holdProps = (id: string) => ({
+    onPointerDown: (e: ReactPointerEvent<HTMLDivElement>) => {
+      held.current = false;
+      if (e.pointerType !== 'touch' || (e.target as Element).closest('.chat-msg-tool')) return;
+      const el = e.currentTarget;
+      stopHold();
+      hold.current = {
+        x: e.clientX,
+        y: e.clientY,
+        timer: setTimeout(() => {
+          hold.current = null;
+          held.current = true;
+          navigator.vibrate?.(10);
+          openMenu(id, el);
+        }, HOLD_MS),
+      };
+    },
+    onPointerMove: (e: ReactPointerEvent<HTMLDivElement>) => {
+      if (hold.current && Math.hypot(e.clientX - hold.current.x, e.clientY - hold.current.y) > 10) stopHold();
+    },
+    onPointerUp: stopHold,
+    onPointerCancel: stopHold,
+    onPointerLeave: stopHold,
+    onClickCapture: (e: ReactMouseEvent) => {
+      if (!held.current) return;
+      held.current = false;
+      e.preventDefault(); // the hold opened the menu: don't also open the file under the finger
+      e.stopPropagation();
+    },
+    onContextMenu: (e: ReactMouseEvent) => touch && e.preventDefault(),
+  });
+
+  /** "Delete for me" or (your own) "Delete for everyone", once you say yes. */
+  function remove(m: M, forEveryone: boolean) {
+    setMenu(null);
+    const first = firstName(otherName);
+    const question = forEveryone
+      ? `Delete this message for everyone?\n\n${m.file ? 'The file is removed too. ' : ''}${first} won’t see it any more: “This message was deleted” shows instead.`
+      : m.deleted
+        ? 'Remove “This message was deleted” from your chat?'
+        : `Delete this message for you?\n\nIt goes from your chat. ${first} still has it. It can’t be brought back.`;
+    if (!window.confirm(question)) return;
+    void deleteMessage(m, forEveryone);
+  }
+
+  function copy(m: M) {
+    setMenu(null);
+    void navigator.clipboard?.writeText(m.body).catch(() => {});
+  }
+
   const items: ReactNode[] = [];
   messages.forEach((m, i) => {
     const prev = messages[i - 1];
@@ -224,14 +315,62 @@ export default function ChatView<M extends ChatLine>({
             {threads.label(m)}
           </div>
         )}
-        <div className={`chat-msg ${mine ? 'mine' : 'theirs'} ${sameRun ? 'run' : ''}`}>
+        <div className={`chat-msg ${mine ? 'mine' : 'theirs'} ${sameRun ? 'run' : ''} ${canDelete ? 'has-tools' : ''}`}>
           {!mine && !sameRun && <span className="chat-name">{m.senderName}</span>}
-          <div className={`chat-bubble ${m.file ? 'chat-file-bubble' : ''}`}>
-            {m.file ? <ChatFileCard file={m.file} onOpen={opener.open} /> : <span className="chat-text">{withLinks(m.body)}</span>}
+          <div
+            className={`chat-bubble ${m.file ? 'chat-file-bubble' : ''} ${m.deleted ? 'chat-deleted' : ''}`}
+            {...(canDelete ? holdProps(m.id) : {})}
+          >
+            {m.deleted ? (
+              <span className="chat-text">
+                <Ban size={14} aria-hidden="true" />
+                {mine ? 'You deleted this message' : 'This message was deleted'}
+              </span>
+            ) : m.file ? (
+              <ChatFileCard file={m.file} onOpen={opener.open} />
+            ) : (
+              <span className="chat-text">{withLinks(m.body)}</span>
+            )}
             <time className="chat-time" dateTime={m.createdAt} title={new Date(m.createdAt).toLocaleString()}>
               {timeOf(m.createdAt)}
             </time>
+            {/* Computers: ⋯ beside the message when you point at it (phones: press and hold the message). */}
+            {canDelete && (
+              <button
+                type="button"
+                className="chat-msg-tool"
+                onClick={(e) => (menu?.id === m.id ? setMenu(null) : openMenu(m.id, e.currentTarget))}
+                aria-label="Message options"
+                aria-haspopup="menu"
+                aria-expanded={menu?.id === m.id}
+                title="Delete…"
+              >
+                <Ellipsis size={16} />
+              </button>
+            )}
           </div>
+          {menu?.id === m.id && (
+            <div
+              className={`chat-menu ${menu.up ? 'up' : ''}`}
+              role="menu"
+              aria-label="Message"
+              ref={(el) => el?.querySelector('button')?.focus({ preventScroll: true })}
+            >
+              {!m.deleted && !m.file && (
+                <button type="button" role="menuitem" onClick={() => copy(m)}>
+                  <Copy size={15} /> Copy text
+                </button>
+              )}
+              <button type="button" role="menuitem" onClick={() => remove(m, false)}>
+                <EyeOff size={15} /> Delete for me
+              </button>
+              {mine && !m.deleted && (
+                <button type="button" role="menuitem" className="danger" onClick={() => remove(m, true)}>
+                  <Trash2 size={15} /> Delete for everyone
+                </button>
+              )}
+            </div>
+          )}
         </div>
       </Fragment>,
     );
@@ -257,6 +396,17 @@ export default function ChatView<M extends ChatLine>({
             {sub}
           </p>
         </div>
+        {onDeleteChat && (
+          <button
+            type="button"
+            className="icon-btn danger chat-delete-btn"
+            onClick={onDeleteChat}
+            aria-label="Delete chat"
+            title="Delete this chat (only for you)"
+          >
+            <Trash2 size={17} />
+          </button>
+        )}
         <button
           type="button"
           className={`chat-files-btn ${filesOpen ? 'active' : ''}`}
@@ -354,6 +504,7 @@ export default function ChatView<M extends ChatLine>({
           )}
           {error && <p className="form-error chat-error">{error}</p>}
           {opener.error && <p className="form-error chat-error">{opener.error}</p>}
+          {notice && <p className="form-error chat-error">{notice}</p>}
         </div>
         {drop.over && <div className="drop-hint chat-drop-hint" aria-hidden="true">Drop to send to {firstName(otherName)}</div>}
         {opener.viewer}

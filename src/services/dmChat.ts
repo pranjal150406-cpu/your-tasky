@@ -23,6 +23,13 @@ function fail(error: { message: string; code?: string }, client: Client): never 
   return teamFail(error, client);
 }
 
+/** Deleting needs schema.sql run again (since personal chats got deleting). */
+const DELETE_MISSING = 'Deleting in chats isn’t set up in the database yet. Run supabase/schema.sql again in Supabase’s SQL Editor.';
+function failDelete(error: { message: string; code?: string }, client: Client): never {
+  if (error.code === 'PGRST202' || error.code === '42883') throw new Error(DELETE_MISSING);
+  return teamFail(error, client);
+}
+
 // Postgres sends "2026-12-21T06:00:00.123456+00:00"; the app compares times as ISO strings, so normalise.
 const iso = (v: string) => new Date(v).toISOString();
 
@@ -48,7 +55,7 @@ function chatFromRow(r: ChatRow): DmChat {
     ? {
         at: iso(r.last_at),
         body: r.last_body ?? '',
-        kind: r.last_kind === 'file' ? 'file' : 'text',
+        kind: r.last_kind === 'file' || r.last_kind === 'deleted' ? r.last_kind : 'text',
         senderId: r.last_sender_id,
         senderName: r.last_sender_name ?? 'Someone',
       }
@@ -79,22 +86,33 @@ interface MessageRow {
   file_path: string | null;
   file_mime: string | null;
   file_size: number | string | null;
+  /** Deleted for everyone by its sender (missing before schema.sql had deleting). */
+  deleted?: boolean | null;
 }
 
 function messageFromRow(r: MessageRow): DmMessage {
+  const deleted = Boolean(r.deleted);
   return {
     id: r.id,
     chatId: r.chat_id,
     senderId: r.sender_id,
     senderName: r.sender_name,
-    body: r.body,
+    body: deleted ? '' : r.body,
     createdAt: iso(r.created_at),
     // A file sent: the text is its name; no file any more once its sender removed it.
     file:
-      r.kind === 'file'
+      r.kind === 'file' && !deleted
         ? { id: r.file_id, path: r.file_path, name: r.body, mime: r.file_mime, size: r.file_size == null ? null : Number(r.file_size) }
         : null,
+    ...(deleted ? { deleted } : {}),
   };
+}
+
+/** A message deleted (the database's 'dm_message_deleted'): for everyone, or just for you (on another device). */
+export function dmDeletedFromEvent(payload: Record<string, unknown>): { chatId: string; id: string; justMe: boolean } | null {
+  const { chat_id: chatId, id, just_me: justMe } = payload as { chat_id?: unknown; id?: unknown; just_me?: unknown };
+  if (typeof chatId !== 'string' || typeof id !== 'string') return null;
+  return { chatId, id, justMe: justMe === true };
 }
 
 /** A message that came in live (the database's 'dm_message'), or null if it doesn't look like one. */
@@ -131,6 +149,13 @@ interface FileRow {
 }
 
 function cloudDms(client: Client) {
+  /** Removes a file you sent: from Storage first, then the database forgets it (its line stays, marked removed). */
+  async function removeFile(file: Pick<DmFile, 'id' | 'path'>): Promise<void> {
+    await taskFileService!.unstore(file.path);
+    const { error } = await client.rpc('remove_dm_file', { file: file.id });
+    if (error) fail(error, client);
+  }
+
   return {
     /** Your chats, newest message first. */
     async chats(): Promise<DmChat[]> {
@@ -222,11 +247,27 @@ function cloudDms(client: Client) {
       return row ? { messageId: row.message_id, createdAt: iso(row.created_at) } : null;
     },
 
-    /** Removes a file you sent: from Storage first, then the database forgets it (its line stays, marked removed). */
-    async removeFile(file: Pick<DmFile, 'id' | 'path'>): Promise<void> {
-      await taskFileService!.unstore(file.path);
-      const { error } = await client.rpc('remove_dm_file', { file: file.id });
-      if (error) fail(error, client);
+    removeFile,
+
+    /**
+     * Deletes the whole chat, only for you: it goes from your list, with its messages and files up to now. The other
+     * person keeps theirs; a new message brings it back to your list with only what comes after.
+     */
+    async deleteChat(chatId: string): Promise<void> {
+      const { error } = await client.rpc('delete_dm_chat', { chat: chatId });
+      if (error) failDelete(error, client);
+    },
+
+    /**
+     * Deletes one message: just for you (any message), or for everyone (one of yours: "This message was deleted"
+     * shows instead). A file you sent is removed from Storage first, the same as removing it from the Files panel.
+     */
+    async deleteMessage(message: Pick<DmMessage, 'id' | 'file'>, forEveryone: boolean): Promise<void> {
+      if (forEveryone && message.file?.id && message.file.path) {
+        await removeFile({ id: message.file.id, path: message.file.path });
+      }
+      const { error } = await client.rpc('delete_dm_message', { message: message.id, for_everyone: forEveryone });
+      if (error) failDelete(error, client);
     },
   };
 }

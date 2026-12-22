@@ -2462,7 +2462,9 @@ grant execute on function public.team_tasks() to authenticated;
 -- one chat, whichever teams they share. Messages and files show up live, like a task's chat. Only the two of them
 -- can read it: a team's owner can't read the chats between its members. When they're no longer in any team
 -- together, the chat stays, read-only, until they share a team again. If one of them deletes their account, the
--- other keeps the chat (their messages then say "Someone"), like a task's chat.
+-- other keeps the chat (their messages then say "Someone"), like a task's chat. Either of them can delete the chat
+-- for themselves, or one message (just for themselves, or one of their own for both): see "Deleting in personal
+-- chats" below.
 -- Files go in the same private bucket as task files, under 'dm/<chat id>/<file id>.<ext>', with rules of their own.
 -- Down here, at the end, because a new message also makes a notification (kind 'dm', "Notifications" above).
 -- The app never reads or writes these tables directly: it goes through the functions below, which check who you
@@ -2515,6 +2517,26 @@ create table if not exists public.dm_reads (
   primary key (chat_id, user_id)
 );
 create index if not exists dm_reads_user_idx on public.dm_reads (user_id);
+
+-- Deleting ("Deleting in personal chats" below). A chat you deleted: its messages up to cleared_at are gone for you,
+-- and it's off your list (hidden) until there's a new message or you open it again…
+alter table public.dm_reads add column if not exists cleared_at timestamptz;
+alter table public.dm_reads add column if not exists hidden boolean not null default false;
+-- …a message its sender deleted for everyone: its text goes (and its file, removed first), "Message deleted" shows…
+alter table public.dm_messages add column if not exists deleted_at timestamptz;
+alter table public.dm_messages drop constraint if exists dm_messages_body_check;
+alter table public.dm_messages add constraint dm_messages_body_check
+  check (char_length(body) between 1 and 2000 or (deleted_at is not null and body = ''));
+-- …and a message you deleted just for you.
+create table if not exists public.dm_message_hides (
+  message_id uuid not null references public.dm_messages (id) on delete cascade,
+  user_id    uuid not null references auth.users (id) on delete cascade,
+  created_at timestamptz not null default now(),
+  primary key (message_id, user_id)
+);
+create index if not exists dm_message_hides_user_idx on public.dm_message_hides (user_id);
+alter table public.dm_message_hides enable row level security;
+revoke all on public.dm_message_hides from anon, authenticated;
 
 alter table public.dm_chats enable row level security;
 alter table public.dm_files enable row level security;
@@ -2577,7 +2599,8 @@ begin
 end;
 $$;
 
--- How many messages in your chat you haven't read (the other person's, since you last read it).
+-- How many messages in your chat you haven't read (the other person's, since you last read it; not ones they
+-- deleted).
 create or replace function public.dm_unread(chat uuid)
 returns int
 language sql
@@ -2589,9 +2612,36 @@ as $$
   from public.dm_messages m
   where m.chat_id = chat
     and m.sender_id is distinct from (select auth.uid())
+    and m.deleted_at is null
     and m.created_at > coalesce(
       (select r.last_read_at from public.dm_reads r where r.chat_id = chat and r.user_id = (select auth.uid())),
       '-infinity'::timestamptz);
+$$;
+
+-- When you deleted this chat ('-infinity': never): its messages up to then are gone for you.
+create or replace function public.dm_cleared_at(chat uuid)
+returns timestamptz
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select coalesce(
+    (select r.cleared_at from public.dm_reads r where r.chat_id = chat and r.user_id = (select auth.uid())),
+    '-infinity'::timestamptz);
+$$;
+
+-- True when you see a message of your chat: it came after you last deleted the chat, and you didn't delete it
+-- just for you.
+create or replace function public.dm_shown(message uuid, chat uuid, sent timestamptz)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select sent > public.dm_cleared_at(chat)
+     and not exists (select 1 from public.dm_message_hides h where h.message_id = message and h.user_id = (select auth.uid()));
 $$;
 
 -- The people you can start a chat with (everyone in a team with you), by name, with the teams you share and your
@@ -2617,7 +2667,8 @@ as $$
 $$;
 
 -- Opens your chat with someone: the one you have, or a new one (only with someone in a team with you).
--- Returns its id. It shows in your list straight away; in theirs once there's a message.
+-- Returns its id. It shows in your list straight away; in theirs once there's a message. One you deleted comes
+-- back (with only what comes after).
 create or replace function public.start_dm(person uuid)
 returns uuid
 language plpgsql
@@ -2646,14 +2697,16 @@ begin
       select c.id into chat from public.dm_chats c where c.user_a = least(me, person) and c.user_b = greatest(me, person);
     end if;
   end if;
-  insert into public.dm_reads as r (chat_id, user_id) values (chat, me) on conflict (chat_id, user_id) do nothing;
+  insert into public.dm_reads as r (chat_id, user_id) values (chat, me)
+  on conflict (chat_id, user_id) do update set hidden = false;
   return chat;
 end;
 $$;
 
 -- Your chats, newest message first: who with (other_gone: their account was deleted), whether you can write
 -- (you're in a team together), the teams you share, the newest message, how many you haven't read, and how many
--- files. A chat with no messages shows only for whoever opened it.
+-- files. A chat with no messages shows only for whoever opened it. Only what you see counts (not what you
+-- deleted); a chat you deleted is left out until there's a new message. last_kind 'deleted': deleted for everyone.
 drop function if exists public.my_dm_chats();
 create function public.my_dm_chats()
 returns table (
@@ -2676,32 +2729,40 @@ as $$
          (select string_agg(tm.name, ', ' order by lower(tm.name)) from public.teams tm
           where exists (select 1 from public.team_members a where a.team_id = tm.id and a.user_id = (select auth.uid()))
             and exists (select 1 from public.team_members b where b.team_id = tm.id and b.user_id = c.other)),
-         l.created_at, left(l.body, 120), l.kind, l.sender_id, coalesce(lp.name, 'Someone'),
+         l.created_at, left(l.body, 120), case when l.deleted_at is not null then 'deleted' else l.kind end,
+         l.sender_id, coalesce(lp.name, 'Someone'),
          public.dm_unread(c.id),
-         (select count(*)::int from public.dm_files f where f.chat_id = c.id and f.added_at is not null),
+         (select count(*)::int from public.dm_files f
+          where f.chat_id = c.id and f.added_at is not null and f.added_at > public.dm_cleared_at(c.id)
+            and not exists (select 1 from public.dm_messages fm
+                            join public.dm_message_hides h on h.message_id = fm.id and h.user_id = (select auth.uid())
+                            where fm.file_id = f.id)),
          c.created_at
   from mine c
   left join public.profiles p on p.id = c.other
   left join lateral (
-    select m.created_at, m.body, m.kind, m.sender_id
+    select m.created_at, m.body, m.kind, m.sender_id, m.deleted_at
     from public.dm_messages m
-    where m.chat_id = c.id
+    where m.chat_id = c.id and public.dm_shown(m.id, m.chat_id, m.created_at)
     order by m.created_at desc, m.id desc
     limit 1
   ) l on true
   left join public.profiles lp on lp.id = l.sender_id
-  where l.created_at is not null
-     or exists (select 1 from public.dm_reads r where r.chat_id = c.id and r.user_id = (select auth.uid()))
+  where not exists (select 1 from public.dm_reads r
+                    where r.chat_id = c.id and r.user_id = (select auth.uid()) and r.hidden)
+    and (l.created_at is not null
+         or exists (select 1 from public.dm_reads r where r.chat_id = c.id and r.user_id = (select auth.uid())))
   order by coalesce(l.created_at, c.created_at) desc, c.id;
 $$;
 
 -- A chat's messages, newest first (the app turns them round), 50 at a time; for more, pass the id of the oldest
 -- message you have as older_than. kind 'file': the text is the file's name, file_id its file (null once removed).
+-- deleted: deleted for everyone (no text). Not the ones you deleted (just for you, or the whole chat).
 drop function if exists public.dm_messages(uuid, uuid, int);
 create function public.dm_messages(chat uuid, older_than uuid default null, max_rows int default 50)
 returns table (
   id uuid, chat_id uuid, sender_id uuid, sender_name text, body text, created_at timestamptz,
-  kind text, file_id uuid, file_path text, file_mime text, file_size bigint
+  kind text, file_id uuid, file_path text, file_mime text, file_size bigint, deleted boolean
 )
 language plpgsql
 stable
@@ -2720,11 +2781,12 @@ begin
   end if;
   return query
     select m.id, m.chat_id, m.sender_id, coalesce(p.name, 'Someone'), m.body, m.created_at,
-           m.kind, f.id, f.path, f.mime, f.size
+           m.kind, f.id, f.path, f.mime, f.size, m.deleted_at is not null
     from public.dm_messages m
     left join public.profiles p on p.id = m.sender_id
     left join public.dm_files f on f.id = m.file_id
     where m.chat_id = chat
+      and public.dm_shown(m.id, m.chat_id, m.created_at)
       and (cursor_id is null or (m.created_at, m.id) < (cursor_at, cursor_id))
     order by m.created_at desc, m.id desc
     limit least(greatest(coalesce(max_rows, 50), 1), 200);
@@ -2822,7 +2884,8 @@ end;
 $$;
 
 -- Live: a new message goes straight to both people, in their own private channel ('tasks:<id>', the one the task
--- list already listens to), as a 'dm_message' with the whole message; and the other person's bell rings.
+-- list already listens to), as a 'dm_message' with the whole message; and the other person's bell rings. A chat
+-- either of them deleted comes back to their list.
 create or replace function public.dm_messages_tell()
 returns trigger
 language plpgsql
@@ -2835,6 +2898,7 @@ declare
   person uuid;
   payload jsonb;
 begin
+  update public.dm_reads r set hidden = false where r.chat_id = new.chat_id and r.hidden;
   select c.user_a, c.user_b into a, b from public.dm_chats c where c.id = new.chat_id;
   select jsonb_build_object(
     'id', new.id, 'chat_id', new.chat_id, 'sender_id', new.sender_id,
@@ -3092,7 +3156,7 @@ begin
 end;
 $$;
 
--- A chat's files, oldest first. can_remove: you sent it.
+-- A chat's files, oldest first. can_remove: you sent it. Not the ones you deleted (their message, or the chat).
 drop function if exists public.dm_files(uuid);
 create function public.dm_files(chat uuid)
 returns table (
@@ -3113,13 +3177,17 @@ begin
            coalesce(f.uploaded_by = (select auth.uid()), false)
     from public.dm_files f
     left join public.profiles p on p.id = f.uploaded_by
-    where f.chat_id = chat and f.added_at is not null
+    where f.chat_id = chat and f.added_at is not null and f.added_at > public.dm_cleared_at(chat)
+      and not exists (select 1 from public.dm_messages fm
+                      join public.dm_message_hides h on h.message_id = fm.id and h.user_id = (select auth.uid())
+                      where fm.file_id = f.id)
     order by f.added_at, f.id;
 end;
 $$;
 
 revoke execute on function public.dm_is_mine(uuid), public.dm_other(uuid), public.dm_check_write(uuid),
-  public.dm_unread(uuid), public.notify_dm(uuid, uuid, uuid, text), public.dm_messages_tell(),
+  public.dm_unread(uuid), public.dm_cleared_at(uuid), public.dm_shown(uuid, uuid, timestamptz),
+  public.notify_dm(uuid, uuid, uuid, text), public.dm_messages_tell(),
   public.tell_about_dm_files(uuid) from public, anon, authenticated;
 revoke execute on function public.file_mime_of(text) from public, anon;
 revoke execute on function public.dm_people(), public.start_dm(uuid), public.my_dm_chats(),
@@ -3132,6 +3200,145 @@ grant execute on function public.dm_people(), public.start_dm(uuid), public.my_d
   public.can_open_dm_file(text), public.can_upload_dm_file(text), public.can_remove_dm_file(text),
   public.new_dm_file(uuid, text, bigint), public.dm_file_added(uuid), public.remove_dm_file(uuid),
   public.dm_files(uuid) to authenticated;
+
+-- ───────────────────────────────────────────── Deleting in personal chats ─────
+-- Asked for by the user: a 🗑 at the top of a personal chat deletes the whole chat, and ⋯ on a message deletes it.
+-- The whole chat goes only for you: off your list, and its messages and files up to now out of your view. The other
+-- person keeps theirs; a new message (theirs or yours), or opening the chat again, brings it back with only what
+-- comes after. One message: "Delete for me" (any message: only you stop seeing it), or "Delete for everyone" (your
+-- own: its text goes for both of you, and "Message deleted" shows in its place; a file's message once the app has
+-- removed the file, with remove_dm_file above). Deleted just for you, a message is still there for the other
+-- person, so it's kept (and so is a chat you both deleted).
+
+-- The whole chat, just for you. Its "new messages" in your bell go too. Your other devices hear it ('dm_chat_deleted').
+drop function if exists public.delete_dm_chat(uuid);
+create function public.delete_dm_chat(chat uuid)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  me uuid := (select auth.uid());
+begin
+  if me is null then
+    raise exception 'Please log in first.';
+  end if;
+  if not public.dm_is_mine(chat) then
+    raise exception 'This chat isn’t open to you.';
+  end if;
+  insert into public.dm_reads as r (chat_id, user_id, last_read_at, cleared_at, hidden)
+  values (chat, me, now(), now(), true)
+  on conflict (chat_id, user_id)
+  do update set last_read_at = greatest(r.last_read_at, now()), cleared_at = now(), hidden = true;
+  -- Messages you deleted one by one are all before that now: not needed any more.
+  delete from public.dm_message_hides h using public.dm_messages m
+  where h.message_id = m.id and m.chat_id = chat and h.user_id = me;
+  delete from public.notifications n where n.user_id = me and n.kind = 'dm' and n.dm_chat_id = chat;
+  begin
+    perform realtime.send(jsonb_build_object('chat', chat), 'dm_chat_deleted', 'tasks:' || me::text, true);
+    perform realtime.send(jsonb_build_object('read', true), 'notification', 'tasks:' || me::text, true);
+  exception when others then
+    null; -- Realtime isn't there: your other devices see it when they load the chats again
+  end;
+end;
+$$;
+
+-- One message: just for you, or (your own) for everyone. For everyone, the other person's unread "new messages"
+-- from you are counted again without it (what you sent since they last read the chat or the bell; none left: that
+-- notification goes), and one they've read that showed its text doesn't any more. Whoever is told hears it live ('dm_message_deleted'; just_me: only you stopped seeing it).
+drop function if exists public.delete_dm_message(uuid, boolean);
+create function public.delete_dm_message(message uuid, for_everyone boolean default false)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  me uuid := (select auth.uid());
+  m public.dm_messages;
+  other uuid;
+  person uuid;
+  said text;
+  their_read timestamptz;
+  left_count int;
+  newest text;
+begin
+  if me is null then
+    raise exception 'Please log in first.';
+  end if;
+  select * into m from public.dm_messages x where x.id = message;
+  if not found then
+    return; -- gone already
+  end if;
+  if not public.dm_is_mine(m.chat_id) then
+    raise exception 'This chat isn’t open to you.';
+  end if;
+
+  if not coalesce(for_everyone, false) then
+    insert into public.dm_message_hides (message_id, user_id) values (message, me) on conflict do nothing;
+    begin
+      perform realtime.send(jsonb_build_object('chat_id', m.chat_id, 'id', message, 'just_me', true),
+                            'dm_message_deleted', 'tasks:' || me::text, true);
+      perform realtime.send(jsonb_build_object('chat', m.chat_id), 'dm_changed', 'tasks:' || me::text, true);
+    exception when others then
+      null;
+    end;
+    return;
+  end if;
+
+  if m.sender_id is distinct from me then
+    raise exception 'Only the person who sent a message can delete it for everyone.';
+  end if;
+  if m.deleted_at is not null then
+    return; -- deleted already
+  end if;
+  if m.file_id is not null then
+    raise exception 'Its file is still there. Try again.'; -- the app removes the file first
+  end if;
+  said := left(case when m.kind = 'file' then '📎 ' || m.body else m.body end, 160);
+  update public.dm_messages x set deleted_at = now(), body = '' where x.id = message;
+
+  other := public.dm_other(m.chat_id);
+  if other is not null then
+    update public.notifications n set body = null
+    where n.user_id = other and n.kind = 'dm' and n.dm_chat_id = m.chat_id and n.read_at is not null and n.body = said;
+    their_read := greatest(
+      coalesce((select r.last_read_at from public.dm_reads r where r.chat_id = m.chat_id and r.user_id = other), '-infinity'),
+      coalesce((select max(n.read_at) from public.notifications n
+                where n.user_id = other and n.kind = 'dm' and n.dm_chat_id = m.chat_id), '-infinity'));
+    if m.created_at > their_read then
+      select count(*)::int,
+             (array_agg(case when x.kind = 'file' then '📎 ' || x.body else x.body end order by x.created_at desc, x.id desc))[1]
+      into left_count, newest
+      from public.dm_messages x
+      where x.chat_id = m.chat_id and x.sender_id = me and x.deleted_at is null and x.created_at > their_read;
+      if left_count = 0 then
+        delete from public.notifications n
+        where n.user_id = other and n.kind = 'dm' and n.dm_chat_id = m.chat_id and n.read_at is null;
+      else
+        update public.notifications n set times = left_count, body = left(newest, 160)
+        where n.user_id = other and n.kind = 'dm' and n.dm_chat_id = m.chat_id and n.read_at is null;
+      end if;
+    end if;
+  end if;
+  foreach person in array array[me, other] loop
+    continue when person is null;
+    begin
+      perform realtime.send(jsonb_build_object('chat_id', m.chat_id, 'id', message), 'dm_message_deleted', 'tasks:' || person::text, true);
+      perform realtime.send(jsonb_build_object('chat', m.chat_id), 'dm_changed', 'tasks:' || person::text, true);
+      if person = other then
+        perform realtime.send(jsonb_build_object('kind', 'dm'), 'notification', 'tasks:' || person::text, true);
+      end if;
+    exception when others then
+      null; -- Realtime isn't there: they see it when they load the chat again
+    end;
+  end loop;
+end;
+$$;
+
+revoke execute on function public.delete_dm_chat(uuid), public.delete_dm_message(uuid, boolean) from public, anon;
+grant execute on function public.delete_dm_chat(uuid), public.delete_dm_message(uuid, boolean) to authenticated;
 
 -- ───────────────────────────────────────────── Reminders (Personal mode) ─────
 -- Reminders you set on your own tasks, as many as 10 a task: at a set time ("Tue 22 Dec, 9:00 am"; "in 30 minutes"

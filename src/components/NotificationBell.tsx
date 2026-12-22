@@ -45,8 +45,9 @@ function describe(n: AppNotification): ReactNode {
       return n.times > 1 ? <>{n.times} new messages on {task} · {first}: {said}</> : <>{who} on {task}: {said}</>;
     }
     case 'dm': {
-      // A personal chat: "Ann: “See you at 4”", or "3 new messages from Ann: …"
+      // A personal chat: "Ann: “See you at 4”", or "3 new messages from Ann: …" (no text once that message was deleted).
       const body = n.body ?? '';
+      if (!body) return n.times > 1 ? <>{n.times} new messages from {who}</> : <>{who} wrote to you</>;
       const said = body.startsWith('📎') ? body : `“${body}”`;
       return n.times > 1 ? <>{n.times} new messages from {who}: {said}</> : <>{who} wrote to you: {said}</>;
     }
