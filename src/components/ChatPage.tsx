@@ -1,8 +1,9 @@
-import { ArrowLeft, CircleCheck, MessageCircle, Plus, Search, X } from 'lucide-react';
+import { ArrowLeft, CircleCheck, Flag, MessageCircle, Plus, Search, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useOnline } from '../hooks/usePresence';
+import { PRIORITY_LABELS } from '../constants';
 import { dmService } from '../services/dmChat';
-import type { DmChat as DmChatInfo, DmPerson, TeamTask, User } from '../types';
+import type { DmChat as DmChatInfo, DmPerson, Priority, TeamTask, User } from '../types';
 import { startOfDay } from '../utils/dates';
 import Avatar from './Avatar';
 import { firstName } from './ChatView';
@@ -91,6 +92,21 @@ export default function ChatPage(props: Props) {
       (a, b) => (b.chatLast?.at ?? '').localeCompare(a.chatLast?.at ?? '') || b.createdAt.localeCompare(a.createdAt),
     );
   }, [tasks, openTask]);
+  // Telling task chats apart by priority (picked by the user 22 Dec 2026): a filter under the tabs (All, High, Medium,
+  // Low) and, while it's on All, a tag on each row. Each row is a box in its priority's colour (styles.css).
+  const [prio, setPrio] = useState<Priority | 'all'>('all');
+  // A chat the filter hides was opened (from a notification, a card…): show them all again, so its row is there.
+  const [prioFor, setPrioFor] = useState(openTask?.id);
+  if (openTask?.id !== prioFor) {
+    setPrioFor(openTask?.id);
+    if (openTask && prio !== 'all' && openTask.priority !== prio) setPrio('all');
+  }
+  const prioCounts = useMemo(() => {
+    const n = { all: taskRows.length, high: 0, medium: 0, low: 0 };
+    for (const t of taskRows) n[t.priority]++;
+    return n;
+  }, [taskRows]);
+  const shownTaskRows = prio === 'all' ? taskRows : taskRows.filter((t) => t.priority === prio);
   const openDm = open?.kind === 'dm' ? open.chat : null;
   const dmRows = useMemo(() => {
     const list = dms ?? [];
@@ -248,45 +264,79 @@ export default function ChatPage(props: Props) {
                   <p className="muted">Every task given in a team has a chat: press 💬 on its card.</p>
                 </div>
               ) : (
-                <ul className="chat-list-items">
-                  {taskRows.map((t) => {
-                    const active = t.id === openTask?.id;
-                    const other = t.ownerId === user.id ? (t.assigneeName ?? 'Someone') : t.ownerName;
-                    const last = t.chatLast;
-                    const unread = active ? 0 : t.chatUnread;
-                    const preview =
-                      last === undefined
-                        ? other // the database is older than the chat page: no newest message to show
-                        : !last
-                          ? `${firstName(other)} · No messages yet`
-                          : `${last.senderId === user.id ? 'You' : firstName(last.senderName)}: ${last.kind === 'file' ? `📎 ${last.body}` : last.body}`;
-                    return (
-                      <li key={t.id}>
-                        <button
-                          ref={active ? activeRef : undefined}
-                          type="button"
-                          className={`chat-row ${active ? 'active' : ''} ${unread ? 'unread' : ''}`}
-                          onClick={() => !active && onPickTask(t)}
-                          aria-current={active ? 'true' : undefined}
-                          title={`${t.title} · ${other}`}
-                        >
-                          <Avatar name={other} />
-                          <span className="chat-row-text">
-                            <span className="chat-row-title">
-                              {t.status === 'done' && <CircleCheck size={14} className="chat-row-done" aria-label="Done" />}
-                              <span>{t.title}</span>
-                            </span>
-                            <span className="chat-row-last">{preview}</span>
-                          </span>
-                          <span className="chat-row-meta">
-                            {last && <time dateTime={last.at}>{whenLabel(last.at)}</time>}
-                            <Count n={unread} />
-                          </span>
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
+                <>
+                  <div className="segmented chat-prio-filter" role="group" aria-label="Show the chats of one priority">
+                    {(['all', 'high', 'medium', 'low'] as const).map((k) => (
+                      <button
+                        key={k}
+                        type="button"
+                        className={prio === k ? `active ${k === 'all' ? '' : `priority-${k}`}` : ''}
+                        aria-pressed={prio === k}
+                        disabled={k !== 'all' && prio !== k && prioCounts[k] === 0}
+                        onClick={() => setPrio(k)}
+                        title={k === 'all' ? 'Every task chat' : `Only the ${PRIORITY_LABELS[k]} priority tasks`}
+                      >
+                        {k === 'all' ? 'All' : PRIORITY_LABELS[k]} <span className="chat-prio-n">{prioCounts[k]}</span>
+                      </button>
+                    ))}
+                  </div>
+                  {shownTaskRows.length === 0 ? (
+                    <div className="chat-list-empty">
+                      <Flag size={28} strokeWidth={1.5} />
+                      <p>No {prio === 'all' ? '' : `${PRIORITY_LABELS[prio]} priority `}chats here.</p>
+                      <button type="button" className="btn btn-ghost btn-sm" onClick={() => setPrio('all')}>
+                        Show all
+                      </button>
+                    </div>
+                  ) : (
+                    <ul className="chat-list-items">
+                      {shownTaskRows.map((t) => {
+                        const active = t.id === openTask?.id;
+                        const other = t.ownerId === user.id ? (t.assigneeName ?? 'Someone') : t.ownerName;
+                        const last = t.chatLast;
+                        const unread = active ? 0 : t.chatUnread;
+                        const preview =
+                          last === undefined
+                            ? other // the database is older than the chat page: no newest message to show
+                            : !last
+                              ? `${firstName(other)} · No messages yet`
+                              : `${last.senderId === user.id ? 'You' : firstName(last.senderName)}: ${last.kind === 'file' ? `📎 ${last.body}` : last.body}`;
+                        return (
+                          <li key={t.id}>
+                            <button
+                              ref={active ? activeRef : undefined}
+                              type="button"
+                              className={`chat-row prio-${t.priority} ${active ? 'active' : ''} ${unread ? 'unread' : ''}`}
+                              onClick={() => !active && onPickTask(t)}
+                              aria-current={active ? 'true' : undefined}
+                              title={`${t.title} · ${other} · ${PRIORITY_LABELS[t.priority]} priority`}
+                            >
+                              <Avatar name={other} />
+                              <span className="chat-row-text">
+                                <span className="chat-row-title">
+                                  {t.status === 'done' && <CircleCheck size={14} className="chat-row-done" aria-label="Done" />}
+                                  <span>{t.title}</span>
+                                  <Count n={unread} />
+                                </span>
+                                <span className="chat-row-last">{preview}</span>
+                              </span>
+                              <span className="chat-row-meta">
+                                {last && <time dateTime={last.at}>{whenLabel(last.at)}</time>}
+                                {/* With a filter on, the filter already says which priority. */}
+                                {prio === 'all' && (
+                                  <span className={`badge priority-${t.priority} chat-row-prio`}>
+                                    <Flag size={11} strokeWidth={2.4} />
+                                    {PRIORITY_LABELS[t.priority]}
+                                  </span>
+                                )}
+                              </span>
+                            </button>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </>
               )}
             </div>
           </>

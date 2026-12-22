@@ -4860,6 +4860,96 @@ button.notif-item:hover .notif-check {
   line-height: 1.45;
 }
 
+/* The Chats page lists (picked by the user 22 Dec 2026, from pictures): each chat is its own box, with a thin shadow
+   and border in its task's priority colour (personal chats: the team colour), and the user's lattice pattern in the
+   same colour: full on the right, fading out to the left. */
+.chat-tab-panel .chat-list-items {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 10px 14px;
+}
+.chat-tab-panel .chat-row {
+  --row-line: var(--accent);
+  --row-edge: 38%;
+  --row-glow: 32%;
+  position: relative;
+  isolation: isolate; /* the pattern stays behind this row's text */
+  overflow: hidden;
+  background: var(--surface);
+  border: 1px solid color-mix(in srgb, var(--row-line) var(--row-edge), var(--border));
+  box-shadow: 0 1px 6px color-mix(in srgb, var(--row-line) var(--row-glow), transparent);
+  transition: background-color 0.15s, box-shadow 0.2s;
+}
+[data-theme='dark'] .chat-tab-panel .chat-row {
+  --row-edge: 45%;
+  --row-glow: 45%;
+}
+.chat-tab-panel .chat-row.prio-high { --row-line: var(--red); }
+.chat-tab-panel .chat-row.prio-medium { --row-line: var(--amber); }
+.chat-tab-panel .chat-row.prio-low { --row-line: var(--teal); }
+.chat-tab-panel .chat-row:hover {
+  background: var(--surface-2);
+  box-shadow: 0 2px 10px color-mix(in srgb, var(--row-line) calc(var(--row-glow) + 12%), transparent);
+}
+.chat-tab-panel .chat-row.active {
+  background: var(--accent-soft);
+}
+.chat-tab-panel .chat-row > * {
+  position: relative;
+  z-index: 1;
+}
+.chat-tab-panel .chat-row::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  background: var(--row-line);
+  opacity: 0.32; /* "Medium", picked by the user */
+  pointer-events: none;
+  /* Two masks combined: the lattice (one 64 px tile, repeated from the right edge), and the fade to the left. */
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20width%3D'64'%20height%3D'64'%20viewBox%3D'0%200%2064%2064'%3E%3Cpath%20d%3D'M32%200L64%2032L32%2064L0%2032Z'%20fill%3D'none'%20stroke%3D'black'%20stroke-width%3D'0.9'%2F%3E%3Cpath%20d%3D'M37.657%20-5.657A8%208%200%200%200%2037.657%205.657A8%208%200%200%200%2026.343%205.657A8%208%200%200%200%2026.343%20-5.657A8%208%200%200%200%2037.657%20-5.657ZM69.657%2026.343A8%208%200%200%200%2069.657%2037.657A8%208%200%200%200%2058.343%2037.657A8%208%200%200%200%2058.343%2026.343A8%208%200%200%200%2069.657%2026.343ZM37.657%2058.343A8%208%200%200%200%2037.657%2069.657A8%208%200%200%200%2026.343%2069.657A8%208%200%200%200%2026.343%2058.343A8%208%200%200%200%2037.657%2058.343ZM5.657%2026.343A8%208%200%200%200%205.657%2037.657A8%208%200%200%200%20-5.657%2037.657A8%208%200%200%200%20-5.657%2026.343A8%208%200%200%200%205.657%2026.343Z'%2F%3E%3C%2Fsvg%3E"), linear-gradient(to right, transparent 0%, #000 50%);
+  mask-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20width%3D'64'%20height%3D'64'%20viewBox%3D'0%200%2064%2064'%3E%3Cpath%20d%3D'M32%200L64%2032L32%2064L0%2032Z'%20fill%3D'none'%20stroke%3D'black'%20stroke-width%3D'0.9'%2F%3E%3Cpath%20d%3D'M37.657%20-5.657A8%208%200%200%200%2037.657%205.657A8%208%200%200%200%2026.343%205.657A8%208%200%200%200%2026.343%20-5.657A8%208%200%200%200%2037.657%20-5.657ZM69.657%2026.343A8%208%200%200%200%2069.657%2037.657A8%208%200%200%200%2058.343%2037.657A8%208%200%200%200%2058.343%2026.343A8%208%200%200%200%2069.657%2026.343ZM37.657%2058.343A8%208%200%200%200%2037.657%2069.657A8%208%200%200%200%2026.343%2069.657A8%208%200%200%200%2026.343%2058.343A8%208%200%200%200%2037.657%2058.343ZM5.657%2026.343A8%208%200%200%200%205.657%2037.657A8%208%200%200%200%20-5.657%2037.657A8%208%200%200%200%20-5.657%2026.343A8%208%200%200%200%205.657%2026.343Z'%2F%3E%3C%2Fsvg%3E"), linear-gradient(to right, transparent 0%, #000 50%);
+  -webkit-mask-repeat: repeat, no-repeat;
+  mask-repeat: repeat, no-repeat;
+  -webkit-mask-size: 64px 64px, 100% 100%;
+  mask-size: 64px 64px, 100% 100%;
+  -webkit-mask-position: right center, 0 0;
+  mask-position: right center, 0 0;
+  -webkit-mask-composite: source-in;
+  mask-composite: intersect;
+}
+[data-theme='dark'] .chat-tab-panel .chat-row::after {
+  opacity: 0.3;
+}
+/* A task chat's unread number sits next to its name; its priority tag under the time. */
+.chat-row-title .chat-row-count {
+  flex-shrink: 0;
+  margin-left: auto;
+  overflow: visible;
+}
+.chat-row-prio {
+  gap: 3px;
+  padding: 1px 6px;
+  font-size: 10.5px;
+}
+/* Under the tabs: show the task chats of one priority. */
+.chat-prio-filter {
+  flex-shrink: 0;
+  margin: 8px 10px 0;
+}
+.chat-prio-filter button {
+  font-size: 12px;
+}
+.chat-prio-filter button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.chat-prio-n {
+  margin-left: 2px;
+  opacity: 0.75;
+}
+
 /* "New chat": the people in your teams. */
 .chat-new-head {
   display: flex;
