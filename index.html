@@ -5,6 +5,9 @@
     <!-- interactive-widget: on Android, the page gets shorter while the keyboard is open, so the chat's message box stays above it. -->
     <meta name="viewport" content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content" />
     <title>Your Tasky</title>
+    <!-- So phones can add it to the Home Screen as an app (iPhones need that for pop-ups with the app closed). -->
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%237c52f0'/><path d='M9 16.5l4.5 4.5L23 11' stroke='white' stroke-width='3' fill='none' stroke-linecap='round' stroke-linejoin='round'/></svg>" />
     <script>
       // Apply the saved theme (and Team mode's colours on /team, /team/… and /join/…) before first paint to avoid a flash.

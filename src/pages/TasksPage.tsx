@@ -35,6 +35,7 @@ import { useTeams } from '../hooks/useTeams';
 import { dmService } from '../services/dmChat';
 import { addFiles } from '../services/fileUploads';
 import { notificationService } from '../services/notifications';
+import { closePopUps, onPopUpPressed, popUpsComeByPush, pushService } from '../services/push';
 import { reminderService } from '../services/reminders';
 import type { TeamTaskChanges } from '../services/teamTasks';
 import { teamService } from '../services/teams';
@@ -325,7 +326,10 @@ export default function TasksPage({ user }: { user: User }) {
   // Each shows in a box in the corner until it's handled (closed, opened, snoozed, stopped, done: hidden at once,
   // then read). A repeating one's line comes back with a new time each time it goes off: a new box (reminderAlertKey).
   const [handled, setHandled] = useState<ReadonlySet<string>>(new Set());
-  const handle = (n: AppNotification) => setHandled((h) => new Set(h).add(reminderAlertKey(n)));
+  const handle = (n: AppNotification) => {
+    setHandled((h) => new Set(h).add(reminderAlertKey(n)));
+    void closePopUps([n.id]); // its pop-up on this device, if it has one
+  };
   const unhandle = (n: AppNotification) =>
     setHandled((h) => {
       const left = new Set(h);
@@ -383,6 +387,7 @@ export default function TasksPage({ user }: { user: User }) {
     if (n.taskId) void report(updateTask(n.taskId, { status: 'done' }));
   };
   // While you're in another tab or app, the browser's own pop-up too (if you allowed them). Once per reminder.
+  // Not with pop-ups with the app closed on here: that one comes anyway (the same pop-up, from the service worker).
   const openReminderRef = useRef(openReminder);
   useEffect(() => {
     openReminderRef.current = openReminder;
@@ -390,11 +395,44 @@ export default function TasksPage({ user }: { user: User }) {
   useEffect(() => {
     for (const n of alerts) {
       const key = reminderAlertKey(n); // a repeating one pops up each time it goes off
-      if (!firstTimeSeen(key) || (document.visibilityState === 'visible' && document.hasFocus())) continue;
+      if (!firstTimeSeen(key) || (document.visibilityState === 'visible' && document.hasFocus()) || popUpsComeByPush(user.id)) continue;
       const task = tasks.find((t) => t.id === n.taskId);
       popUp(`⏰ ${task?.title ?? n.taskTitle ?? 'Reminder'}`, dueLine(task?.dueDate ?? null, Date.now()), key, () => openReminderRef.current(n));
     }
   }, [alerts, tasks]);
+  // Pop-ups with the app closed (services/push.ts): with them on here, the device is saved again as the app opens
+  // (its address can change). Pressing one opens what it's about, like pressing it in the bell: the app was open
+  // (the service worker says which), or it opened at /?notification=<id>. Once the bell has it, it opens (and is read).
+  useEffect(() => {
+    void pushService?.refresh(user.id).catch(() => undefined);
+  }, [user.id]);
+  const [pressed, setPressed] = useState<string | null>(null);
+  const reloadBell = notes.reload;
+  useEffect(() => onPopUpPressed((id) => void reloadBell().finally(() => setPressed(id))), [reloadBell]);
+  const pressedInAddress = searchParams.get('notification');
+  useEffect(() => {
+    if (!pressedInAddress) return;
+    setPressed(pressedInAddress);
+    setSearchParams(
+      (params) => {
+        params.delete('notification');
+        return params;
+      },
+      { replace: true },
+    );
+  }, [pressedInAddress, setSearchParams]);
+  useEffect(() => {
+    if (!pressed || !notes.items) return;
+    setPressed(null);
+    const n = notes.items.find((x) => x.id === pressed);
+    if (!n) return; // cleared meanwhile (or someone else's: they logged out here)
+    if (n.kind === 'reminder') openReminder(n);
+    else {
+      notes.markRead([n.id]);
+      openNotification(n);
+    }
+  }, [pressed, notes.items]);
+
   // The ⏰ pop-over closes when you go to another page or mode.
   useEffect(() => setReminderFor(null), [mode, view, onSettings]);
 

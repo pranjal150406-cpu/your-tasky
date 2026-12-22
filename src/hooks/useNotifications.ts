@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { notificationService, NotificationsMissingError } from '../services/notifications';
+import { closePopUps } from '../services/push';
 import { watchNotifications } from '../services/teamTasks';
 import type { AppNotification } from '../types';
 
@@ -17,7 +18,7 @@ export interface Notifications {
   error: string;
   /** The database hasn't got notifications yet (schema.sql needs running again). */
   missing: boolean;
-  /** Marks these read (or all, with no list): straight away here, then in the database. */
+  /** Marks these read (or all, with no list): straight away here, then in the database. Their pop-ups here close. */
   markRead: (ids?: string[]) => void;
   /** Loads them again (e.g. when one of your reminders goes off: the database makes its notification then). */
   reload: () => Promise<void>;
@@ -100,6 +101,7 @@ export function useNotifications(userId: string, live: boolean): Notifications {
       const newlyRead = (itemsRef.current ?? []).filter((n) => !n.read && (!wanted || wanted.has(n.id))).length;
       setItems((prev) => prev?.map((n) => (!n.read && (!wanted || wanted.has(n.id)) ? { ...n, read: true } : n)) ?? prev);
       setUnread((u) => (wanted ? Math.max(0, u - newlyRead) : 0));
+      void closePopUps(ids); // read here: their pop-ups on this device are done too
       notificationService.markRead(ids).then(
         () => undefined,
         (err: unknown) => {

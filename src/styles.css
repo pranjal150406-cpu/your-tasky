@@ -5773,6 +5773,42 @@ button.notif-item:hover .notif-check {
     width: auto;
   }
 }
+/* Settings → Notifications → This device: pop-ups, also with the app closed (web push), and "Send a test". */
+.push-settings {
+  margin-top: 6px;
+  padding-bottom: 4px;
+}
+.push-spinner {
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  border-width: 2px;
+}
+.push-note {
+  margin: 0 0 8px;
+  color: var(--amber);
+}
+.push-test {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  margin-bottom: 4px;
+}
+.push-test .btn {
+  flex-shrink: 0;
+}
+.push-test-text {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+.push-test-text.came {
+  color: var(--green);
+  font-weight: 600;
+}
+.push-test-text.late {
+  color: var(--amber);
+}
 /* Settings → Notifications: the browser's pop-ups for your reminders. */
 .popups-allow {
   flex-shrink: 0;

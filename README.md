@@ -23,6 +23,10 @@ src/
   components/         Sidebar, TaskItem, TaskModal, Logo
   pages/              AuthPage (login/sign up), TasksPage (main app)
   styles.css          Design tokens + all styles
+api/push.ts           The sender of pop-ups with the app closed (a Vercel Function)
+public/
+  sw.js               The service worker: shows those pop-ups, and opens the app when one is pressed
+  manifest.webmanifest, icons/   The app's name and icons, for "Add to Home Screen"
 ```
 
 ## Cloud accounts (Supabase)
@@ -41,3 +45,30 @@ Without any setup, accounts and tasks are saved in this browser only. To turn on
 `.env.local` is ignored by git. The publishable key is designed to be public in the browser; never put the **secret** (service role) key in this app.
 
 > Accounts made in browser-only mode are not moved to the cloud: sign up again once Supabase is connected.
+
+## Pop-ups with the app closed
+
+Optional. Without it everything works as before: the bell, and reminders popping up while the app is open in a tab. With it, what the bell tells you also pops up on your phone or computer while Your Tasky is closed, like a chat app. Each device turns it on for itself, in **Settings → Notifications → This device**.
+
+How it works: when the database adds a notification (to the bell), it asks the **sender** ([api/push.ts](api/push.ts), a Vercel Function) to deliver it. The sender signs it with the app's private key and hands it to the device's push service (Google's for Chrome and Android, Apple's for Safari and iPhones, Mozilla's for Firefox, Microsoft's for Edge), encrypted so that only the device can read it. The push service wakes the device, and the service worker ([public/sw.js](public/sw.js)) shows the pop-up. Reminders and "due soon" are checked every minute by a job in the database (pg_cron).
+
+One-time setup:
+
+1. **Make the keys.** `npx web-push generate-vapid-keys` prints a public and a private key. Also make a secret for the sender, any random text of 32 characters or more: `node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"`.
+2. **Locally**, add to `.env.local`: `VITE_VAPID_PUBLIC_KEY=` the public key (only `VITE_` variables go into the app, and this key is meant to be public). The private key and the secret may go there too, as `VAPID_PRIVATE_KEY=` and `PUSH_SECRET=`. `.env.local` is ignored by git; never put either of those two anywhere else in the project.
+3. **On Vercel**, open the project → **Settings → Environment Variables** and add `VITE_VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` and `PUSH_SECRET` (the last two marked **Sensitive**), for Production and Preview. The sender also uses `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`, which are there already. Then **Deployments → the newest → ⋯ → Redeploy**: new variables only reach a new deployment.
+4. **Check the sender**: open `https://<your site>/api/push`. It should say `"ready": true`. If not, `missing` lists what Vercel doesn't have yet.
+5. **In Supabase**, run [supabase/schema.sql](supabase/schema.sql) again (SQL Editor). It turns on the `pg_net` and `pg_cron` extensions; if it says it couldn't, turn them on in **Database → Extensions** and run it once more. Then, in a new query, tell the database where the sender is, with the same secret as `PUSH_SECRET`:
+
+   ```sql
+   select public.set_push_sender('https://<your site>/api/push', '<the secret>');
+   ```
+
+6. **On each phone or computer**: Settings → Notifications → This device → turn on **Pop-ups, also with the app closed**, then press **Send a test**. On an iPhone or iPad (iOS 16.4 or later): open the site in Safari → **Share → Add to Home Screen**, open Your Tasky from the Home Screen, and turn it on there.
+
+If the test doesn't come:
+
+- The device may not let the browser show notifications: Windows → Settings → System → Notifications; Mac → System Settings → Notifications; Android → Settings → Apps → Chrome → Notifications. Do Not Disturb and Focus modes hide them too.
+- In Supabase's SQL Editor, `select status_code, content from net._http_response order by created desc limit 5;` shows the sender's last answers: `200` is fine, `401` means `PUSH_SECRET` on Vercel and the secret given to `set_push_sender` differ, `503` means Vercel's variables are missing (or the deployment is older than them).
+
+New keys later? Change them on Vercel and in `.env.local`, then redeploy: each device picks up the new key by itself the next time the app opens on it.

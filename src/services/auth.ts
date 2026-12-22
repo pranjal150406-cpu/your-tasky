@@ -4,6 +4,7 @@
 import type { User as SupabaseUser } from '@supabase/supabase-js';
 import { NAME_MAX } from '../constants';
 import type { User } from '../types';
+import { dropDeviceHere } from './push';
 import { newId, read, remove, write } from './storage';
 import { supabase } from './supabase';
 
@@ -267,6 +268,7 @@ export async function signOutDeletedAccount(
   reason = 'This account no longer exists, so you’ve been logged out.',
 ): Promise<void> {
   sessionStorage.setItem(SIGNED_OUT_REASON_KEY, reason);
+  await dropDeviceHere(); // its pop-ups for the account stop here too
   await client.auth.signOut({ scope: 'local' });
 }
 

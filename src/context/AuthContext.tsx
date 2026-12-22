@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { authService } from '../services/auth';
+import { dropDeviceHere, forgetDeviceOnLogOut } from '../services/push';
 import type { User } from '../types';
 
 interface AuthContextValue {
@@ -86,7 +87,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return result;
       },
       updateName: async (name) => setUser(await authService.updateName(name)),
+      // Logging out also stops this device's pop-ups for the account (everywhere: every device's).
       signOut: async () => {
+        await forgetDeviceOnLogOut();
         await authService.signOut();
         setUser(null);
       },
@@ -97,11 +100,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       },
       changePassword: (current, next) => authService.changePassword(current, next),
       signOutEverywhere: async () => {
+        await forgetDeviceOnLogOut(true);
         await authService.signOutEverywhere();
         setUser(null);
       },
       deleteAccount: async () => {
         await authService.deleteAccount();
+        await dropDeviceHere(); // the database forgot its devices with the account
         setUser(null);
       },
     }),

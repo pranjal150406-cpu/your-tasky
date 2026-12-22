@@ -1,6 +1,6 @@
 // The browser's own pop-ups (the Notification API), for a reminder that goes off while you're in another tab or
 // app. The browser asks you once whether Your Tasky may show them. They need the app to be open somewhere (a tab
-// in the background is enough): pop-ups with the app closed need a server to send them (later: push).
+// in the background is enough). Where pop-ups with the app closed are on (services/push.ts), those come instead.
 
 /** on: allowed · off: not asked yet · blocked: you said no (only the browser's settings change that) · none: this
  * browser can't (most phones, unless the app is added to the home screen). */

@@ -2032,14 +2032,111 @@ create trigger task_chat_reads_notify
 -- team you've left or a task that isn't yours any more), and how many you haven't read (`unread`, on every row).
 -- task_open / team_open: whether the app can take you there. task_personal: a task of your own (Personal mode).
 -- dm_chat_id / dm_open: the personal chat a "new messages" one is about (see "Personal chats" at the end).
--- First it adds the reminders that are due: "due soon" (within a day) for the tasks you do, your own ones too,
--- and "overdue" (up to a week late) for those and for the tasks you gave. Each comes once per due date; one that no
--- longer applies (the task is done, handed in, has a new due date) is marked read. Then the reminders you set
--- yourself that have gone off (see "Reminders" at the end): a repeating one is one line a task, which comes back to
--- the top and counts each time it goes off (repeat_every: how often it repeats). Old ones go: read ones after 60
--- days, and anything past your newest 200. Ones you cleared (clear_notifications, below) aren't in it.
+-- First it adds the reminders that are due (make_due_notifications, below: due soon, overdue, and the ones you set
+-- yourself; repeat_every: how often a repeating one repeats); a "due soon" or "overdue" that no longer applies (the
+-- task is done, handed in, has a new due date) is marked read. Old ones go: read ones after 60 days, and anything
+-- past your newest 200. Ones you cleared (clear_notifications, below) aren't in it.
 alter table public.notifications add column if not exists cleared_at timestamptz;
 alter table public.notifications add column if not exists repeat_every int; -- a repeating reminder's line: how often
+-- The reminders the bell makes by itself, for one person: "due soon" (within a day) for the tasks they do, their
+-- own ones too, and "overdue" (up to a week late) for those and for the tasks they gave, each once per due date; then
+-- the reminders they set themselves that have gone off (see "Reminders" at the end): a repeating one is one line a
+-- task, which comes back to the top and counts each time it goes off. my_notifications() (below) calls it when the
+-- list loads; for people with pop-ups on, a job also calls it every minute, so they pop up on time with the app
+-- closed (see "Pop-ups with the app closed" at the end).
+create or replace function public.make_due_notifications(person uuid)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  switched_off text[];
+  rep record;
+begin
+  if person is null then
+    return;
+  end if;
+  switched_off := coalesce((select s.muted from public.notification_settings s where s.user_id = person), '{}');
+
+  if not 'due_soon' = any (switched_off) then
+    insert into public.notifications as n (user_id, kind, team_id, team_name, task_id, task_title, remind_for, created_at)
+    select person, 'due_soon', t.team_id, tm.name, t.id, t.title, t.due_date, greatest(t.due_date - interval '1 day', t.created_at)
+    from public.tasks t
+    left join public.teams tm on tm.id = t.team_id
+    where t.status in ('todo', 'in_progress')
+      and t.due_date > now() and t.due_date <= now() + interval '1 day'
+      and ((t.team_id is null and t.user_id = person)
+           or (t.team_id is not null and t.assignee_id = person
+               and exists (select 1 from public.team_members m where m.team_id = t.team_id and m.user_id = person)))
+    on conflict (user_id, task_id, kind, remind_for) where kind in ('due_soon', 'overdue') do nothing;
+  end if;
+
+  if not 'overdue' = any (switched_off) then
+    insert into public.notifications as n
+      (user_id, kind, actor_id, actor_name, team_id, team_name, task_id, task_title, remind_for, created_at)
+    select person, 'overdue', p.id, p.name, t.team_id, tm.name, t.id, t.title, t.due_date, t.due_date
+    from public.tasks t
+    left join public.teams tm on tm.id = t.team_id
+    -- For a task you gave: who's doing it ("Book the hall (Mamba) is overdue").
+    left join public.profiles p on p.id = t.assignee_id and t.team_id is not null and t.user_id = person
+    where t.status in ('todo', 'in_progress')
+      and t.due_date <= now() and t.due_date > now() - interval '7 days'
+      and ((t.team_id is null and t.user_id = person)
+           or (t.team_id is not null and t.user_id = person and t.assignee_id is not null)
+           or (t.team_id is not null and t.assignee_id = person
+               and exists (select 1 from public.team_members m where m.team_id = t.team_id and m.user_id = person)))
+    on conflict (user_id, task_id, kind, remind_for) where kind in ('due_soon', 'overdue') do nothing;
+  end if;
+
+  -- Your own reminders that have gone off in the last week, on unfinished tasks: once for each task and time. Only
+  -- ones whose time came after they were set ("1 day before it's due" on a task due in 2 hours never goes off).
+  -- Up to 30 seconds early: the app asks at the time by its own clock, which may be a little ahead.
+  insert into public.notifications as n (user_id, kind, task_id, task_title, remind_for, created_at)
+  select distinct on (t.id, f.at) person, 'reminder', t.id, t.title, f.at, least(f.at, now())
+  from public.task_reminders r
+  join public.tasks t on t.id = r.task_id
+  cross join lateral (select coalesce(r.remind_at, t.due_date - make_interval(mins => r.before_due)) as at) f
+  where r.user_id = person and t.user_id = person and t.team_id is null and t.status <> 'done' and r.repeat_every is null
+    and f.at <= now() + interval '30 seconds' and f.at > now() - interval '7 days'
+    and f.at >= r.created_at - interval '1 minute'
+  on conflict (user_id, task_id, remind_for) where kind = 'reminder' do nothing;
+
+  -- Your repeating reminders: the last time each went off (in the last week, up to the task's due date, while the
+  -- task isn't finished; least() leaves out a missing due date). One line a task: the one it has comes back to the top, unread, counting one more
+  -- ("· 3 times"); with none (or after you cleared it), a new one. A time that's been told already is skipped.
+  for rep in
+    select distinct on (t.id) t.id as task, t.title, f.at, r.repeat_every as every
+    from public.task_reminders r
+    join public.tasks t on t.id = r.task_id
+    cross join lateral (select public.reminder_last(r.remind_at, r.repeat_every,
+                                                    least(now() + interval '30 seconds', t.due_date)) as at) f
+    where r.user_id = person and t.user_id = person and t.team_id is null and t.status <> 'done'
+      and r.repeat_every is not null
+      and f.at > now() - interval '7 days'
+    order by t.id, f.at desc, r.repeat_every
+  loop
+    continue when exists (select 1 from public.notifications x
+                          where x.user_id = person and x.task_id = rep.task and x.kind = 'reminder' and x.remind_for = rep.at);
+    update public.notifications x
+    set times = x.times + 1, remind_for = rep.at, repeat_every = rep.every, task_title = rep.title,
+        created_at = now(), read_at = null
+    where x.id = (select y.id from public.notifications y
+                  where y.user_id = person and y.task_id = rep.task and y.kind = 'reminder' and y.repeat_every is not null
+                    and y.cleared_at is null
+                  order by y.created_at desc, y.id desc
+                  limit 1)
+      and x.remind_for < rep.at; -- (another device that counted this time already: not twice)
+    if not found then
+      insert into public.notifications (user_id, kind, task_id, task_title, remind_for, created_at, repeat_every)
+      values (person, 'reminder', rep.task, rep.title, rep.at, least(rep.at, now()), rep.every)
+      on conflict (user_id, task_id, remind_for) where kind = 'reminder' do nothing;
+    end if;
+  end loop;
+end;
+$$;
+revoke execute on function public.make_due_notifications(uuid) from public, anon, authenticated;
+
 drop function if exists public.my_notifications(int);
 create function public.my_notifications(max_rows int default 50)
 returns table (
@@ -2055,88 +2152,11 @@ as $$
 #variable_conflict use_column
 declare
   me uuid := (select auth.uid());
-  switched_off text[];
-  rep record;
 begin
   if me is null then
     raise exception 'Please log in first.';
   end if;
-  switched_off := coalesce((select s.muted from public.notification_settings s where s.user_id = me), '{}');
-
-  if not 'due_soon' = any (switched_off) then
-    insert into public.notifications as n (user_id, kind, team_id, team_name, task_id, task_title, remind_for, created_at)
-    select me, 'due_soon', t.team_id, tm.name, t.id, t.title, t.due_date, greatest(t.due_date - interval '1 day', t.created_at)
-    from public.tasks t
-    left join public.teams tm on tm.id = t.team_id
-    where t.status in ('todo', 'in_progress')
-      and t.due_date > now() and t.due_date <= now() + interval '1 day'
-      and ((t.team_id is null and t.user_id = me)
-           or (t.team_id is not null and t.assignee_id = me
-               and exists (select 1 from public.team_members m where m.team_id = t.team_id and m.user_id = me)))
-    on conflict (user_id, task_id, kind, remind_for) where kind in ('due_soon', 'overdue') do nothing;
-  end if;
-
-  if not 'overdue' = any (switched_off) then
-    insert into public.notifications as n
-      (user_id, kind, actor_id, actor_name, team_id, team_name, task_id, task_title, remind_for, created_at)
-    select me, 'overdue', p.id, p.name, t.team_id, tm.name, t.id, t.title, t.due_date, t.due_date
-    from public.tasks t
-    left join public.teams tm on tm.id = t.team_id
-    -- For a task you gave: who's doing it ("Book the hall (Mamba) is overdue").
-    left join public.profiles p on p.id = t.assignee_id and t.team_id is not null and t.user_id = me
-    where t.status in ('todo', 'in_progress')
-      and t.due_date <= now() and t.due_date > now() - interval '7 days'
-      and ((t.team_id is null and t.user_id = me)
-           or (t.team_id is not null and t.user_id = me and t.assignee_id is not null)
-           or (t.team_id is not null and t.assignee_id = me
-               and exists (select 1 from public.team_members m where m.team_id = t.team_id and m.user_id = me)))
-    on conflict (user_id, task_id, kind, remind_for) where kind in ('due_soon', 'overdue') do nothing;
-  end if;
-
-  -- Your own reminders that have gone off in the last week, on unfinished tasks: once for each task and time. Only
-  -- ones whose time came after they were set ("1 day before it's due" on a task due in 2 hours never goes off).
-  -- Up to 30 seconds early: the app asks at the time by its own clock, which may be a little ahead.
-  insert into public.notifications as n (user_id, kind, task_id, task_title, remind_for, created_at)
-  select distinct on (t.id, f.at) me, 'reminder', t.id, t.title, f.at, least(f.at, now())
-  from public.task_reminders r
-  join public.tasks t on t.id = r.task_id
-  cross join lateral (select coalesce(r.remind_at, t.due_date - make_interval(mins => r.before_due)) as at) f
-  where r.user_id = me and t.user_id = me and t.team_id is null and t.status <> 'done' and r.repeat_every is null
-    and f.at <= now() + interval '30 seconds' and f.at > now() - interval '7 days'
-    and f.at >= r.created_at - interval '1 minute'
-  on conflict (user_id, task_id, remind_for) where kind = 'reminder' do nothing;
-
-  -- Your repeating reminders: the last time each went off (in the last week, up to the task's due date, while the
-  -- task isn't finished; least() leaves out a missing due date). One line a task: the one it has comes back to the top, unread, counting one more
-  -- ("· 3 times"); with none (or after you cleared it), a new one. A time that's been told already is skipped.
-  for rep in
-    select distinct on (t.id) t.id as task, t.title, f.at, r.repeat_every as every
-    from public.task_reminders r
-    join public.tasks t on t.id = r.task_id
-    cross join lateral (select public.reminder_last(r.remind_at, r.repeat_every,
-                                                    least(now() + interval '30 seconds', t.due_date)) as at) f
-    where r.user_id = me and t.user_id = me and t.team_id is null and t.status <> 'done'
-      and r.repeat_every is not null
-      and f.at > now() - interval '7 days'
-    order by t.id, f.at desc, r.repeat_every
-  loop
-    continue when exists (select 1 from public.notifications x
-                          where x.user_id = me and x.task_id = rep.task and x.kind = 'reminder' and x.remind_for = rep.at);
-    update public.notifications x
-    set times = x.times + 1, remind_for = rep.at, repeat_every = rep.every, task_title = rep.title,
-        created_at = now(), read_at = null
-    where x.id = (select y.id from public.notifications y
-                  where y.user_id = me and y.task_id = rep.task and y.kind = 'reminder' and y.repeat_every is not null
-                    and y.cleared_at is null
-                  order by y.created_at desc, y.id desc
-                  limit 1)
-      and x.remind_for < rep.at; -- (another device that counted this time already: not twice)
-    if not found then
-      insert into public.notifications (user_id, kind, task_id, task_title, remind_for, created_at, repeat_every)
-      values (me, 'reminder', rep.task, rep.title, rep.at, least(rep.at, now()), rep.every)
-      on conflict (user_id, task_id, remind_for) where kind = 'reminder' do nothing;
-    end if;
-  end loop;
+  perform public.make_due_notifications(me);
 
   update public.notifications n set read_at = now()
   where n.user_id = me and n.read_at is null and n.kind in ('due_soon', 'overdue')
@@ -4284,3 +4304,376 @@ grant execute on function public.chat_privacy(), public.set_chat_privacy(boolean
   public.react_to_task_message(uuid, text, boolean), public.react_to_dm_message(uuid, text, boolean),
   public.edit_task_message(uuid, text), public.edit_dm_message(uuid, text)
   to authenticated;
+
+-- ───────────────────────────────────────────── Pop-ups with the app closed (web push) ─────
+-- What the bell tells you can also pop up on your phone or computer, also while Your Tasky is closed. Each device
+-- turns it on for itself (Settings → Notifications → "Pop-ups on this device"): the browser gives it an address at
+-- its push service (Google's for Chrome and Android, Apple's for Safari and iPhones, Mozilla's for Firefox,
+-- Microsoft's for Edge) and two keys, and the app saves them here as one of your devices (push_devices).
+-- When a notification is written for you (or one that adds up, like "3 new messages", comes back to the top), the
+-- database asks the sender to pop it up on your devices: a small function on Vercel (api/push.ts), which signs it
+-- with the app's key, encrypts it so only that browser can read it, and hands it to the push service. pg_net makes
+-- that call once the change is saved, without waiting for the answer. The device writes the words itself
+-- (public/sw.js), so dates are in its own time zone.
+-- The reminders the bell makes by itself (due soon, overdue, your own reminders) are made every minute by a pg_cron
+-- job for the people with pop-ups on, so they pop up on time with the app closed too.
+-- The sender's address and its password (secret) are set once, in the SQL Editor (set_push_sender; see README.md):
+-- they're never in this file, which anyone can read. Until then (or without pg_net) nothing is sent, and the rest of
+-- the app works as before. The app never reads these tables directly, only through the functions below.
+
+-- pg_net (to call the sender) and pg_cron (the every-minute job) come with Supabase, switched off at first.
+do $$
+begin
+  begin
+    create extension if not exists pg_net with schema extensions;
+  exception when others then
+    begin
+      create extension if not exists pg_net;
+    exception when others then
+      raise notice 'pg_net isn’t there (%): pop-ups can’t go out. Turn it on in Database → Extensions.', sqlerrm;
+    end;
+  end;
+  begin
+    create extension if not exists pg_cron;
+  exception when others then
+    raise notice 'pg_cron isn’t there (%): reminders pop up only while the app is open. Turn it on in Database → Extensions.', sqlerrm;
+  end;
+end;
+$$;
+
+create table if not exists public.push_devices (
+  endpoint   text primary key, -- the device's address at its push service
+  user_id    uuid not null references auth.users (id) on delete cascade,
+  p256dh     text not null,    -- its public key, to encrypt for it…
+  auth       text not null,    -- …and its secret
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(), -- saved again each time the app opens there
+  tested_at  timestamptz       -- the last "Send a test"
+);
+create index if not exists push_devices_user_idx on public.push_devices (user_id);
+
+-- The sender: one line, set with set_push_sender() below.
+create table if not exists public.push_sender (
+  id         int primary key default 1 check (id = 1),
+  url        text not null, -- https://<the live site>/api/push
+  secret     text not null, -- the same as PUSH_SECRET on Vercel
+  updated_at timestamptz not null default now()
+);
+
+alter table public.push_devices enable row level security;
+alter table public.push_sender enable row level security;
+revoke all on public.push_devices, public.push_sender from anon, authenticated;
+
+-- Sets the sender (or changes it): its address, and its secret. Only from the SQL Editor (the app can't call it):
+--   select public.set_push_sender('https://your-tasky.vercel.app/api/push', '<the PUSH_SECRET you put on Vercel>');
+create or replace function public.set_push_sender(sender_url text, sender_secret text)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if sender_url is null or sender_url !~ '^https://[^/]+/' then
+    raise exception 'The sender’s address starts with https:// (for example https://your-tasky.vercel.app/api/push).';
+  end if;
+  if sender_secret is null or length(sender_secret) < 32 then
+    raise exception 'The secret must be at least 32 characters long (the same as PUSH_SECRET on Vercel).';
+  end if;
+  insert into public.push_sender as s (id, url, secret) values (1, sender_url, sender_secret)
+  on conflict (id) do update set url = excluded.url, secret = excluded.secret, updated_at = now();
+end;
+$$;
+
+-- The push services a device's address may be at (the sender only takes these too).
+create or replace function public.push_service_ok(device text)
+returns boolean
+language sql
+immutable
+set search_path = ''
+as $$
+  select coalesce(length(device) <= 1000
+    and device ~ '^https://(fcm\.googleapis\.com|updates\.push\.services\.mozilla\.com|web\.push\.apple\.com|[a-z0-9-]+\.notify\.windows\.com)/',
+    false);
+$$;
+
+-- Whether pop-ups can go out: the sender is set, and pg_net is there to call it.
+create or replace function public.push_ready()
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (select 1 from public.push_sender)
+     and exists (select 1 from pg_catalog.pg_proc p join pg_catalog.pg_namespace s on s.oid = p.pronamespace
+                 where s.nspname = 'net' and p.proname = 'http_post');
+$$;
+
+-- Asks the sender to pop `payload` up on `person`'s devices (or only on `device`). Returns whether it asked: not if
+-- pop-ups aren't set up, or they have no device. topic: at the push service, a newer pop-up with the same topic
+-- takes the place of one the device hasn't got yet (one that adds up: only the newest arrives).
+create or replace function public.push_post(person uuid, payload jsonb, topic text default null,
+                                            urgency text default 'normal', device text default null)
+returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  sender record;
+  devices jsonb;
+begin
+  if not public.push_ready() then
+    return false;
+  end if;
+  select jsonb_agg(jsonb_build_object('endpoint', d.endpoint, 'p256dh', d.p256dh, 'auth', d.auth)
+                   order by d.updated_at desc)
+  into devices
+  from public.push_devices d
+  where d.user_id = person and (device is null or d.endpoint = device);
+  if devices is null then
+    return false;
+  end if;
+  select s.url, s.secret into sender from public.push_sender s where s.id = 1;
+  perform net.http_post(
+    url := sender.url,
+    body := jsonb_build_object('to', devices, 'payload', payload, 'topic', topic, 'urgency', urgency, 'ttl', 86400),
+    headers := jsonb_build_object('Content-Type', 'application/json', 'Authorization', 'Bearer ' || sender.secret),
+    timeout_milliseconds := 10000
+  );
+  return true;
+end;
+$$;
+
+-- What a notification's pop-up is about. The device writes the words (public/sw.js): the same as the bell's.
+-- due: the task's due date (a reminder's pop-up says when it's due).
+create or replace function public.push_payload(n public.notifications)
+returns jsonb
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select jsonb_build_object(
+    'id', n.id, 'kind', n.kind, 'actor', n.actor_name, 'task', left(n.task_title, 200), 'team', n.team_name,
+    'body', n.body, 'times', n.times, 'at', n.remind_for,
+    'due', (select t.due_date from public.tasks t where t.id = n.task_id)
+  );
+$$;
+
+-- Pops a notification up: a new one, or one that adds up coming back to the top, unread ("3 new messages", a
+-- repeating reminder). Not one that's read or cleared, nor "due soon" on a task that changed in the last 10
+-- minutes (it was just made, given or moved: you know it's due). A pop-up that can't go out never stops the
+-- notification, nor what made it (a message, a task…).
+create or replace function public.notifications_push()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if new.read_at is not null or new.cleared_at is not null then
+    return null;
+  end if;
+  if tg_op = 'UPDATE' and new.created_at <= old.created_at then
+    return null; -- read, cleared, renamed…: nothing new to tell
+  end if;
+  if not exists (select 1 from public.push_devices d where d.user_id = new.user_id) then
+    return null; -- no device with pop-ups on
+  end if;
+  if new.kind = 'due_soon' and exists (
+    select 1 from public.tasks t where t.id = new.task_id and t.updated_at > now() - interval '10 minutes'
+  ) then
+    return null;
+  end if;
+  perform public.push_post(
+    new.user_id, public.push_payload(new), replace(new.id::text, '-', ''),
+    case when new.kind in ('chat', 'dm', 'reminder', 'due_soon', 'overdue', 'task_given', 'task_submitted', 'task_sent_back')
+         then 'high' else 'normal' end);
+  return null;
+exception when others then
+  raise warning 'Pop-up not sent: %', sqlerrm;
+  return null;
+end;
+$$;
+
+drop trigger if exists notifications_push on public.notifications;
+create trigger notifications_push
+  after insert or update on public.notifications
+  for each row execute function public.notifications_push();
+
+-- "Pop-ups on this device" turned on (and again each time the app opens there, in case its address changed): saves
+-- the device as one of yours. One that was someone else's (they logged out without turning it off, then you logged
+-- in) becomes yours. Up to 10 devices each: one more, and the one saved longest ago goes. Returns whether pop-ups can
+-- go out yet (false: the sender isn't set up).
+create or replace function public.save_push_device(device text, key_p256dh text, key_auth text)
+returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  me uuid := (select auth.uid());
+begin
+  if me is null then
+    raise exception 'Please log in first.';
+  end if;
+  if not public.push_service_ok(device) then
+    raise exception 'This browser’s push service isn’t one Your Tasky knows.';
+  end if;
+  if coalesce(key_p256dh, '') !~ '^[A-Za-z0-9_-]{80,100}=*$' or coalesce(key_auth, '') !~ '^[A-Za-z0-9_-]{16,44}=*$' then
+    raise exception 'This browser’s keys don’t look right. Try turning pop-ups on again.';
+  end if;
+  insert into public.push_devices as d (endpoint, user_id, p256dh, auth)
+  values (device, me, key_p256dh, key_auth)
+  on conflict (endpoint) do update
+    set user_id = excluded.user_id, p256dh = excluded.p256dh, auth = excluded.auth, updated_at = now();
+  delete from public.push_devices d
+  where d.user_id = me and d.endpoint in (
+    select x.endpoint from public.push_devices x where x.user_id = me
+    order by x.updated_at desc, x.created_at desc
+    offset 10
+  );
+  return public.push_ready();
+end;
+$$;
+
+-- "Pop-ups on this device" turned off, or logging out there: the device is forgotten (only one of yours).
+create or replace function public.remove_push_device(device text)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  me uuid := (select auth.uid());
+begin
+  if me is null then
+    raise exception 'Please log in first.';
+  end if;
+  delete from public.push_devices d where d.endpoint = device and d.user_id = me;
+end;
+$$;
+
+-- "Log out everywhere": none of your devices gets pop-ups any more (a lost phone neither). Returns how many went.
+create or replace function public.remove_all_push_devices()
+returns int
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  me uuid := (select auth.uid());
+  gone int;
+begin
+  if me is null then
+    raise exception 'Please log in first.';
+  end if;
+  delete from public.push_devices d where d.user_id = me;
+  get diagnostics gone = row_count;
+  return gone;
+end;
+$$;
+
+-- "Send a test" in Settings: a pop-up on this device only (it shows even while the app is open), every 10 seconds at
+-- most. Says what isn't set up yet, if something isn't.
+create or replace function public.test_push_device(device text)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  me uuid := (select auth.uid());
+begin
+  if me is null then
+    raise exception 'Please log in first.';
+  end if;
+  if not exists (select 1 from public.push_sender) then
+    raise exception 'Pop-ups aren’t set up yet: the sender is missing in the database (see “Pop-ups with the app closed” in README.md).';
+  end if;
+  if not public.push_ready() then
+    raise exception 'Pop-ups aren’t set up yet: pg_net is off in Supabase (Database → Extensions).';
+  end if;
+  update public.push_devices d set tested_at = now()
+  where d.endpoint = device and d.user_id = me and (d.tested_at is null or d.tested_at < now() - interval '10 seconds');
+  if not found then
+    if exists (select 1 from public.push_devices d where d.endpoint = device and d.user_id = me) then
+      raise exception 'Wait a few seconds before sending another test.';
+    end if;
+    raise exception 'Pop-ups aren’t on for this device any more. Turn them on again.';
+  end if;
+  perform public.push_post(me, jsonb_build_object('kind', 'test'), null, 'high', device);
+end;
+$$;
+
+-- The sender: these devices' addresses are gone at their push service (the browser dropped them, or its data was
+-- cleared): forget them. Needs the sender's secret, so nobody else can.
+create or replace function public.push_gone(sender_secret text, devices text[])
+returns int
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  gone int;
+begin
+  if sender_secret is null or not exists (select 1 from public.push_sender s where s.secret = sender_secret) then
+    raise exception 'Not allowed.' using errcode = '42501';
+  end if;
+  delete from public.push_devices d where d.endpoint = any (devices);
+  get diagnostics gone = row_count;
+  return gone;
+end;
+$$;
+
+-- Every minute (the job below): the reminders that are due, for everyone with pop-ups on, so they pop up on time.
+-- (For everyone else they're made when the app opens, as before.) Returns how many people it made them for.
+create or replace function public.make_due_notifications_now()
+returns int
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  person uuid;
+  people int := 0;
+begin
+  for person in select distinct d.user_id from public.push_devices d loop
+    begin
+      perform public.make_due_notifications(person);
+      people := people + 1;
+    exception when others then
+      raise warning 'Reminders for % weren’t made: %', person, sqlerrm;
+    end;
+  end loop;
+  return people;
+end;
+$$;
+
+revoke execute on function public.set_push_sender(text, text), public.push_service_ok(text), public.push_ready(),
+  public.push_post(uuid, jsonb, text, text, text), public.push_payload(public.notifications),
+  public.notifications_push(), public.make_due_notifications_now()
+  from public, anon, authenticated;
+revoke execute on function public.save_push_device(text, text, text), public.remove_push_device(text),
+  public.remove_all_push_devices(), public.test_push_device(text) from public, anon;
+grant execute on function public.save_push_device(text, text, text), public.remove_push_device(text),
+  public.remove_all_push_devices(), public.test_push_device(text) to authenticated;
+revoke execute on function public.push_gone(text, text[]) from public;
+grant execute on function public.push_gone(text, text[]) to anon, authenticated;
+
+-- The job: every minute, the reminders that are due (above); once a day, pg_cron's own log of the runs is trimmed to
+-- the last 3 days. Running this file again changes nothing (a job with the same name is replaced).
+do $$
+begin
+  if to_regnamespace('cron') is null then
+    raise notice 'pg_cron isn’t on, so reminders pop up only while the app is open. Turn it on in Database → Extensions, then run this file again.';
+    return;
+  end if;
+  perform cron.schedule('your-tasky-due-notifications', '* * * * *', 'select public.make_due_notifications_now()');
+  perform cron.schedule('your-tasky-tidy-cron-log', '17 3 * * *',
+                        $job$delete from cron.job_run_details where end_time < now() - interval '3 days'$job$);
+exception when others then
+  raise notice 'The every-minute job couldn’t be set up: %', sqlerrm;
+end;
+$$;

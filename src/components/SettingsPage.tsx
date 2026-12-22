@@ -6,6 +6,7 @@ import { useAuth } from '../context/AuthContext';
 import { useTheme, type ThemeChoice } from '../context/ThemeContext';
 import { ChatExtrasMissingError, chatPrivacyService } from '../services/chatPrivacy';
 import { notificationService, NotificationsMissingError } from '../services/notifications';
+import { canPush, onPushChange, onTestPopUp, PushMissingError, pushService, type PushState } from '../services/push';
 import { teamService } from '../services/teams';
 import type { NotificationGroup, Team, User } from '../types';
 import { circleReveal } from '../utils/circleReveal';
@@ -43,7 +44,7 @@ export default function SettingsPage({ user, teams, onSaveAccount }: Props) {
     <div className="team-home settings">
       <ProfileCard user={user} />
       <AppearanceCard />
-      {notificationService && <NotificationsCard />}
+      {notificationService && <NotificationsCard userId={user.id} />}
       {chatPrivacyService && <PrivacyCard />}
       <PasswordCard user={user} onSaveAccount={onSaveAccount} />
       {!user.isGuest && <SessionsCard />}
@@ -250,8 +251,11 @@ function AppearanceCard() {
 }
 
 // ───────────────────────────────────────────────────────── Notifications ────
-/** A switch for each kind of notification the bell shows. Each change is saved straight away. */
-function NotificationsCard() {
+/**
+ * A switch for each kind of notification the bell shows (and pops up, where pop-ups are on). Each change is saved
+ * straight away. At the top: pop-ups on this device, also with the app closed.
+ */
+function NotificationsCard({ userId }: { userId: string }) {
   const [off, setOff] = useState<NotificationGroup[] | null>(null);
   const [error, setError] = useState('');
   const [missing, setMissing] = useState(false);
@@ -296,8 +300,10 @@ function NotificationsCard() {
   return (
     <Card id="settings-notifications" anchor="notifications" icon={<Bell size={17} />} title="Notifications">
       <p className="settings-text">
-        What the bell next to “Your Tasky” tells you about. It never tells you about what you did yourself.
+        What the bell next to “Your Tasky” tells you about{pushService ? ', and what pops up where pop-ups are on' : ''}. It never tells you about
+        what you did yourself.
       </p>
+      {pushService && <PushSetting userId={userId} />}
       {missing ? (
         <p className="settings-text">Notifications aren’t set up in the database yet. Run supabase/schema.sql again in Supabase’s SQL Editor.</p>
       ) : off === null ? (
@@ -334,9 +340,162 @@ function NotificationsCard() {
           </div>
         ))
       )}
-      <PopUpsSetting />
+      {/* The older pop-ups (only while the app is open): where pop-ups with the app closed can't be. */}
+      {(!pushService || (!canPush() && popUpState() !== 'none')) && <PopUpsSetting />}
       <ErrorNote message={error} onClose={() => setError('')} />
     </Card>
+  );
+}
+
+const PUSH_HINTS: Record<PushState, string> = {
+  on: 'On for this device: what the bell tells you pops up here, also while Your Tasky is closed.',
+  off: 'Turn it on, and what the bell tells you pops up on this device, also while Your Tasky is closed.',
+  blocked: 'Blocked for Your Tasky. To allow them: press the icon left of the web address, then Notifications → Allow (on a phone: your phone’s Settings → Notifications). Then turn this on.',
+  'home-screen': 'On an iPhone or iPad, pop-ups need Your Tasky on your Home Screen: in Safari, press Share, then “Add to Home Screen”. Open it from there, and turn this on.',
+  none: 'This browser can’t show pop-ups with the app closed (a private window can’t either). Chrome, Edge, Firefox and Safari can.',
+};
+const PUSH_LABEL = 'Pop-ups, also with the app closed';
+
+/** How "Send a test" is going: sent and waiting, it came, or it didn't come in 20 seconds. */
+type TestState = 'idle' | 'sending' | 'waiting' | 'came' | 'late';
+const TEST_TEXT: Record<TestState, string> = {
+  idle: '',
+  sending: 'Sending…',
+  waiting: 'Sent: it should pop up in a few seconds…',
+  came: '✓ It came: pop-ups work on this device.',
+  late: 'It hasn’t come. Check that your device lets this browser show notifications, and (if you run Your Tasky) that the sender is set up: see “Pop-ups with the app closed” in README.md.',
+};
+const TEST_WAIT_MS = 20_000;
+
+/** Pop-ups with the app closed, on this device (each phone or computer turns them on for itself). */
+function PushSetting({ userId }: { userId: string }) {
+  const [state, setState] = useState<PushState | null>(null);
+  const [ready, setReady] = useState(() => pushService!.ready());
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [missing, setMissing] = useState(false);
+  const [test, setTest] = useState<TestState>('idle');
+
+  // How it is now, and again when you come back (it may have been changed in the browser's settings meanwhile), or
+  // when it changes here (saved again as the app opened: the sender may be ready by now).
+  useEffect(() => {
+    let gone = false;
+    const look = () =>
+      void pushService!.state(userId).then(
+        (s) => !gone && setState(s),
+        () => !gone && setState('none'),
+      );
+    look();
+    window.addEventListener('focus', look);
+    document.addEventListener('visibilitychange', look);
+    const stop = onPushChange(() => {
+      setReady(pushService!.ready());
+      look();
+    });
+    return () => {
+      gone = true;
+      stop();
+      window.removeEventListener('focus', look);
+      document.removeEventListener('visibilitychange', look);
+    };
+  }, [userId]);
+
+  // The test pop-up came (the service worker says so); none in 20 seconds: say what to check.
+  useEffect(() => onTestPopUp(() => setTest((t) => (t === 'waiting' || t === 'late' ? 'came' : t))), []);
+  useEffect(() => {
+    if (test !== 'waiting') return;
+    const late = setTimeout(() => setTest('late'), TEST_WAIT_MS);
+    return () => clearTimeout(late);
+  }, [test]);
+
+  async function toggle(on: boolean) {
+    setBusy(true);
+    setError('');
+    setTest('idle');
+    try {
+      if (on) {
+        const result = await pushService!.turnOn(userId);
+        setState(result.state);
+        setReady(result.ready);
+        if (result.state === 'off') setError('The browser didn’t allow them yet. Turn it on again to be asked again.');
+      } else {
+        await pushService!.turnOff();
+        setState('off');
+      }
+    } catch (err) {
+      if (err instanceof PushMissingError) setMissing(true);
+      else setError(on ? `Couldn’t turn them on: ${errorText(err)}` : errorText(err));
+      setState(await pushService!.state(userId).catch((): PushState => 'off'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function sendTest() {
+    setTest('sending');
+    setError('');
+    try {
+      await pushService!.test();
+      setTest('waiting');
+    } catch (err) {
+      setTest('idle');
+      if (err instanceof PushMissingError) setMissing(true);
+      else setError(errorText(err));
+    }
+  }
+
+  const canSwitch = state === 'on' || state === 'off';
+  return (
+    <div className="notif-settings push-settings">
+      <h3 className="notif-settings-heading">This device</h3>
+      <ul className="notif-settings-list">
+        <li className="notif-setting">
+          <span className="notif-setting-text">
+            <span className="notif-setting-label">{PUSH_LABEL}</span>
+            <span id="notif-hint-push" className="field-hint">
+              {missing ? new PushMissingError().message : state ? PUSH_HINTS[state] : ''}
+            </span>
+          </span>
+          {state === null ? (
+            <span className="spinner push-spinner" aria-label="Loading" />
+          ) : canSwitch ? (
+            <label className="switch">
+              <input
+                type="checkbox"
+                role="switch"
+                checked={state === 'on'}
+                disabled={busy || missing}
+                onChange={(e) => void toggle(e.target.checked)}
+                aria-label={PUSH_LABEL}
+                aria-describedby="notif-hint-push"
+              />
+              <span className="switch-track" aria-hidden="true" />
+            </label>
+          ) : (
+            <span className={`popups-state ${state === 'blocked' ? 'blocked' : ''}`}>
+              {state === 'blocked' ? 'Blocked' : state === 'home-screen' ? 'Home Screen first' : 'Not here'}
+            </span>
+          )}
+        </li>
+      </ul>
+      {state === 'on' && !ready && (
+        <p className="field-hint push-note">
+          Saved for this device, but the sender isn’t set up yet, so nothing pops up for now (see “Pop-ups with the app
+          closed” in README.md).
+        </p>
+      )}
+      {state === 'on' && (
+        <div className="push-test">
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => void sendTest()} disabled={test === 'sending' || busy}>
+            Send a test
+          </button>
+          <span className={`field-hint push-test-text ${test}`} role="status">
+            {TEST_TEXT[test]}
+          </span>
+        </div>
+      )}
+      <ErrorNote message={error} onClose={() => setError('')} />
+    </div>
   );
 }
 
