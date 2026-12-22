@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { reminderService, RemindersMissingError } from '../services/reminders';
 import { watchReminders } from '../services/teamTasks';
 import type { Reminder } from '../types';
+import { nextFire } from '../utils/reminders';
 
 /** Changes that come in quick succession ("Add to all my tasks", several devices) are loaded together. */
 const RELOAD_DELAY_MS = 300;
@@ -88,22 +89,27 @@ export function useReminders(userId: string, onDue: () => void, live: boolean): 
   }, [listen, userId, reload, reloadSoon]);
 
   // The timer: wait for the next reminder (looking at the clock every 30 s at least, as timers stop while a
-  // computer sleeps), then tell the page. `checked` is when we last looked: everything after it is new.
+  // computer sleeps), then tell the page. `checked` is when we last looked: everything after it is new. A repeating
+  // one has a next time again after each (nextFire), so it keeps the timer going.
   useEffect(() => {
     if (!list) return;
-    const times = list.map((r) => (r.firesAt ? Date.parse(r.firesAt) : NaN)).filter((t) => !Number.isNaN(t));
     let checked = Date.now();
     let wait: ReturnType<typeof setTimeout>;
+    const soonest = (after: number) =>
+      list.reduce<number | null>((best, r) => {
+        const t = nextFire(r, after);
+        return t !== null && (best === null || t < best) ? t : best;
+      }, null);
     const plan = () => {
-      const next = times.filter((t) => t > checked).sort((a, b) => a - b)[0];
-      if (next === undefined) return;
+      const next = soonest(checked);
+      if (next === null) return;
       wait = setTimeout(look, Math.min(Math.max(next - Date.now(), 0) + 250, CHECK_MS));
     };
     const look = () => {
       const now = Date.now();
-      const due = times.some((t) => t > checked && t <= now);
+      const next = soonest(checked);
       checked = now;
-      if (due) onDueRef.current();
+      if (next !== null && next <= now) onDueRef.current();
       plan();
     };
     plan();

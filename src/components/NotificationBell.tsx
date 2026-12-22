@@ -55,7 +55,8 @@ function describe(n: AppNotification): ReactNode {
     case 'overdue':
       return n.actorName ? <>{task} ({n.actorName}) is overdue: it was due {due}</> : <>{task} is overdue: it was due {due}</>;
     case 'reminder':
-      return <>Reminder: {task}</>;
+      // A repeating one is one line that counts: "Reminder: Water the plants · 3 times".
+      return n.times > 1 ? <>Reminder: {task} · {n.times} times</> : <>Reminder: {task}</>;
     case 'member_joined':
       return <>{who} joined {team}</>;
     case 'member_left':

@@ -5381,7 +5381,8 @@ button.notif-item:hover .notif-check {
   background: var(--surface-hover);
   color: var(--accent);
 }
-.reminder-done-btn {
+.reminder-done-btn,
+.reminder-stop-btn {
   display: inline-flex;
   align-items: center;
   gap: 5px;

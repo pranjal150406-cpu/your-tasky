@@ -39,6 +39,8 @@ interface NotificationRow {
   /** Missing until schema.sql is run again for personal chats (step 6). */
   dm_chat_id?: string | null;
   dm_open?: boolean;
+  /** Missing until schema.sql is run again for repeating reminders. */
+  repeat_every?: number | null;
 }
 
 const iso = (t: string | null) => (t ? new Date(t).toISOString() : null);
@@ -63,6 +65,7 @@ function fromRow(r: NotificationRow): AppNotification {
     teamOpen: Boolean(r.team_open),
     dmChatId: r.dm_chat_id ?? null,
     dmOpen: Boolean(r.dm_open),
+    repeatEvery: r.repeat_every ?? null,
   };
 }
 

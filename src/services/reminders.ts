@@ -20,6 +20,15 @@ function fail(error: { message: string; code?: string }, client: Client): never 
   return teamFail(error, client);
 }
 
+/** Repeating reminders came later: a database that has reminders but not these says what to run. */
+export const REPEAT_MISSING =
+  'Repeating reminders aren’t set up in the database yet. Run supabase/schema.sql again in Supabase’s SQL Editor.';
+
+function failFor(when: ReminderWhen, error: { message: string; code?: string }, client: Client): never {
+  if ('every' in when && (error.code === 'PGRST202' || error.code === '42883')) throw new Error(REPEAT_MISSING);
+  return fail(error, client);
+}
+
 interface ReminderRow {
   id: string;
   task_id: string;
@@ -27,6 +36,9 @@ interface ReminderRow {
   before_due: number | null;
   fires_at: string | null;
   created_at: string;
+  /** Missing until schema.sql is run again for repeating reminders. */
+  repeat_every?: number | null;
+  repeat_until?: string | null;
 }
 
 // Postgres sends "2026-12-21T06:00:00.123456+00:00"; the app compares times as ISO strings, so normalise.
@@ -38,12 +50,19 @@ const fromRow = (r: ReminderRow): Reminder => ({
   at: iso(r.remind_at),
   beforeDue: r.before_due,
   firesAt: iso(r.fires_at),
+  every: r.repeat_every ?? null,
+  until: iso(r.repeat_until ?? null),
   createdAt: new Date(r.created_at).toISOString(),
 });
 
-/** The arguments the database takes for "when". */
+/** The arguments the database takes for "when" (a repeating one only names its own, so the others work with a
+ * database from before repeating reminders). */
 const whenArgs = (when: ReminderWhen) =>
-  'at' in when ? { at_time: when.at, minutes_before: null } : { at_time: null, minutes_before: when.beforeDue };
+  'every' in when
+    ? { every_minutes: when.every }
+    : 'at' in when
+      ? { at_time: when.at, minutes_before: null }
+      : { at_time: null, minutes_before: when.beforeDue };
 
 function cloudReminders(client: Client) {
   return {
@@ -56,7 +75,7 @@ function cloudReminders(client: Client) {
     /** Adds one to a task (one it has already: nothing changes). Returns its id. */
     async add(taskId: string, when: ReminderWhen): Promise<string> {
       const { data, error } = await client.rpc('add_reminder', { task: taskId, ...whenArgs(when) });
-      if (error) fail(error, client);
+      if (error) failFor(when, error, client);
       return data as string;
     },
     async remove(id: string): Promise<void> {
@@ -66,7 +85,7 @@ function cloudReminders(client: Client) {
     /** "Add to all my tasks": returns how many tasks got it. */
     async addToAll(when: ReminderWhen): Promise<number> {
       const { data, error } = await client.rpc('apply_reminder_to_all', whenArgs(when));
-      if (error) fail(error, client);
+      if (error) failFor(when, error, client);
       return Number(data) || 0;
     },
     /** A reminder that went off (its notification) goes off again in `minutes`. Returns when. */
@@ -74,6 +93,12 @@ function cloudReminders(client: Client) {
       const { data, error } = await client.rpc('snooze_reminder', { notification: notificationId, minutes });
       if (error) fail(error, client);
       return new Date(data as string).toISOString();
+    },
+    /** Stop, on a repeating reminder's box: the task's repeating reminders go. Returns how many stopped. */
+    async stopRepeating(taskId: string): Promise<number> {
+      const { data, error } = await client.rpc('stop_repeating_reminders', { task: taskId });
+      if (error) failFor({ every: 0 }, error, client);
+      return Number(data) || 0;
     },
   };
 }

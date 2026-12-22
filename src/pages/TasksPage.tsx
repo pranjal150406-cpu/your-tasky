@@ -42,7 +42,7 @@ import type { AppNotification, Priority, ReminderWhen, Task, TaskInput, TaskStat
 import { firstTimeSeen, popUp } from '../utils/browserPopUps';
 import { greeting } from '../utils/dates';
 import { targetOf, waitingText } from '../utils/notifications';
-import { dueLine } from '../utils/reminders';
+import { dueLine, reminderAlertKey } from '../utils/reminders';
 import { matchesView, sortTasks, type SortKey, type View } from '../utils/taskFilters';
 import { teamTaskState } from '../utils/teamTasks';
 
@@ -304,13 +304,14 @@ export default function TasksPage({ user }: { user: User }) {
   const now = useNow();
 
   // Reminders that went off: the bell's unread 'reminder' notifications of the last day, for tasks still to do.
-  // Each shows in a box in the corner until it's handled (closed, opened, snoozed, done: hidden at once, then read).
+  // Each shows in a box in the corner until it's handled (closed, opened, snoozed, stopped, done: hidden at once,
+  // then read). A repeating one's line comes back with a new time each time it goes off: a new box (reminderAlertKey).
   const [handled, setHandled] = useState<ReadonlySet<string>>(new Set());
-  const handle = (n: AppNotification) => setHandled((h) => new Set(h).add(n.id));
+  const handle = (n: AppNotification) => setHandled((h) => new Set(h).add(reminderAlertKey(n)));
   const unhandle = (n: AppNotification) =>
     setHandled((h) => {
       const left = new Set(h);
-      left.delete(n.id);
+      left.delete(reminderAlertKey(n));
       return left;
     });
   const alerts = useMemo(() => {
@@ -319,7 +320,7 @@ export default function TasksPage({ user }: { user: User }) {
       (n) =>
         n.kind === 'reminder' &&
         !n.read &&
-        !handled.has(n.id) &&
+        !handled.has(reminderAlertKey(n)) &&
         n.remindFor &&
         Date.parse(n.remindFor) > dayAgo &&
         tasks.some((t) => t.id === n.taskId && t.status !== 'done'),
@@ -343,6 +344,21 @@ export default function TasksPage({ user }: { user: User }) {
       },
     );
   };
+  // Stop, on a repeating one: the task's repeating reminders go (and their line is read).
+  const stopReminder = (n: AppNotification) => {
+    handle(n);
+    if (!n.taskId) return;
+    reminderService!.stopRepeating(n.taskId).then(
+      () => {
+        void notes.reload();
+        void reminders.reload();
+      },
+      (err: unknown) => {
+        unhandle(n);
+        setError(err instanceof Error ? err.message : 'Couldn’t stop it.');
+      },
+    );
+  };
   const finishReminded = (n: AppNotification) => {
     handle(n);
     notes.markRead([n.id]);
@@ -355,9 +371,10 @@ export default function TasksPage({ user }: { user: User }) {
   });
   useEffect(() => {
     for (const n of alerts) {
-      if (!firstTimeSeen(n.id) || (document.visibilityState === 'visible' && document.hasFocus())) continue;
+      const key = reminderAlertKey(n); // a repeating one pops up each time it goes off
+      if (!firstTimeSeen(key) || (document.visibilityState === 'visible' && document.hasFocus())) continue;
       const task = tasks.find((t) => t.id === n.taskId);
-      popUp(`⏰ ${task?.title ?? n.taskTitle ?? 'Reminder'}`, dueLine(task?.dueDate ?? null, Date.now()), n.id, () => openReminderRef.current(n));
+      popUp(`⏰ ${task?.title ?? n.taskTitle ?? 'Reminder'}`, dueLine(task?.dueDate ?? null, Date.now()), key, () => openReminderRef.current(n));
     }
   }, [alerts, tasks]);
   // The ⏰ pop-over closes when you go to another page or mode.
@@ -1066,6 +1083,7 @@ export default function TasksPage({ user }: { user: User }) {
         now={now}
         onOpen={openReminder}
         onSnooze={snoozeReminder}
+        onStop={stopReminder}
         onDone={finishReminded}
         onClose={(n) => {
           handle(n);

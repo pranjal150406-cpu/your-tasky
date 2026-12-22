@@ -1,10 +1,11 @@
 // Reminders (Personal mode) that have gone off: a box in the bottom corner for each (the newest on top), until you
-// close it, open the task, snooze it, or mark the task done. They're the bell's 'reminder' notifications that you
-// haven't read yet, so closing one here (or opening the bell) clears it on all your devices.
-import { AlarmClock, Check, ChevronDown, X } from 'lucide-react';
+// close it, open the task, snooze it (a repeating one: stop it), or mark the task done. They're the bell's 'reminder'
+// notifications that you haven't read yet, so closing one here (or opening the bell) clears it on all your devices.
+// A repeating one comes back each time it goes off, until it's stopped.
+import { AlarmClock, BellOff, Check, ChevronDown, Repeat, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { AppNotification, Task } from '../types';
-import { dueLine, SNOOZE_MINUTES, spanText } from '../utils/reminders';
+import { dueLine, everyText, reminderAlertKey, SNOOZE_MINUTES, spanText } from '../utils/reminders';
 
 /** How many boxes show at once (the rest are in the bell). */
 const SHOW_MAX = 3;
@@ -17,23 +18,26 @@ interface Props {
   now: Date;
   onOpen: (n: AppNotification) => void;
   onSnooze: (n: AppNotification, minutes: number) => void;
+  /** A repeating one: stop it (the task's repeating reminders go). */
+  onStop: (n: AppNotification) => void;
   onDone: (n: AppNotification) => void;
   onClose: (n: AppNotification) => void;
 }
 
-export default function ReminderAlerts({ alerts, tasks, now, onOpen, onSnooze, onDone, onClose }: Props) {
+export default function ReminderAlerts({ alerts, tasks, now, onOpen, onSnooze, onStop, onDone, onClose }: Props) {
   if (!alerts.length) return null;
   const more = alerts.length - SHOW_MAX;
   return (
     <div className="reminder-alerts" role="region" aria-label="Reminders" aria-live="polite">
       {alerts.slice(0, SHOW_MAX).map((n) => (
         <Alert
-          key={n.id}
+          key={reminderAlertKey(n)}
           n={n}
           task={tasks.find((t) => t.id === n.taskId) ?? null}
           now={now.getTime()}
           onOpen={() => onOpen(n)}
           onSnooze={(m) => onSnooze(n, m)}
+          onStop={() => onStop(n)}
           onDone={() => onDone(n)}
           onClose={() => onClose(n)}
         />
@@ -53,15 +57,17 @@ interface AlertProps {
   now: number;
   onOpen: () => void;
   onSnooze: (minutes: number) => void;
+  onStop: () => void;
   onDone: () => void;
   onClose: () => void;
 }
 
-function Alert({ n, task, now, onOpen, onSnooze, onDone, onClose }: AlertProps) {
+function Alert({ n, task, now, onOpen, onSnooze, onStop, onDone, onClose }: AlertProps) {
   const [menu, setMenu] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const title = task?.title ?? n.taskTitle ?? 'A task';
   const at = n.remindFor ? new Date(n.remindFor).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) : '';
+  const every = n.repeatEvery; // a repeating one: Stop instead of Snooze
 
   // The snooze list closes with Esc or a press outside it.
   useEffect(() => {
@@ -83,9 +89,18 @@ function Alert({ n, task, now, onOpen, onSnooze, onDone, onClose }: AlertProps) 
   return (
     <section className="reminder-alert" aria-label={`Reminder: ${title}`}>
       <div className="reminder-alert-top">
-        <AlarmClock size={14} aria-hidden="true" />
-        <span>Reminder{at && <span className="reminder-alert-at"> · {at}</span>}</span>
-        <button type="button" className="icon-btn reminder-alert-x" onClick={onClose} aria-label={`Close the reminder for ${title}`}>
+        {every !== null ? <Repeat size={14} aria-hidden="true" /> : <AlarmClock size={14} aria-hidden="true" />}
+        <span>
+          Reminder{at && <span className="reminder-alert-at"> · {at}</span>}
+          {every !== null && <span className="reminder-alert-at"> · {everyText(every).toLowerCase()}</span>}
+        </span>
+        <button
+          type="button"
+          className="icon-btn reminder-alert-x"
+          onClick={onClose}
+          aria-label={`Close the reminder for ${title}`}
+          title={every !== null ? 'Close (it comes back next time)' : 'Close'}
+        >
           <X size={16} />
         </button>
       </div>
@@ -95,32 +110,39 @@ function Alert({ n, task, now, onOpen, onSnooze, onDone, onClose }: AlertProps) 
         <button type="button" className="btn btn-primary" onClick={onOpen}>
           Open
         </button>
-        <div className="reminder-snooze" ref={menuRef}>
-          <button type="button" className="btn btn-ghost" onClick={() => onSnooze(SNOOZE_MINUTES[0])}>
-            Snooze {spanText(SNOOZE_MINUTES[0])}
+        {every !== null ? (
+          <button type="button" className="btn btn-ghost reminder-stop-btn" onClick={onStop} title={`Stop reminding you ${everyText(every).toLowerCase()}`}>
+            <BellOff size={14} />
+            Stop
           </button>
-          <button
-            type="button"
-            className="btn btn-ghost reminder-snooze-more"
-            onClick={() => setMenu((m) => !m)}
-            aria-label="Snooze for longer"
-            aria-expanded={menu}
-            aria-haspopup="menu"
-          >
-            <ChevronDown size={15} />
-          </button>
-          {menu && (
-            <ul className="reminder-snooze-menu" role="menu" aria-label="Snooze for">
-              {SNOOZE_MINUTES.map((m) => (
-                <li key={m} role="none">
-                  <button type="button" role="menuitem" onClick={() => onSnooze(m)} autoFocus={m === SNOOZE_MINUTES[0]}>
-                    {spanText(m)}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
+        ) : (
+          <div className="reminder-snooze" ref={menuRef}>
+            <button type="button" className="btn btn-ghost" onClick={() => onSnooze(SNOOZE_MINUTES[0])}>
+              Snooze {spanText(SNOOZE_MINUTES[0])}
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost reminder-snooze-more"
+              onClick={() => setMenu((m) => !m)}
+              aria-label="Snooze for longer"
+              aria-expanded={menu}
+              aria-haspopup="menu"
+            >
+              <ChevronDown size={15} />
+            </button>
+            {menu && (
+              <ul className="reminder-snooze-menu" role="menu" aria-label="Snooze for">
+                {SNOOZE_MINUTES.map((m) => (
+                  <li key={m} role="none">
+                    <button type="button" role="menuitem" onClick={() => onSnooze(m)} autoFocus={m === SNOOZE_MINUTES[0]}>
+                      {spanText(m)}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
         <button type="button" className="btn btn-ghost reminder-done-btn" onClick={onDone}>
           <Check size={14} />
           Done

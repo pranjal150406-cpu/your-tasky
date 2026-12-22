@@ -261,7 +261,7 @@ export interface AppNotification {
   taskTitle: string | null;
   /** The start of a chat message ("📎 name" for a file), a team's old name, or its new owner's name. */
   body: string | null;
-  /** Chat: how many new messages; task_edited: how many changes. */
+  /** Chat: how many new messages; task_edited: how many changes; a repeating reminder: how often it went off. */
   times: number;
   /** The due date it's about (reminders, a new due date, a task given); for your own reminders: when it went off. */
   remindFor: string | null;
@@ -277,6 +277,8 @@ export interface AppNotification {
   dmChatId: string | null;
   /** …and you can open it. */
   dmOpen: boolean;
+  /** A repeating reminder's line: how often it repeats, in minutes (null for every other one). */
+  repeatEvery: number | null;
 }
 
 /** A reminder on one of your own tasks (Personal mode; see "Reminders" in supabase/schema.sql). */
@@ -287,13 +289,19 @@ export interface Reminder {
   at: string | null;
   /** …or this many minutes before the task is due (0: when it's due). */
   beforeDue: number | null;
-  /** When it goes off (ISO; null: "before it's due" on a task with no due date). */
+  /** When it goes off (ISO; null: "before it's due" on a task with no due date, or a repeating one past its task's
+   * due date). A repeating one: the next time, when the list was loaded (utils/reminders nextFire works it out). */
   firesAt: string | null;
+  /** A repeating one: again every this many minutes after `at` (its first time)… */
+  every: number | null;
+  /** …up to the task's due date (ISO; null: no due date). */
+  until: string | null;
   createdAt: string;
 }
 
-/** A new reminder: a set time ("in a while" is worked out into one), or minutes before the due date. */
-export type ReminderWhen = { at: string } | { beforeDue: number };
+/** A new reminder: a set time, minutes before the due date, or every so many minutes (the first time that long after
+ * it's added). */
+export type ReminderWhen = { at: string } | { beforeDue: number } | { every: number };
 
 /** A switch in Settings → Notifications (see notification_group() in supabase/schema.sql). */
 export type NotificationGroup = 'given' | 'progress' | 'checked' | 'changes' | 'chat' | 'dm' | 'due_soon' | 'overdue' | 'people' | 'teams';

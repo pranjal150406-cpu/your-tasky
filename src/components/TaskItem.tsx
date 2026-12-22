@@ -1,10 +1,10 @@
-import { AlarmClock, CalendarClock, Check, CircleCheckBig, Flag, Pencil, Play, Trash2 } from 'lucide-react';
+import { AlarmClock, CalendarClock, Check, CircleCheckBig, Flag, Pencil, Play, Repeat, Trash2 } from 'lucide-react';
 import { useRef, type ReactNode } from 'react';
 import { PRIORITY_LABELS, STATUS_LABELS } from '../constants';
 import { useFlashCard } from '../hooks/useFlashCard';
 import type { Reminder, Task } from '../types';
 import { formatDate, formatDateTime } from '../utils/dates';
-import { nextReminder } from '../utils/reminders';
+import { everyText, nextReminder } from '../utils/reminders';
 import { isOverdue } from '../utils/taskFilters';
 
 interface Props {
@@ -81,10 +81,13 @@ export default function TaskItem({ task, now, onToggle, onEdit, onDelete, flash 
               {formatDateTime(task.dueDate)}
             </span>
           )}
-          {next?.firesAt && (
-            <span className="meta reminder-meta" title={`Next reminder: ${formatDateTime(next.firesAt)}`}>
-              <AlarmClock size={12} />
-              {formatDateTime(next.firesAt)}
+          {next && (
+            <span
+              className="meta reminder-meta"
+              title={`Next reminder: ${formatDateTime(next.at)}${next.reminder.every ? ` (${everyText(next.reminder.every).toLowerCase()})` : ''}`}
+            >
+              {next.reminder.every ? <Repeat size={12} /> : <AlarmClock size={12} />}
+              {formatDateTime(next.at)}
             </span>
           )}
           {task.completedAt && (
