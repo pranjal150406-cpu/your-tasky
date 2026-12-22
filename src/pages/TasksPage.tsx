@@ -128,7 +128,7 @@ export default function TasksPage({ user }: { user: User }) {
     give,
     update: updateTeamTask,
     remove: removeTeamTask,
-    removeMany: removeTeamTasks,
+    dropDone: dropDoneTeamTasks,
     hideDone: hideDoneTeamTasks,
     reload: reloadTeamTasks,
   } = useTeamTasks(user.id, inTeams);
@@ -407,20 +407,32 @@ export default function TasksPage({ user }: { user: User }) {
   const openGive = () => giveTeamId && setTeamWindow({ kind: 'give', teamId: giveTeamId });
 
   async function deleteTeamTask(task: TeamTask) {
+    // A done task: the member who did it keeps it until they take it off their list too (asked by the user 22 Dec 2026).
+    const done = task.status === 'done';
+    const keeps = done && task.assigneeInTeam && task.assigneeName && task.assigneeId !== user.id;
     const who = task.assigneeName && task.assigneeInTeam ? `${task.assigneeName} won’t see it any more. ` : '';
-    if (!window.confirm(`Delete “${task.title}”?\n\n${who}This can’t be undone.`)) return;
+    const question = keeps
+      ? `Delete “${task.title}”?\n\nIt goes from your list. ${task.assigneeName} did it, so it stays on their list, with its chat and files, until they remove it too.`
+      : `Delete “${task.title}”?\n\n${who}This can’t be undone.`;
+    if (!window.confirm(question)) return;
     setTeamWindow(null); // first, so the window doesn't see its task vanish and say it was deleted elsewhere
     deletedHere.current.add(task.id); // the same for its chat, if it's open (it closes once the task has gone)
-    await removeTeamTask(task.id);
+    await (done ? dropDoneTeamTasks([task.id]) : removeTeamTask(task.id));
   }
 
   // "Delete all" at the end of a list's Done row (the owner): the done tasks you gave there, after asking once.
+  // The people who did them keep theirs until they take them off their lists too.
   async function deleteDoneTeamTasks(done: TeamTask[]) {
     const n = done.length;
-    if (!window.confirm(`Delete all ${n} done task${n === 1 ? '' : 's'}?\n\nThe people who did them won’t see them any more. This can’t be undone.`)) return;
+    const question =
+      n === 1
+        ? `Delete all 1 done task?\n\nIt goes from your list. The person who did it keeps it, with its chat and files, until they remove it too.`
+        : `Delete all ${n} done tasks?\n\nThey go from your list. The people who did them keep them, with their chats and files, until they remove them too.`;
+    if (!window.confirm(question)) return;
     const ids = done.map((t) => t.id);
     if (teamWindow?.kind === 'task' && ids.includes(teamWindow.id)) setTeamWindow(null); // first, like a single delete
-    await removeTeamTasks(ids);
+    ids.forEach((id) => deletedHere.current.add(id)); // its chat, if open, closes without "isn't there any more"
+    await dropDoneTeamTasks(ids);
   }
   const onDeleteDone = (done: TeamTask[]) => void reportTeam(deleteDoneTeamTasks(done));
 

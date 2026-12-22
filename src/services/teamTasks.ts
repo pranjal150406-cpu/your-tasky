@@ -187,6 +187,32 @@ function cloudTeamTasks(client: Client) {
       }
       return Number(data ?? 0);
     },
+
+    /**
+     * The owner deletes done tasks they gave. One the member who did it still has only goes off your list: they keep
+     * it until they take it off theirs too (asked by the user 22 Dec 2026). Resolves to the others, which nobody else
+     * has, for removeMany to delete for real (after their stored files).
+     */
+    async dropDone(ids: string[]): Promise<string[]> {
+      const { data, error } = await client.rpc('drop_done_tasks', { task_ids: ids });
+      if (error) {
+        if (error.code === 'PGRST202' || error.code === '42883') {
+          throw new Error('Deleting done tasks isn’t set up in the database yet. Run supabase/schema.sql again in Supabase’s SQL Editor.');
+        }
+        fail(error, client);
+      }
+      return (data ?? []) as string[];
+    },
+
+    /** The owner: done tasks you deleted that nobody has any more (the member took them off their list too). */
+    async dropped(): Promise<string[]> {
+      const { data, error } = await client.rpc('dropped_tasks');
+      if (error) {
+        if (error.code === 'PGRST202' || error.code === '42883') return []; // the database is from before this
+        fail(error, client);
+      }
+      return (data ?? []) as string[];
+    },
   };
 }
 

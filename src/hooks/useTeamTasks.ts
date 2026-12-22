@@ -6,6 +6,25 @@ import type { TaskInput, TeamTask } from '../types';
 
 /** Changes that come in quick succession (e.g. several tasks given at once) are loaded together. */
 const RELOAD_DELAY_MS = 300;
+/** How often a load also deletes, for real, the done tasks you deleted that nobody has any more. */
+const SWEEP_EVERY_MS = 60_000;
+
+/**
+ * The owner: deletes for real the done tasks you deleted while the member still had them, once they've taken them
+ * off their list too (or left the team). Their stored files go first. If it fails, the next sweep tries again.
+ */
+async function sweepDropped() {
+  if (!teamTaskService) return;
+  try {
+    const ids = await teamTaskService.dropped();
+    if (!ids.length) return;
+    dropUploads(ids);
+    await taskFileService?.removeStored({ taskIds: ids });
+    await teamTaskService.removeMany(ids);
+  } catch {
+    // No connection, or someone was quicker: nothing to show, the next sweep tries again.
+  }
+}
 
 /**
  * Your team tasks: the ones you gave (as a team owner) and the ones given to you, from every team.
@@ -19,6 +38,7 @@ export function useTeamTasks(userId: string, enabled: boolean) {
   const [error, setError] = useState('');
   const latest = useRef(0); // only the newest load may update the list
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const lastSweep = useRef(0);
 
   const reload = useCallback(async () => {
     if (!teamTaskService) return;
@@ -28,6 +48,10 @@ export function useTeamTasks(userId: string, enabled: boolean) {
       if (id !== latest.current) return;
       setTasks(list);
       setError('');
+      if (Date.now() - lastSweep.current > SWEEP_EVERY_MS) {
+        lastSweep.current = Date.now();
+        void sweepDropped();
+      }
     } catch (err) {
       if (id !== latest.current) return;
       setError(err instanceof Error ? err.message : 'Couldn’t load the team tasks.');
@@ -98,13 +122,19 @@ export function useTeamTasks(userId: string, enabled: boolean) {
     [reload],
   );
 
-  /** Owner only: several at once (the done ones). */
-  const removeMany = useCallback(
+  /**
+   * The owner deletes done tasks they gave. The ones the member still has go off your list only; the others are
+   * deleted for real, their stored files first. They go from the list once the database has said which is which.
+   */
+  const dropDone = useCallback(
     async (ids: string[]) => {
       try {
-        dropUploads(ids);
-        await taskFileService?.removeStored({ taskIds: ids });
-        await teamTaskService!.removeMany(ids);
+        const rest = await teamTaskService!.dropDone(ids);
+        if (rest.length) {
+          dropUploads(rest);
+          await taskFileService?.removeStored({ taskIds: rest });
+          await teamTaskService!.removeMany(rest);
+        }
         const gone = new Set(ids);
         setTasks((prev) => prev?.filter((t) => !gone.has(t.id)) ?? prev);
       } finally {
@@ -132,5 +162,5 @@ export function useTeamTasks(userId: string, enabled: boolean) {
     [reload],
   );
 
-  return { tasks, error, setError, reload, give, update, remove, removeMany, hideDone };
+  return { tasks, error, setError, reload, give, update, remove, dropDone, hideDone };
 }
