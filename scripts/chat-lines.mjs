@@ -7,8 +7,8 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-/** One W×H piece of lines, as a CSS url(). `side`: which edge is solid; `shape(x, y)`: 0..1, instead of `side`. */
-export function hatchSvg({ W = 190, H = 72, gap = 6, w = 1.1, side = 'right', seed = 1, solid = 0.2, cloud = 0.35, shape = null } = {}) {
+/** One W×H piece of lines, as a CSS url(). `side`: which edge is solid ('right' or 'left'). */
+export function hatchSvg({ W = 190, H = 72, gap = 6, w = 1.1, side = 'right', seed = 1, solid = 0.2, cloud = 0.35 } = {}) {
   let s = seed >>> 0;
   const rand = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
   const hash = (i, j) => {
@@ -25,11 +25,6 @@ export function hatchSvg({ W = 190, H = 72, gap = 6, w = 1.1, side = 'right', se
   // How much line there is at (x, y): 1 near the edge (the last `solid` part), down to 0 at the inner side,
   // with cloudy patches on top.
   const density = (x, y) => {
-    if (shape) {
-      const base = Math.min(1, Math.max(0, shape(x, y)));
-      const n = (noise(x / 26, y / 18) - 0.5) * 2 * cloud;
-      return Math.min(1, Math.max(0, base * base * 1.05 + n * base));
-    }
     const t = side === 'right' ? x / W : 1 - x / W;
     const base = Math.min(1, Math.max(0, t / (1 - solid)));
     const n = (noise(x / 26, y / 18) - 0.5) * 2 * cloud;
@@ -66,13 +61,11 @@ export function hatchSvg({ W = 190, H = 72, gap = 6, w = 1.1, side = 'right', se
   return `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
 }
 
-// The two pieces in use. Right: 200 px, solid at the right edge. Left: smaller (asked by the user), from the left edge,
-// behind the avatar, ending in a curve where the name starts.
+// The piece in use: 200 px, solid at the right edge. (A smaller one on the left was tried and taken off, asked by
+// the user 22 Dec 2026.)
 export const RIGHT = hatchSvg({ side: 'right', seed: 3, W: 200, H: 72, gap: 6, w: 1.1 });
-export const LEFT = hatchSvg({ seed: 11, W: 120, H: 72, gap: 6, w: 1.1, cloud: 0.32,
-  shape: (x, y) => (145 - Math.hypot(x + 30, (y - 36) * 1.6)) / 70 });
 
 // Run by itself (not imported): print the two lines for styles.css.
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  console.log(`  -webkit-mask-image: ${RIGHT}, ${LEFT};\n  mask-image: ${RIGHT}, ${LEFT};`);
+  console.log(`  -webkit-mask-image: ${RIGHT};\n  mask-image: ${RIGHT};`);
 }
