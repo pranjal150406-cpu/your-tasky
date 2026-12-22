@@ -1,7 +1,8 @@
 // Team mode: the chat on each team task, between the team owner and the member doing it
 // (see "Task chat" in supabase/schema.sql). The database decides who may read and write what;
 // these are just the calls. New messages arrive live through the channel in services/teamTasks.ts.
-import type { ChatMessage } from '../types';
+import type { ChatMessage, Reaction } from '../types';
+import { EXTRAS_MISSING, reactionsFrom } from '../utils/chat';
 import { supabase } from './supabase';
 import { fail as teamFail } from './teams';
 import { watchTaskMessages } from './teamTasks';
@@ -29,6 +30,10 @@ interface MessageRow {
   file_path?: string | null;
   file_mime?: string | null;
   file_size?: number | string | null;
+  /** Chat extras (step 8; missing until schema.sql is run again): your message was read, when it was changed, reactions. */
+  seen?: boolean | null;
+  edited_at?: string | null;
+  reactions?: unknown;
 }
 
 function fromRow(r: MessageRow, taskId: string): ChatMessage {
@@ -54,6 +59,9 @@ function fromRow(r: MessageRow, taskId: string): ChatMessage {
             size: r.file_size == null ? null : Number(r.file_size),
           }
         : null,
+    seen: r.seen === true,
+    editedAt: r.edited_at ? new Date(r.edited_at).toISOString() : null,
+    reactions: reactionsFrom(r.reactions),
   };
 }
 
@@ -91,6 +99,15 @@ function fail(error: { message: string; code?: string }, client: Client): never 
   return teamFail(error, client);
 }
 
+/** The function isn't in the database (schema.sql not run again since it came). */
+const missing = (error: { code?: string }) => error.code === 'PGRST202' || error.code === '42883';
+
+/** Reactions and editing need schema.sql run again (since chat extras, step 8). */
+function failExtras(error: { message: string; code?: string }, client: Client): never {
+  if (missing(error)) throw new Error(EXTRAS_MISSING);
+  return teamFail(error, client);
+}
+
 function cloudTaskChat(client: Client) {
   return {
     /**
@@ -117,6 +134,31 @@ function cloudTaskChat(client: Client) {
     async markRead(taskId: string): Promise<void> {
       const { error } = await client.rpc('read_task_chat', { task: taskId });
       if (error) fail(error, client);
+    },
+
+    /** Adds one of your reactions to a message (adding false: takes it off). Resolves to its reactions now. */
+    async react(messageId: string, emoji: string, adding: boolean): Promise<Reaction[]> {
+      const { data, error } = await client.rpc('react_to_task_message', { message: messageId, reaction: emoji, adding });
+      if (error) failExtras(error, client);
+      return reactionsFrom(data);
+    },
+
+    /** Changes one of your messages (up to 15 minutes after sending it). Resolves to it as saved. */
+    async edit(messageId: string, body: string): Promise<{ body: string; editedAt: string | null }> {
+      const { data, error } = await client.rpc('edit_task_message', { message: messageId, new_text: body });
+      if (error) failExtras(error, client);
+      const row = (data as { body: string; edited_at: string | null }[] | null)?.[0];
+      if (!row) throw new Error('The message wasn’t changed. Try again.');
+      return { body: row.body, editedAt: row.edited_at ? new Date(row.edited_at).toISOString() : null };
+    },
+
+    /**
+     * Tells the other person you're writing (typing false: you stopped). Nothing is saved and a failure doesn't
+     * matter; resolves to false only when the database can't do it at all (then the app stops trying).
+     */
+    async typing(taskId: string, typing: boolean): Promise<boolean> {
+      const { error } = await client.rpc('task_chat_typing', { task: taskId, typing });
+      return !error || !missing(error);
     },
   };
 }

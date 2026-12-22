@@ -2,7 +2,8 @@
 // supabase/schema.sql). Only the two of them can read a chat: the database checks that on every call, these are
 // just the calls. New messages arrive live through the channel in services/teamTasks.ts ('dm_message').
 // Files go in the same private bucket as task files, so uploading and opening them works the same way.
-import type { ChatLast, DmChat, DmFile, DmMessage, DmPerson } from '../types';
+import type { ChatLast, DmChat, DmFile, DmMessage, DmPerson, Reaction } from '../types';
+import { EXTRAS_MISSING, reactionsFrom } from '../utils/chat';
 import { supabase } from './supabase';
 import { CHAT_PAGE } from './taskChat';
 import { taskFileService, type PlacedFile } from './taskFiles';
@@ -27,6 +28,12 @@ function fail(error: { message: string; code?: string }, client: Client): never 
 const DELETE_MISSING = 'Deleting in chats isn’t set up in the database yet. Run supabase/schema.sql again in Supabase’s SQL Editor.';
 function failDelete(error: { message: string; code?: string }, client: Client): never {
   if (error.code === 'PGRST202' || error.code === '42883') throw new Error(DELETE_MISSING);
+  return teamFail(error, client);
+}
+
+/** Reactions and editing need schema.sql run again (since chat extras, step 8). */
+function failExtras(error: { message: string; code?: string }, client: Client): never {
+  if (error.code === 'PGRST202' || error.code === '42883') throw new Error(EXTRAS_MISSING);
   return teamFail(error, client);
 }
 
@@ -88,6 +95,10 @@ interface MessageRow {
   file_size: number | string | null;
   /** Deleted for everyone by its sender (missing before schema.sql had deleting). */
   deleted?: boolean | null;
+  /** Chat extras (step 8; missing until schema.sql is run again): your message was read, when it was changed, reactions. */
+  seen?: boolean | null;
+  edited_at?: string | null;
+  reactions?: unknown;
 }
 
 function messageFromRow(r: MessageRow): DmMessage {
@@ -105,6 +116,9 @@ function messageFromRow(r: MessageRow): DmMessage {
         ? { id: r.file_id, path: r.file_path, name: r.body, mime: r.file_mime, size: r.file_size == null ? null : Number(r.file_size) }
         : null,
     ...(deleted ? { deleted } : {}),
+    seen: r.seen === true,
+    editedAt: r.edited_at && !deleted ? iso(r.edited_at) : null,
+    reactions: deleted ? [] : reactionsFrom(r.reactions),
   };
 }
 
@@ -268,6 +282,28 @@ function cloudDms(client: Client) {
       }
       const { error } = await client.rpc('delete_dm_message', { message: message.id, for_everyone: forEveryone });
       if (error) failDelete(error, client);
+    },
+
+    /** Adds one of your reactions to a message (adding false: takes it off). Resolves to its reactions now. */
+    async react(messageId: string, emoji: string, adding: boolean): Promise<Reaction[]> {
+      const { data, error } = await client.rpc('react_to_dm_message', { message: messageId, reaction: emoji, adding });
+      if (error) failExtras(error, client);
+      return reactionsFrom(data);
+    },
+
+    /** Changes one of your messages (up to 15 minutes after sending it). Resolves to it as saved. */
+    async edit(messageId: string, body: string): Promise<{ body: string; editedAt: string | null }> {
+      const { data, error } = await client.rpc('edit_dm_message', { message: messageId, new_text: body });
+      if (error) failExtras(error, client);
+      const row = (data as { body: string; edited_at: string | null }[] | null)?.[0];
+      if (!row) throw new Error('The message wasn’t changed. Try again.');
+      return { body: row.body, editedAt: row.edited_at ? iso(row.edited_at) : null };
+    },
+
+    /** Tells the other person you're writing (or stopped). Resolves to false only when the database can't at all. */
+    async typing(chatId: string, typing: boolean): Promise<boolean> {
+      const { error } = await client.rpc('dm_typing', { chat: chatId, typing });
+      return !error || !(error.code === 'PGRST202' || error.code === '42883');
     },
   };
 }

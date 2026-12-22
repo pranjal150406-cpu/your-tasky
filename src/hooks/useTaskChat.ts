@@ -2,8 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { dmDeletedFromEvent, dmMessageFromEvent, dmService } from '../services/dmChat';
 import { dmTarget, onUploadDone } from '../services/fileUploads';
 import { taskChatService, watchChat } from '../services/taskChat';
-import { watchDms, watchTaskFiles } from '../services/teamTasks';
-import type { ChatLine, ChatMessage, DmChat, DmMessage, TeamTask, User } from '../types';
+import { watchChatEvents, watchDms, watchTaskFiles } from '../services/teamTasks';
+import type { ChatLine, ChatMessage, DmChat, DmMessage, Reaction, TeamTask, User } from '../types';
+import { chatEventFrom, reactedWith, withReaction } from '../utils/chat';
 
 /** A message you wrote that isn't saved yet: on its way, or it failed (then it can be sent again). */
 export interface PendingMessage {
@@ -14,6 +15,10 @@ export interface PendingMessage {
 
 /** Reading a burst of messages counts once: wait this long after the last one before saying "read". */
 const READ_DELAY_MS = 600;
+/** "typing…": while you write, the other person is told at most this often… */
+const TYPING_PING_MS = 3000;
+/** …and their dots go this long after the last time they heard it (so they stop when you pause or leave). */
+const TYPING_SHOW_MS = 6000;
 
 /** Puts messages in time order (and drops repeats: a message can come back from the server and live). */
 function merge<M extends ChatLine>(a: M[], b: M[]): M[] {
@@ -38,10 +43,20 @@ interface ChatSource<M extends ChatLine> {
   remove?: (m: M, forEveryone: boolean) => Promise<void>;
   /** Messages deleted, live: for everyone (by their sender), or just for you (on another of your devices). */
   watchDeleted?: (onDeleted: (id: string, justMe: boolean) => void) => () => void;
+  /** Chat extras: which kind of chat this is, in the live events (with `chatKey`: which one). */
+  kind: 'task' | 'dm';
+  /** True when `readerId` reading the chat means they've seen your message `m` (in a task's chat: the other one in its conversation). */
+  seenBy: (m: M, readerId: string) => boolean;
+  /** Adds or takes off one of your reactions; resolves to the message's reactions now. */
+  react: (m: M, emoji: string, adding: boolean) => Promise<Reaction[]>;
+  /** Changes one of your messages; resolves to it as saved. */
+  edit: (m: M, body: string) => Promise<{ body: string; editedAt: string | null }>;
+  /** Tells the other person you're writing (or stopped); resolves to false when the database can't at all. */
+  typing: (typing: boolean) => Promise<boolean>;
 }
 
-/** How a message deleted for everyone shows: no text, no file. */
-const asDeleted = <M extends ChatLine>(m: M): M => ({ ...m, body: '', file: null, deleted: true });
+/** How a message deleted for everyone shows: no text, no file, no reactions. */
+const asDeleted = <M extends ChatLine>(m: M): M => ({ ...m, body: '', file: null, deleted: true, reactions: [], editedAt: null });
 
 /**
  * One chat, while it's open: the messages (oldest first), live; sending, with a "sending…" bubble that turns into
@@ -65,6 +80,40 @@ export function useChat<M extends ChatLine>(chatKey: string, source: ChatSource<
   useEffect(() => {
     sourceRef.current = source;
   });
+  // Chat extras: the other person writing (their dots); how far each reader has seen (so a message of yours that
+  // shows up after the news that it was seen still gets its ✓✓); and when you last told them you're writing.
+  const [typing, setTyping] = useState(false);
+  const typingTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const seenUpTo = useRef(new Map<string, string>());
+  const lastPing = useRef(0); // 0: you're not writing (as far as they know)
+  const pingsOff = useRef(false); // the database can't pass it on (schema.sql not run again): stop trying
+
+  /** Their dots: on (for a few seconds, unless they're still writing then) or off. */
+  const showTyping = useCallback((on: boolean) => {
+    clearTimeout(typingTimer.current);
+    setTyping(on);
+    if (on) typingTimer.current = setTimeout(() => setTyping(false), TYPING_SHOW_MS);
+  }, []);
+
+  /** Your messages marked seen as far as each reader has seen them (from the live news). */
+  const withSeen = useCallback(
+    (list: M[]) => {
+      if (!seenUpTo.current.size) return list;
+      let changed = false;
+      const next = list.map((m) => {
+        if (m.senderId !== userId || m.seen || m.deleted) return m;
+        for (const [reader, upTo] of seenUpTo.current) {
+          if (m.createdAt <= upTo && sourceRef.current.seenBy(m, reader)) {
+            changed = true;
+            return { ...m, seen: true };
+          }
+        }
+        return m;
+      });
+      return changed ? next : list;
+    },
+    [userId],
+  );
 
   const onReadRef = useRef(onRead);
   useEffect(() => {
@@ -122,32 +171,63 @@ export function useChat<M extends ChatLine>(chatKey: string, source: ChatSource<
     setMessages([]);
     setPending([]);
     setLoading(true);
+    setTyping(false);
     hidden.current = new Set();
+    seenUpTo.current = new Map();
+    lastPing.current = 0;
     void loadNewest(true);
     const stop = sourceRef.current.watch(
       (m) => {
-        setMessages((prev) => merge(prev, [m]));
-        if (m.senderId !== userId) markRead();
+        setMessages((prev) => withSeen(merge(prev, [m])));
+        if (m.senderId !== userId) {
+          markRead();
+          showTyping(false); // they sent it: no more dots
+        }
       },
       () => void loadNewest(false),
     );
     // A file added (its line) or removed (its line says so): load the newest messages again.
     const stopFiles = sourceRef.current.watchFiles(() => void loadNewest(false));
     const stopDeleted = sourceRef.current.watchDeleted?.(applyDeleted);
+    // Chat extras, live: read, typing, reactions, a message changed.
+    const stopExtras = watchChatEvents(userId, (event, payload) => {
+      const e = chatEventFrom(event, payload);
+      if (!e || e.kind !== sourceRef.current.kind || e.chatId !== chatKey) return;
+      if (e.type === 'typing') {
+        if (e.userId !== userId) showTyping(e.typing);
+      } else if (e.type === 'seen') {
+        if (e.reader === userId) return;
+        const before = seenUpTo.current.get(e.reader);
+        if (!before || before < e.upTo) seenUpTo.current.set(e.reader, e.upTo);
+        setMessages((prev) => withSeen(prev));
+      } else if (e.type === 'reaction') {
+        setMessages((prev) => prev.map((m) => (m.id === e.id && !m.deleted ? { ...m, reactions: e.reactions } : m)));
+      } else {
+        setMessages((prev) =>
+          prev.map((m) => (m.id === e.id && !m.deleted ? { ...m, body: e.body, editedAt: e.editedAt ?? m.editedAt } : m)),
+        );
+      }
+    });
     const onVisible = () => document.visibilityState === 'visible' && void loadNewest(false);
     document.addEventListener('visibilitychange', onVisible);
     return () => {
       stop();
       stopFiles();
       stopDeleted?.();
+      stopExtras();
+      clearTimeout(typingTimer.current);
       // Closing the chat just after a message came in: it was seen, so say "read" now instead of dropping it.
       if (readTimer.current !== undefined) {
         clearTimeout(readTimer.current);
         sendRead();
       }
+      // Closing it while writing: their dots go now, not in a few seconds.
+      if (lastPing.current && Date.now() - lastPing.current < TYPING_SHOW_MS && !pingsOff.current && sourceRef.current.available) {
+        sourceRef.current.typing(false).catch(() => {});
+      }
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [chatKey, userId, loadNewest, markRead, sendRead, applyDeleted]);
+  }, [chatKey, userId, loadNewest, markRead, sendRead, applyDeleted, withSeen, showTyping]);
 
   /** "Show earlier messages". */
   const loadOlder = useCallback(async () => {
@@ -164,17 +244,20 @@ export function useChat<M extends ChatLine>(chatKey: string, source: ChatSource<
     }
   }, [messages, loadingOlder, shown]);
 
-  const deliver = useCallback(async (key: string, body: string) => {
-    try {
-      const saved = await sourceRef.current.send(body);
-      const mine = sourceRef.current.own(saved);
-      setPending((prev) => prev.filter((p) => p.key !== key));
-      setMessages((prev) => merge(prev, [mine]));
-    } catch (err) {
-      const why = err instanceof Error ? err.message : 'Not sent.';
-      setPending((prev) => prev.map((p) => (p.key === key ? { ...p, failed: why } : p)));
-    }
-  }, []);
+  const deliver = useCallback(
+    async (key: string, body: string) => {
+      try {
+        const saved = await sourceRef.current.send(body);
+        const mine = sourceRef.current.own(saved);
+        setPending((prev) => prev.filter((p) => p.key !== key));
+        setMessages((prev) => withSeen(merge(prev, [mine])));
+      } catch (err) {
+        const why = err instanceof Error ? err.message : 'Not sent.';
+        setPending((prev) => prev.map((p) => (p.key === key ? { ...p, failed: why } : p)));
+      }
+    },
+    [withSeen],
+  );
 
   /** Sends a message (shown straight away as "sending…"). */
   const send = useCallback(
@@ -182,6 +265,7 @@ export function useChat<M extends ChatLine>(chatKey: string, source: ChatSource<
       const text = body.trim();
       if (!text || !sourceRef.current.available) return;
       const key = `p${nextKey.current++}`;
+      lastPing.current = 0; // the message itself ends their dots
       setPending((prev) => [...prev, { key, body: text, failed: null }]);
       void deliver(key, text);
     },
@@ -220,6 +304,57 @@ export function useChat<M extends ChatLine>(chatKey: string, source: ChatSource<
     [applyDeleted],
   );
 
+  /**
+   * Your reaction on a message: added, or taken off if it's there already. It shows straight away, then as the
+   * database has it; if it couldn't be saved, it goes back and the reason shows under the messages.
+   */
+  const react = useCallback(
+    async (m: M, emoji: string) => {
+      if (!sourceRef.current.available) return;
+      const adding = !reactedWith(m.reactions, emoji, userId);
+      const me = { id: userId, name: 'You' };
+      const show = (on: boolean) =>
+        setMessages((prev) => prev.map((x) => (x.id === m.id ? { ...x, reactions: withReaction(x.reactions ?? [], emoji, me, on) } : x)));
+      show(adding);
+      try {
+        const now = await sourceRef.current.react(m, emoji, adding);
+        setMessages((prev) => prev.map((x) => (x.id === m.id ? { ...x, reactions: now } : x)));
+        setError('');
+      } catch (err) {
+        show(!adding);
+        setError(err instanceof Error ? err.message : 'The reaction wasn’t saved. Try again.');
+      }
+    },
+    [userId],
+  );
+
+  /** Changes one of your messages (up to 15 minutes after sending it). Throws with the reason if it can't. */
+  const edit = useCallback(async (m: M, body: string) => {
+    const saved = await sourceRef.current.edit(m, body);
+    setMessages((prev) => prev.map((x) => (x.id === m.id ? { ...x, body: saved.body, editedAt: saved.editedAt ?? x.editedAt } : x)));
+  }, []);
+
+  /** What you're writing changed: tells the other person you're typing (every few seconds at most), or that you stopped. */
+  const noteTyping = useCallback((text: string) => {
+    if (pingsOff.current || !sourceRef.current.available) return;
+    let on: boolean;
+    if (text.trim()) {
+      if (Date.now() - lastPing.current < TYPING_PING_MS) return;
+      lastPing.current = Date.now();
+      on = true;
+    } else {
+      if (!lastPing.current) return;
+      lastPing.current = 0;
+      on = false;
+    }
+    sourceRef.current.typing(on).then(
+      (ok) => {
+        if (!ok) pingsOff.current = true;
+      },
+      () => {}, // not important enough to bother anyone
+    );
+  }, []);
+
   return {
     messages,
     pending,
@@ -233,6 +368,11 @@ export function useChat<M extends ChatLine>(chatKey: string, source: ChatSource<
     discard,
     canDelete: Boolean(source.remove),
     deleteMessage,
+    /** The other person is writing (show their dots). */
+    typing,
+    react,
+    edit,
+    noteTyping,
   };
 }
 
@@ -268,6 +408,12 @@ export function useTaskChat(task: TeamTask, user: User, onRead?: () => void) {
         stopUploads();
       };
     },
+    kind: 'task',
+    // The owner's message is for the member of its conversation; the member's, for the owner.
+    seenBy: (m, readerId) => (task.ownerId === user.id ? m.memberId === readerId : readerId === task.ownerId),
+    react: (m, emoji, adding) => taskChatService!.react(m.id, emoji, adding),
+    edit: (m, body) => taskChatService!.edit(m.id, body),
+    typing: (on) => taskChatService!.typing(task.id, on),
   };
   return useChat(task.id, source, user.id, onRead);
 }
@@ -312,6 +458,11 @@ export function useDmChat(chat: DmChat, user: User, onRead?: () => void) {
           if (d && d.chatId === chat.id) onDeleted(d.id, d.justMe);
         },
       }),
+    kind: 'dm',
+    seenBy: (_m, readerId) => readerId !== user.id,
+    react: (m, emoji, adding) => dmService!.react(m.id, emoji, adding),
+    edit: (m, body) => dmService!.edit(m.id, body),
+    typing: (on) => dmService!.typing(chat.id, on),
   };
   return useChat(chat.id, source, user.id, onRead);
 }

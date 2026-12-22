@@ -858,6 +858,91 @@ alter table public.task_chat_shares enable row level security;
 alter table public.task_chat_reads enable row level security;
 revoke all on public.task_messages, public.task_chat_shares, public.task_chat_reads from anon, authenticated;
 
+-- Chat extras (step 8; see "Chat extras" at the end), up here because the chat functions below use them.
+-- "Seen": when you last read the chat with it open on your screen (seen_at). Only read_task_chat() moves it, so a
+-- blue ✓✓ always means the person had the message in front of them. When this is first run, it starts from when
+-- each person last read the chat.
+do $$
+begin
+  if not exists (select 1 from information_schema.columns
+                 where table_schema = 'public' and table_name = 'task_chat_reads' and column_name = 'seen_at') then
+    alter table public.task_chat_reads add column seen_at timestamptz;
+    update public.task_chat_reads set seen_at = last_read_at;
+  end if;
+end;
+$$;
+-- A message its sender changed (they can, for 15 minutes after sending it): when. "edited" shows by its time.
+alter table public.task_messages add column if not exists edited_at timestamptz;
+
+-- The reactions there are (the app shows the same six: REACTIONS in src/utils/chat.ts).
+create or replace function public.chat_reaction_ok(emoji text)
+returns boolean
+language sql
+immutable
+set search_path = ''
+as $$
+  select emoji in ('👍', '❤️', '😂', '😮', '😢', '🙏');
+$$;
+
+-- Reactions under a message: any of the six, one of each a person.
+create table if not exists public.task_message_reactions (
+  message_id uuid not null references public.task_messages (id) on delete cascade,
+  user_id    uuid not null references auth.users (id) on delete cascade,
+  emoji      text not null,
+  created_at timestamptz not null default now(),
+  primary key (message_id, user_id, emoji)
+);
+create index if not exists task_message_reactions_user_idx on public.task_message_reactions (user_id, created_at);
+alter table public.task_message_reactions drop constraint if exists task_message_reactions_emoji_check;
+alter table public.task_message_reactions add constraint task_message_reactions_emoji_check
+  check (public.chat_reaction_ok(emoji));
+
+-- Settings → Privacy, for task chats and personal chats alike. show_seen off: nobody sees when you've read their
+-- messages, and you don't see when they've read yours.
+create table if not exists public.chat_settings (
+  user_id    uuid primary key references auth.users (id) on delete cascade,
+  show_seen  boolean not null default true,
+  updated_at timestamptz not null default now()
+);
+
+alter table public.task_message_reactions enable row level security;
+alter table public.chat_settings enable row level security;
+revoke all on public.task_message_reactions, public.chat_settings from anon, authenticated;
+
+-- Whether `person` lets others see when they've read something (yes, unless they switched it off).
+create or replace function public.shows_seen(person uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select coalesce((select s.show_seen from public.chat_settings s where s.user_id = person), true);
+$$;
+
+-- The reactions on a task chat message: [{"emoji": "👍", "users": [{"id": …, "name": "Ann"}, …]}, …], each emoji in
+-- the order it was first used, and its people in the order they used it. Null: none.
+create or replace function public.task_message_reactions_of(message uuid)
+returns jsonb
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select jsonb_agg(jsonb_build_object('emoji', g.emoji, 'users', g.users) order by g.first_at, g.emoji)
+  from (
+    select r.emoji, min(r.created_at) as first_at,
+           jsonb_agg(jsonb_build_object('id', r.user_id, 'name', coalesce(p.name, 'Someone'))
+                     order by r.created_at, r.user_id) as users
+    from public.task_message_reactions r
+    left join public.profiles p on p.id = r.user_id
+    where r.message_id = message
+    group by r.emoji
+  ) g;
+$$;
+revoke execute on function public.chat_reaction_ok(text), public.shows_seen(uuid), public.task_message_reactions_of(uuid)
+  from public, anon, authenticated;
+
 -- Who you are in a task's chat: 'owner' (you gave the task), 'member' (it's given to you and you're in its
 -- team), or null (not yours: no chat for you).
 create or replace function public.task_chat_role(task uuid)
@@ -901,12 +986,16 @@ revoke execute on function public.task_chat_is_open_to(uuid, uuid, uuid) from pu
 -- (the owner's window says so next to older conversations).
 -- kind 'file': "<someone> added a file" (see "Files on tasks" below): body is the file's name, and file_id
 -- its file, or null once the file was removed.
+-- Chat extras (step 8): seen, on your own messages only (null on theirs): the other person in that conversation
+-- has read it (the member it was for, or the owner), unless either of you switched "Seen" off in Settings;
+-- edited_at: when its sender changed it; reactions: see task_message_reactions_of().
 drop function if exists public.task_chat(uuid, uuid, int);
 create function public.task_chat(task uuid, older_than uuid default null, max_rows int default 50)
 returns table (
   id uuid, member_id uuid, member_name text, sender_id uuid, sender_name text,
   body text, created_at timestamptz, member_sees boolean,
-  kind text, file_id uuid, file_path text, file_mime text, file_size bigint
+  kind text, file_id uuid, file_path text, file_mime text, file_size bigint,
+  seen boolean, edited_at timestamptz, reactions jsonb
 )
 language plpgsql
 stable
@@ -917,20 +1006,30 @@ declare
   me uuid := (select auth.uid());
   my_role text := public.task_chat_role(task);
   doer uuid;
+  task_owner uuid;
+  i_show_seen boolean := public.shows_seen((select auth.uid()));
   cursor_at timestamptz;
   cursor_id uuid;
 begin
   if my_role is null then
     raise exception 'This chat isn’t open to you. The task may have been deleted, or you’re no longer on it.';
   end if;
-  select t.assignee_id into doer from public.tasks t where t.id = task;
+  select t.assignee_id, t.user_id into doer, task_owner from public.tasks t where t.id = task;
   if older_than is not null then
     select m.created_at, m.id into cursor_at, cursor_id from public.task_messages m where m.id = older_than and m.task_id = task;
   end if;
   return query
     select m.id, m.member_id, coalesce(mp.name, 'Someone'), m.sender_id, coalesce(sp.name, 'Someone'),
            m.body, m.created_at, public.task_chat_is_open_to(task, doer, m.member_id),
-           m.kind, f.id, f.path, f.mime, f.size
+           m.kind, f.id, f.path, f.mime, f.size,
+           case when m.sender_id = me then i_show_seen and coalesce((
+             select r.seen_at >= m.created_at
+             from public.task_chat_reads r
+             where r.task_id = task
+               and r.user_id = case when my_role = 'owner' then m.member_id else task_owner end
+               and public.shows_seen(r.user_id)), false)
+           end,
+           m.edited_at, public.task_message_reactions_of(m.id)
     from public.task_messages m
     left join public.profiles mp on mp.id = m.member_id
     left join public.profiles sp on sp.id = m.sender_id
@@ -987,6 +1086,7 @@ end;
 $$;
 
 -- Marks a task's chat as read up to now, for you. Your other devices hear about it, so their numbers go too.
+-- (The app calls it while the chat is open on your screen, so it's also when you've "seen" it: chat extras.)
 create or replace function public.read_task_chat(task uuid)
 returns void
 language plpgsql
@@ -995,18 +1095,44 @@ set search_path = ''
 as $$
 declare
   me uuid := (select auth.uid());
+  my_role text := public.task_chat_role(task);
+  seen_before timestamptz;
+  read_now timestamptz := now();
+  person uuid;
 begin
-  if public.task_chat_role(task) is null then
+  if my_role is null then
     return; -- not your chat: nothing to mark
   end if;
-  insert into public.task_chat_reads as r (task_id, user_id, last_read_at)
-  values (task, me, now())
-  on conflict (task_id, user_id) do update set last_read_at = greatest(r.last_read_at, excluded.last_read_at);
+  select r.seen_at into seen_before from public.task_chat_reads r where r.task_id = task and r.user_id = me;
+  insert into public.task_chat_reads as r (task_id, user_id, last_read_at, seen_at)
+  values (task, me, read_now, read_now)
+  on conflict (task_id, user_id) do update
+    set last_read_at = greatest(r.last_read_at, excluded.last_read_at), seen_at = greatest(r.seen_at, excluded.seen_at);
   begin
     perform realtime.send(jsonb_build_object('task', task), 'tasks_changed', 'tasks:' || me::text, true);
   exception when others then
     null; -- Realtime isn't there: the numbers update when the other device loads the tasks again
   end;
+  -- "Seen": whoever wrote to you since you last read it hears that you have (a blue ✓✓ on their messages), unless
+  -- either of you switched it off in Settings. The owner reads every conversation; the member, their own.
+  if not public.shows_seen(me) then
+    return;
+  end if;
+  for person in
+    select distinct m.sender_id
+    from public.task_messages m
+    where m.task_id = task and m.sender_id is not null and m.sender_id <> me
+      and m.created_at > coalesce(seen_before, '-infinity') and m.created_at <= read_now
+      and (my_role = 'owner' or m.member_id = me)
+  loop
+    continue when not public.shows_seen(person);
+    begin
+      perform realtime.send(jsonb_build_object('task_id', task, 'reader', me, 'up_to', read_now),
+                            'chat_seen', 'tasks:' || person::text, true);
+    exception when others then
+      null; -- Realtime isn't there: they see it when they open the chat again
+    end;
+  end loop;
 end;
 $$;
 
@@ -2544,6 +2670,55 @@ alter table public.dm_messages enable row level security;
 alter table public.dm_reads enable row level security;
 revoke all on public.dm_chats, public.dm_files, public.dm_messages, public.dm_reads from anon, authenticated;
 
+-- Chat extras (step 8; see "Chat extras" at the end), up here because the chat functions below use them, the same
+-- as for task chats: when you last read the chat with it open on your screen ("Seen"; only read_dm() moves it, so
+-- not deleting the chat; at first: when you last read it), when a message was changed, and reactions.
+do $$
+begin
+  if not exists (select 1 from information_schema.columns
+                 where table_schema = 'public' and table_name = 'dm_reads' and column_name = 'seen_at') then
+    alter table public.dm_reads add column seen_at timestamptz;
+    update public.dm_reads set seen_at = last_read_at;
+  end if;
+end;
+$$;
+alter table public.dm_messages add column if not exists edited_at timestamptz;
+
+create table if not exists public.dm_message_reactions (
+  message_id uuid not null references public.dm_messages (id) on delete cascade,
+  user_id    uuid not null references auth.users (id) on delete cascade,
+  emoji      text not null,
+  created_at timestamptz not null default now(),
+  primary key (message_id, user_id, emoji)
+);
+create index if not exists dm_message_reactions_user_idx on public.dm_message_reactions (user_id, created_at);
+alter table public.dm_message_reactions drop constraint if exists dm_message_reactions_emoji_check;
+alter table public.dm_message_reactions add constraint dm_message_reactions_emoji_check
+  check (public.chat_reaction_ok(emoji));
+alter table public.dm_message_reactions enable row level security;
+revoke all on public.dm_message_reactions from anon, authenticated;
+
+-- The reactions on a personal chat message, like task_message_reactions_of(). Null: none.
+create or replace function public.dm_message_reactions_of(message uuid)
+returns jsonb
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select jsonb_agg(jsonb_build_object('emoji', g.emoji, 'users', g.users) order by g.first_at, g.emoji)
+  from (
+    select r.emoji, min(r.created_at) as first_at,
+           jsonb_agg(jsonb_build_object('id', r.user_id, 'name', coalesce(p.name, 'Someone'))
+                     order by r.created_at, r.user_id) as users
+    from public.dm_message_reactions r
+    left join public.profiles p on p.id = r.user_id
+    where r.message_id = message
+    group by r.emoji
+  ) g;
+$$;
+revoke execute on function public.dm_message_reactions_of(uuid) from public, anon, authenticated;
+
 -- A "new messages" notification points at its chat: one unread one a chat (more messages add to it).
 alter table public.notifications add column if not exists dm_chat_id uuid references public.dm_chats (id) on delete cascade;
 create index if not exists notifications_dm_idx on public.notifications (dm_chat_id);
@@ -2758,11 +2933,15 @@ $$;
 -- A chat's messages, newest first (the app turns them round), 50 at a time; for more, pass the id of the oldest
 -- message you have as older_than. kind 'file': the text is the file's name, file_id its file (null once removed).
 -- deleted: deleted for everyone (no text). Not the ones you deleted (just for you, or the whole chat).
+-- Chat extras (step 8): seen, on your own messages only (null on theirs): the other person has read it, unless
+-- either of you switched "Seen" off in Settings; edited_at: when its sender changed it; reactions: see
+-- dm_message_reactions_of(). A deleted message has neither.
 drop function if exists public.dm_messages(uuid, uuid, int);
 create function public.dm_messages(chat uuid, older_than uuid default null, max_rows int default 50)
 returns table (
   id uuid, chat_id uuid, sender_id uuid, sender_name text, body text, created_at timestamptz,
-  kind text, file_id uuid, file_path text, file_mime text, file_size bigint, deleted boolean
+  kind text, file_id uuid, file_path text, file_mime text, file_size bigint, deleted boolean,
+  seen boolean, edited_at timestamptz, reactions jsonb
 )
 language plpgsql
 stable
@@ -2770,18 +2949,28 @@ security definer
 set search_path = ''
 as $$
 declare
+  me uuid := (select auth.uid());
+  their_seen timestamptz;
   cursor_at timestamptz;
   cursor_id uuid;
 begin
   if not public.dm_is_mine(chat) then
     raise exception 'This chat isn’t open to you.';
   end if;
+  if public.shows_seen(me) then
+    select r.seen_at into their_seen
+    from public.dm_reads r
+    where r.chat_id = chat and r.user_id = public.dm_other(chat) and public.shows_seen(r.user_id);
+  end if;
   if older_than is not null then
     select m.created_at, m.id into cursor_at, cursor_id from public.dm_messages m where m.id = older_than and m.chat_id = chat;
   end if;
   return query
     select m.id, m.chat_id, m.sender_id, coalesce(p.name, 'Someone'), m.body, m.created_at,
-           m.kind, f.id, f.path, f.mime, f.size, m.deleted_at is not null
+           m.kind, f.id, f.path, f.mime, f.size, m.deleted_at is not null,
+           case when m.sender_id = me and m.deleted_at is null then coalesce(m.created_at <= their_seen, false) end,
+           m.edited_at,
+           case when m.deleted_at is null then public.dm_message_reactions_of(m.id) end
     from public.dm_messages m
     left join public.profiles p on p.id = m.sender_id
     left join public.dm_files f on f.id = m.file_id
@@ -2824,6 +3013,7 @@ end;
 $$;
 
 -- Marks a chat read up to now, for you, and its "new messages" notification too. Your other devices hear about it.
+-- (The app calls it while the chat is open on your screen, so it's also when you've "seen" it: chat extras.)
 create or replace function public.read_dm(chat uuid)
 returns void
 language plpgsql
@@ -2833,13 +3023,18 @@ as $$
 declare
   me uuid := (select auth.uid());
   bell_changed boolean;
+  seen_before timestamptz;
+  read_now timestamptz := now();
+  other uuid;
 begin
   if not public.dm_is_mine(chat) then
     return; -- not your chat: nothing to mark
   end if;
-  insert into public.dm_reads as r (chat_id, user_id, last_read_at)
-  values (chat, me, now())
-  on conflict (chat_id, user_id) do update set last_read_at = greatest(r.last_read_at, excluded.last_read_at);
+  select r.seen_at into seen_before from public.dm_reads r where r.chat_id = chat and r.user_id = me;
+  insert into public.dm_reads as r (chat_id, user_id, last_read_at, seen_at)
+  values (chat, me, read_now, read_now)
+  on conflict (chat_id, user_id) do update
+    set last_read_at = greatest(r.last_read_at, excluded.last_read_at), seen_at = greatest(r.seen_at, excluded.seen_at);
   update public.notifications n set read_at = now()
   where n.user_id = me and n.kind = 'dm' and n.dm_chat_id = chat and n.read_at is null;
   bell_changed := found;
@@ -2851,6 +3046,20 @@ begin
   exception when others then
     null; -- Realtime isn't there: the numbers update when the other device loads the chats again
   end;
+  -- "Seen": if they wrote since you last read it, they hear that you have (a blue ✓✓ on their messages), unless
+  -- either of you switched it off in Settings.
+  other := public.dm_other(chat);
+  if other is not null and public.shows_seen(me) and public.shows_seen(other)
+     and exists (select 1 from public.dm_messages m
+                 where m.chat_id = chat and m.sender_id = other and m.deleted_at is null
+                   and m.created_at > coalesce(seen_before, '-infinity') and m.created_at <= read_now) then
+    begin
+      perform realtime.send(jsonb_build_object('chat_id', chat, 'reader', me, 'up_to', read_now),
+                            'chat_seen', 'tasks:' || other::text, true);
+    exception when others then
+      null; -- Realtime isn't there: they see it when they open the chat again
+    end;
+  end if;
 end;
 $$;
 
@@ -3704,4 +3913,374 @@ revoke execute on function public.my_reminders(), public.add_reminder(uuid, time
 grant execute on function public.my_reminders(), public.add_reminder(uuid, timestamptz, int, int),
   public.remove_reminder(uuid), public.apply_reminder_to_all(timestamptz, int, int), public.snooze_reminder(uuid, int),
   public.stop_repeating_reminders(uuid)
+  to authenticated;
+
+-- ───────────────────────────────────────────── Chat extras (Team mode, step 8) ─────
+-- In task chats and personal chats alike (asked for by the user, 22 Dec 2026):
+--   • "Seen": your messages get ✓ once they're sent and a blue ✓✓ once the other person has read them (had the chat
+--     open on their screen after it came: seen_at in task_chat_reads and dm_reads). task_chat() and dm_messages() say
+--     so with each of your messages, and read_task_chat() / read_dm() tell you live ('chat_seen'). Settings → Privacy
+--     can switch it off (chat_settings): then nobody sees when you've read something, and you don't see it for them.
+--   • "typing…": while someone writes, the other person sees three dots under the messages. Nothing is saved: the
+--     functions below only pass it on ('chat_typing'), and the dots go by themselves after a few seconds.
+--   • Reactions: 👍 ❤️ 😂 😮 😢 🙏 under a message, any of them (one of each a person). Live: 'chat_reaction', with the
+--     message's reactions as they are now.
+--   • Editing: your own typed messages, for 15 minutes after you sent them; "edited" shows by the time. Live:
+--     'chat_edited'. A notification that showed the old text shows the new one.
+-- The tables and columns are up with the chat tables (task_message_reactions, dm_message_reactions, chat_settings,
+-- edited_at, seen_at), so the chat functions there can use them.
+
+-- Settings → Privacy: whether you show when you've read messages ("Seen").
+create or replace function public.chat_privacy()
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select public.shows_seen((select auth.uid()));
+$$;
+
+-- Saves it. Returns what was saved.
+create or replace function public.set_chat_privacy(show_seen boolean)
+returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  me uuid := (select auth.uid());
+  saved boolean := coalesce(set_chat_privacy.show_seen, true);
+begin
+  if me is null then
+    raise exception 'Please log in first.';
+  end if;
+  insert into public.chat_settings as s (user_id, show_seen) values (me, saved)
+  on conflict (user_id) do update set show_seen = excluded.show_seen, updated_at = now();
+  return saved;
+end;
+$$;
+
+-- "typing…" in a task's chat: tells the other person (the owner, or the member doing it) that you're writing (typing
+-- false: you stopped, e.g. you emptied the box). Nothing is saved. Not your chat, or nobody there: nothing happens.
+create or replace function public.task_chat_typing(task uuid, typing boolean default true)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  me uuid := (select auth.uid());
+  my_role text := public.task_chat_role(task);
+  t record;
+  person uuid;
+begin
+  if my_role is null then
+    return;
+  end if;
+  select tk.user_id, tk.assignee_id, tk.team_id into t from public.tasks tk where tk.id = task;
+  person := case when my_role = 'owner' then t.assignee_id else t.user_id end;
+  if person is null or person = me
+     or not exists (select 1 from public.team_members m where m.team_id = t.team_id and m.user_id = person) then
+    return;
+  end if;
+  begin
+    perform realtime.send(jsonb_build_object('task_id', task, 'user_id', me, 'typing', coalesce(typing, true)),
+                          'chat_typing', 'tasks:' || person::text, true);
+  exception when others then
+    null; -- Realtime isn't there: no dots, nothing else changes
+  end;
+end;
+$$;
+
+-- "typing…" in a personal chat, the same way (only while you're in a team together).
+create or replace function public.dm_typing(chat uuid, typing boolean default true)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  me uuid := (select auth.uid());
+  other uuid;
+begin
+  if not public.dm_is_mine(chat) then
+    return;
+  end if;
+  other := public.dm_other(chat);
+  if other is null or not public.shares_team_with(other) then
+    return;
+  end if;
+  begin
+    perform realtime.send(jsonb_build_object('chat_id', chat, 'user_id', me, 'typing', coalesce(typing, true)),
+                          'chat_typing', 'tasks:' || other::text, true);
+  exception when others then
+    null;
+  end;
+end;
+$$;
+
+-- Who hears about a change to a task chat message, live: the owner, the member whose conversation it's in, and the
+-- person doing the task now if they can read that conversation.
+create or replace function public.task_message_audience(message uuid)
+returns uuid[]
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select coalesce(array_agg(distinct p) filter (where p is not null), '{}')
+  from public.task_messages m
+  join public.tasks t on t.id = m.task_id
+  cross join lateral unnest(array[
+    t.user_id, m.member_id,
+    case when public.task_chat_is_open_to(m.task_id, t.assignee_id, m.member_id) then t.assignee_id end
+  ]) as p
+  where m.id = message;
+$$;
+
+-- Adds one of your reactions to a task chat message you can read (adding false: takes it off). Returns the
+-- message's reactions now (null: none).
+drop function if exists public.react_to_task_message(uuid, text, boolean);
+create function public.react_to_task_message(message uuid, reaction text, adding boolean default true)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  me uuid := (select auth.uid());
+  m public.task_messages;
+  my_role text;
+  now_on jsonb;
+  person uuid;
+begin
+  select * into m from public.task_messages x where x.id = message;
+  if found then
+    my_role := public.task_chat_role(m.task_id);
+  end if;
+  if my_role is null or (my_role <> 'owner' and not public.task_chat_is_open_to(m.task_id, me, m.member_id)) then
+    raise exception 'This message isn’t in a chat of yours any more.';
+  end if;
+  if not coalesce(public.chat_reaction_ok(reaction), false) then
+    raise exception 'Pick one of the reactions.';
+  end if;
+  if coalesce(adding, true) then
+    -- A brake on runaway pressing: 60 a minute is plenty for a person.
+    if (select count(*) from public.task_message_reactions r
+        where r.user_id = me and r.created_at > now() - interval '1 minute') >= 60 then
+      raise exception 'That’s a lot of reactions in one minute. Wait a moment, then try again.';
+    end if;
+    insert into public.task_message_reactions (message_id, user_id, emoji) values (message, me, reaction)
+    on conflict do nothing;
+  else
+    delete from public.task_message_reactions r where r.message_id = message and r.user_id = me and r.emoji = reaction;
+  end if;
+  now_on := public.task_message_reactions_of(message);
+  foreach person in array public.task_message_audience(message) loop
+    begin
+      perform realtime.send(jsonb_build_object('task_id', m.task_id, 'id', message, 'reactions', coalesce(now_on, '[]'::jsonb)),
+                            'chat_reaction', 'tasks:' || person::text, true);
+    exception when others then
+      null; -- Realtime isn't there: they see it when they open the chat again
+    end;
+  end loop;
+  return now_on;
+end;
+$$;
+
+-- The same in a personal chat (only while you're in a team together, and not on a deleted message).
+drop function if exists public.react_to_dm_message(uuid, text, boolean);
+create function public.react_to_dm_message(message uuid, reaction text, adding boolean default true)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  me uuid := (select auth.uid());
+  m public.dm_messages;
+  now_on jsonb;
+  person uuid;
+begin
+  select * into m from public.dm_messages x where x.id = message;
+  if not found or not public.dm_is_mine(m.chat_id) or not public.dm_shown(m.id, m.chat_id, m.created_at) then
+    raise exception 'This message isn’t in a chat of yours any more.';
+  end if;
+  if m.deleted_at is not null then
+    raise exception 'This message was deleted.';
+  end if;
+  perform public.dm_check_write(m.chat_id);
+  if not coalesce(public.chat_reaction_ok(reaction), false) then
+    raise exception 'Pick one of the reactions.';
+  end if;
+  if coalesce(adding, true) then
+    if (select count(*) from public.dm_message_reactions r
+        where r.user_id = me and r.created_at > now() - interval '1 minute') >= 60 then
+      raise exception 'That’s a lot of reactions in one minute. Wait a moment, then try again.';
+    end if;
+    insert into public.dm_message_reactions (message_id, user_id, emoji) values (message, me, reaction)
+    on conflict do nothing;
+  else
+    delete from public.dm_message_reactions r where r.message_id = message and r.user_id = me and r.emoji = reaction;
+  end if;
+  now_on := public.dm_message_reactions_of(message);
+  for person in
+    select p from public.dm_chats c cross join lateral unnest(array[c.user_a, c.user_b]) as p
+    where c.id = m.chat_id and p is not null
+  loop
+    begin
+      perform realtime.send(jsonb_build_object('chat_id', m.chat_id, 'id', message, 'reactions', coalesce(now_on, '[]'::jsonb)),
+                            'chat_reaction', 'tasks:' || person::text, true);
+    exception when others then
+      null;
+    end;
+  end loop;
+  return now_on;
+end;
+$$;
+
+-- Stops with the reason when a message can't be changed to `new_text`: it isn't yours, it's a file, it's too late
+-- (15 minutes after sending it, and half a minute more for a slow connection), or the text is empty or too long.
+create or replace function public.check_chat_edit(sender uuid, kind text, sent_at timestamptz, new_text text)
+returns void
+language plpgsql
+stable
+set search_path = ''
+as $$
+begin
+  if sender is distinct from (select auth.uid()) then
+    raise exception 'You can only change your own messages.';
+  end if;
+  if kind is distinct from 'text' then
+    raise exception 'A file can’t be changed.';
+  end if;
+  if sent_at < now() - interval '15 minutes 30 seconds' then
+    raise exception 'A message can only be changed for 15 minutes after it’s sent.';
+  end if;
+  if new_text = '' then
+    raise exception 'Write something first.';
+  end if;
+  if char_length(new_text) > 2000 then
+    raise exception 'That message is too long. Keep it under 2,000 characters.';
+  end if;
+end;
+$$;
+
+-- Changes one of your typed messages in a task's chat, for 15 minutes after you sent it. Returns it as saved
+-- (spaces at the start and end trimmed; edited_at: when). The same text again changes nothing.
+drop function if exists public.edit_task_message(uuid, text);
+create function public.edit_task_message(message uuid, new_text text)
+returns table (id uuid, body text, edited_at timestamptz)
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  me uuid := (select auth.uid());
+  m public.task_messages;
+  clean text := regexp_replace(coalesce(new_text, ''), '^\s+|\s+$', '', 'g');
+  changed_at timestamptz := now();
+  told uuid[];
+  person uuid;
+begin
+  select * into m from public.task_messages x where x.id = message;
+  if not found or public.task_chat_role(m.task_id) is null then
+    raise exception 'This message isn’t in a chat of yours any more.';
+  end if;
+  perform public.check_chat_edit(m.sender_id, m.kind, m.created_at, clean);
+  if clean = m.body then
+    return query select m.id, m.body, m.edited_at;
+    return;
+  end if;
+  update public.task_messages x set body = clean, edited_at = changed_at where x.id = message;
+  -- A notification that showed the old text (yours, on this task) shows the new one.
+  with changed as (
+    update public.notifications n set body = left(clean, 160)
+    where n.task_id = m.task_id and n.kind = 'chat' and n.actor_id = me and n.body = left(m.body, 160)
+    returning n.user_id
+  )
+  select coalesce(array_agg(distinct c.user_id), '{}') into told from changed c;
+  foreach person in array public.task_message_audience(message) loop
+    begin
+      perform realtime.send(jsonb_build_object('task_id', m.task_id, 'id', message, 'body', clean, 'edited_at', changed_at),
+                            'chat_edited', 'tasks:' || person::text, true);
+    exception when others then
+      null; -- Realtime isn't there: they see it when they open the chat again
+    end;
+  end loop;
+  foreach person in array told loop
+    begin
+      perform realtime.send(jsonb_build_object('changed', true), 'notification', 'tasks:' || person::text, true);
+    exception when others then
+      null;
+    end;
+  end loop;
+  return query select m.id, clean, changed_at;
+end;
+$$;
+
+-- The same in a personal chat (only while you're in a team together, and not a deleted message).
+drop function if exists public.edit_dm_message(uuid, text);
+create function public.edit_dm_message(message uuid, new_text text)
+returns table (id uuid, body text, edited_at timestamptz)
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  me uuid := (select auth.uid());
+  m public.dm_messages;
+  clean text := regexp_replace(coalesce(new_text, ''), '^\s+|\s+$', '', 'g');
+  changed_at timestamptz := now();
+  other uuid;
+  bell_changed boolean;
+  person uuid;
+begin
+  select * into m from public.dm_messages x where x.id = message;
+  if not found or not public.dm_is_mine(m.chat_id) or not public.dm_shown(m.id, m.chat_id, m.created_at) then
+    raise exception 'This message isn’t in a chat of yours any more.';
+  end if;
+  if m.deleted_at is not null then
+    raise exception 'This message was deleted.';
+  end if;
+  perform public.check_chat_edit(m.sender_id, m.kind, m.created_at, clean);
+  perform public.dm_check_write(m.chat_id);
+  if clean = m.body then
+    return query select m.id, m.body, m.edited_at;
+    return;
+  end if;
+  update public.dm_messages x set body = clean, edited_at = changed_at where x.id = message;
+  other := public.dm_other(m.chat_id);
+  update public.notifications n set body = left(clean, 160)
+  where n.user_id = other and n.kind = 'dm' and n.dm_chat_id = m.chat_id and n.body = left(m.body, 160);
+  bell_changed := found;
+  foreach person in array array[me, other] loop
+    continue when person is null;
+    begin
+      perform realtime.send(jsonb_build_object('chat_id', m.chat_id, 'id', message, 'body', clean, 'edited_at', changed_at),
+                            'chat_edited', 'tasks:' || person::text, true);
+      perform realtime.send(jsonb_build_object('chat', m.chat_id), 'dm_changed', 'tasks:' || person::text, true);
+      if person = other and bell_changed then
+        perform realtime.send(jsonb_build_object('changed', true), 'notification', 'tasks:' || person::text, true);
+      end if;
+    exception when others then
+      null; -- Realtime isn't there: they see it when they open the chat again
+    end;
+  end loop;
+  return query select m.id, clean, changed_at;
+end;
+$$;
+
+revoke execute on function public.task_message_audience(uuid), public.check_chat_edit(uuid, text, timestamptz, text)
+  from public, anon, authenticated;
+revoke execute on function public.chat_privacy(), public.set_chat_privacy(boolean),
+  public.task_chat_typing(uuid, boolean), public.dm_typing(uuid, boolean),
+  public.react_to_task_message(uuid, text, boolean), public.react_to_dm_message(uuid, text, boolean),
+  public.edit_task_message(uuid, text), public.edit_dm_message(uuid, text)
+  from public, anon;
+grant execute on function public.chat_privacy(), public.set_chat_privacy(boolean),
+  public.task_chat_typing(uuid, boolean), public.dm_typing(uuid, boolean),
+  public.react_to_task_message(uuid, text, boolean), public.react_to_dm_message(uuid, text, boolean),
+  public.edit_task_message(uuid, text), public.edit_dm_message(uuid, text)
   to authenticated;

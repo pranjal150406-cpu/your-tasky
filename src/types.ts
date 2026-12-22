@@ -134,6 +134,18 @@ export interface ChatLine {
   file: ChatFile | null;
   /** Personal chats: its sender deleted it for everyone (no text or file any more: "This message was deleted"). */
   deleted?: boolean;
+  /** Your own messages: the other person has read it (a blue ✓✓; otherwise ✓). Not known before schema.sql has chat extras. */
+  seen?: boolean;
+  /** When its sender changed it ("edited" shows by the time). */
+  editedAt?: string | null;
+  /** The emoji under it, each with who put it there. */
+  reactions?: Reaction[];
+}
+
+/** Team mode: an emoji reaction under a chat message, and who reacted with it (in the order they did). */
+export interface Reaction {
+  emoji: string;
+  users: { id: string; name: string }[];
 }
 
 /**

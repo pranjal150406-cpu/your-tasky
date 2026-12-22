@@ -1,9 +1,10 @@
-import { ArrowRight, Bell, Check, KeyRound, LogOut, Mail, MonitorSmartphone, Moon, Palette, ShieldCheck, Sun, Trash2, UserRound, X } from 'lucide-react';
+import { ArrowRight, Bell, Check, KeyRound, Lock, LogOut, Mail, MonitorSmartphone, Moon, Palette, ShieldCheck, Sun, Trash2, UserRound, X } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { NAME_MAX } from '../constants';
 import { useAuth } from '../context/AuthContext';
 import { useTheme, type ThemeChoice } from '../context/ThemeContext';
+import { ChatExtrasMissingError, chatPrivacyService } from '../services/chatPrivacy';
 import { notificationService, NotificationsMissingError } from '../services/notifications';
 import { teamService } from '../services/teams';
 import type { NotificationGroup, Team, User } from '../types';
@@ -27,7 +28,10 @@ interface Props {
   onSaveAccount: () => void;
 }
 
-/** Settings: your profile, the look, notifications, your password, logging out everywhere, and deleting the account. */
+/**
+ * Settings: your profile, the look, notifications, chat privacy, your password, logging out everywhere, and deleting
+ * the account.
+ */
 export default function SettingsPage({ user, teams, onSaveAccount }: Props) {
   // Opened from the bell's gear (…/settings#notifications): go to that part.
   const { hash } = useLocation();
@@ -40,6 +44,7 @@ export default function SettingsPage({ user, teams, onSaveAccount }: Props) {
       <ProfileCard user={user} />
       <AppearanceCard />
       {notificationService && <NotificationsCard />}
+      {chatPrivacyService && <PrivacyCard />}
       <PasswordCard user={user} onSaveAccount={onSaveAccount} />
       {!user.isGuest && <SessionsCard />}
       <DeleteCard user={user} teams={teams} />
@@ -376,6 +381,89 @@ function PopUpsSetting() {
         </li>
       </ul>
     </div>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────── Privacy ────
+/**
+ * Chats in Team mode: whether the people you chat with see when you've read their messages (the blue ✓✓). Off works
+ * both ways, like WhatsApp: they don't see your reads, and you don't see theirs. Saved straight away.
+ */
+function PrivacyCard() {
+  const [on, setOn] = useState<boolean | null>(null);
+  const [error, setError] = useState('');
+  const [missing, setMissing] = useState(false);
+  const queue = useRef<Promise<unknown>>(Promise.resolve()); // saves go one after the other, in order
+  const latest = useRef(0);
+
+  useEffect(() => {
+    let gone = false;
+    chatPrivacyService!.showsSeen().then(
+      (value) => !gone && setOn(value),
+      (err: unknown) => {
+        if (gone) return;
+        if (err instanceof ChatExtrasMissingError) setMissing(true);
+        else setError(errorText(err));
+        setOn(true);
+      },
+    );
+    return () => {
+      gone = true;
+    };
+  }, []);
+
+  function toggle(next: boolean) {
+    setOn(next); // shows straight away
+    setError('');
+    const id = ++latest.current;
+    queue.current = queue.current.then(() =>
+      chatPrivacyService!.setShowsSeen(next).then(
+        (saved) => id === latest.current && setOn(saved),
+        (err: unknown) => {
+          if (id !== latest.current) return;
+          setError(`Not saved: ${errorText(err)}`);
+          // Back to what the database has.
+          return chatPrivacyService!.showsSeen().then(setOn, () => undefined);
+        },
+      ),
+    );
+  }
+
+  return (
+    <Card id="settings-privacy" anchor="privacy" icon={<Lock size={17} />} title="Privacy">
+      <p className="settings-text">For your chats in Team mode: task chats and personal chats.</p>
+      {missing ? (
+        <p className="settings-text">Chat privacy isn’t set up in the database yet. Run supabase/schema.sql again in Supabase’s SQL Editor.</p>
+      ) : on === null ? (
+        <div className="settings-loading">
+          <span className="spinner" />
+        </div>
+      ) : (
+        <ul className="notif-settings-list">
+          <li className="notif-setting">
+            <span className="notif-setting-text">
+              <span className="notif-setting-label">Show when I’ve read messages</span>
+              <span id="privacy-hint-seen" className="field-hint">
+                People you chat with see a blue ✓✓ once you’ve read their messages. Switch it off and they won’t, but you
+                won’t see when they’ve read yours either.
+              </span>
+            </span>
+            <label className="switch">
+              <input
+                type="checkbox"
+                role="switch"
+                checked={on}
+                onChange={(e) => toggle(e.target.checked)}
+                aria-label="Show when I’ve read messages"
+                aria-describedby="privacy-hint-seen"
+              />
+              <span className="switch-track" aria-hidden="true" />
+            </label>
+          </li>
+        </ul>
+      )}
+      <ErrorNote message={error} onClose={() => setError('')} />
+    </Card>
   );
 }
 

@@ -232,6 +232,8 @@ export const teamTaskService: TeamTaskService | null = supabase ? cloudTeamTasks
  * Personal chats use the same channel: "dm_message" (the whole message), "dm_changed" (read on another of your
  * devices), "dm_files_changed" (with the chat's id), "dm_message_deleted" (a message deleted: for everyone, or just
  * for you on another device) and "dm_chat_deleted" (you deleted a whole chat on another device).
+ * Chat extras, in both kinds of chat: "chat_seen" (the other person read your messages), "chat_typing", "chat_reaction"
+ * (a message's reactions as they are now) and "chat_edited" (a message's new text).
  *
  * One channel for the whole page, shared and counted here (outside React), because Supabase hands back
  * the same channel object for the same name: React's double start-up in development must not open and
@@ -260,6 +262,8 @@ interface Listener {
   onDmGone?: (chatId: string) => void;
   /** Your reminders changed (added, removed, snoozed, or a task with reminders got a new due date or was finished). */
   onReminders?: () => void;
+  /** Chat extras, in either kind of chat: 'chat_seen', 'chat_typing', 'chat_reaction', 'chat_edited' (utils/chat.ts reads them). */
+  onChatEvent?: (event: string, payload: Record<string, unknown>) => void;
   /** Back after a break (lost connection, closed channel): something may have been missed. */
   onResync?: () => void;
 }
@@ -324,6 +328,15 @@ function connect(userId: string) {
   });
   // Reminders (Personal mode): load them again, and set the timer for the next one.
   ch.on('broadcast', { event: 'reminders_changed' }, () => listeners.forEach((l) => l.onReminders?.()));
+  // Chat extras (step 8): seen, typing, reactions, a message changed. A changed task chat message may be the newest
+  // one, which the list of chats shows, so the tasks load again too (a personal chat's list hears 'dm_changed').
+  for (const event of ['chat_seen', 'chat_typing', 'chat_reaction', 'chat_edited']) {
+    ch.on('broadcast', { event }, ({ payload }) => {
+      const data = (payload ?? {}) as Record<string, unknown>;
+      listeners.forEach((l) => l.onChatEvent?.(event, data));
+      if (event === 'chat_edited' && typeof data.task_id === 'string') tellListeners();
+    });
+  }
   ch.subscribe((status, err) => {
     if (channel !== ch) return;
     if (status === REALTIME_SUBSCRIBE_STATES.SUBSCRIBED) {
@@ -423,6 +436,14 @@ export function watchDms(
 /** Your reminders, live: `onReminders` when they changed on any of your devices. Returns a function that stops it. */
 export function watchReminders(userId: string, onReminders: () => void, onResync: () => void): () => void {
   return watchChannel(userId, { onReminders, onResync });
+}
+
+/**
+ * Chat extras, live (any chat: the caller picks its own): someone read your messages, is typing, reacted, or changed
+ * a message. Returns a function that stops it.
+ */
+export function watchChatEvents(userId: string, onChatEvent: (event: string, payload: Record<string, unknown>) => void): () => void {
+  return watchChannel(userId, { onChatEvent });
 }
 
 function watchChannel(userId: string, listener: Listener): () => void {

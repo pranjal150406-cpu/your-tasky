@@ -1,11 +1,42 @@
-import { ArrowDown, ArrowLeft, Ban, Clock, Copy, Ellipsis, EyeOff, Files, MessageCircle, Paperclip, RotateCw, SendHorizontal, Trash2 } from 'lucide-react';
-import { Fragment, useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import {
+  ArrowDown,
+  ArrowLeft,
+  Ban,
+  Check,
+  CheckCheck,
+  Clock,
+  Copy,
+  Ellipsis,
+  EyeOff,
+  Files,
+  MessageCircle,
+  Paperclip,
+  Pencil,
+  RotateCw,
+  SendHorizontal,
+  SmilePlus,
+  Trash2,
+  X,
+} from 'lucide-react';
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+} from 'react';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import { useScrollLock } from '../hooks/useScrollLock';
 import type { ChatState } from '../hooks/useTaskChat';
 import { cancelUpload, retryUpload, type Upload } from '../services/fileUploads';
 import { CHAT_MAX } from '../services/taskChat';
 import type { ChatFile, ChatLine, User } from '../types';
+import { canEditLine, REACTION_NAMES, REACTIONS, reactedWith, reactorsText } from '../utils/chat';
 import { startOfDay } from '../utils/dates';
 import { FILE_ACCEPT, FILE_TYPES_TEXT, formatSize, previewOf } from '../utils/files';
 import Avatar from './Avatar';
@@ -25,6 +56,26 @@ const HOLD_MS = 450;
 
 export const firstName = (name: string) => name.trim().split(/\s+/)[0] || name;
 const timeOf = (iso: string) => new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+
+/** A message's time, pointed at: when it was sent, and changed. */
+const timeTitle = (m: ChatLine) =>
+  `${new Date(m.createdAt).toLocaleString()}${m.editedAt ? ` · edited ${timeOf(m.editedAt)}` : ''}`;
+
+/** A menu (or the emoji bar): the arrow keys, Home and End move between its buttons; Tab leaves it. */
+function menuKeys(e: ReactKeyboardEvent<HTMLElement>, close: () => void) {
+  const items = [...e.currentTarget.querySelectorAll<HTMLButtonElement>('button')];
+  const at = items.indexOf(document.activeElement as HTMLButtonElement);
+  const step = ({ ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 } as Record<string, number>)[e.key];
+  if (step) {
+    e.preventDefault();
+    items[(at + step + items.length) % items.length]?.focus();
+  } else if (e.key === 'Home' || e.key === 'End') {
+    e.preventDefault();
+    items[e.key === 'Home' ? 0 : items.length - 1]?.focus();
+  } else if (e.key === 'Tab') {
+    close();
+  }
+}
 
 /** "Today", "Yesterday", "Monday" (this past week), else "15 Dec" (and the year if it isn't this year). */
 function dayLabel(iso: string): string {
@@ -127,42 +178,67 @@ export default function ChatView<M extends ChatLine>({
   const keepFromBottom = useRef<number | null>(null); // set while older messages load in above
   const touch = useMediaQuery('(hover: none) and (pointer: coarse)');
   const drop = useFileDrop(canAttach, onAttach);
-  // A message's menu (personal chats): which message, and whether it opens upwards (near the bottom of the chat).
-  const [menu, setMenu] = useState<{ id: string; up: boolean } | null>(null);
-  const menuFrom = useRef<HTMLElement | null>(null); // the ⋯ it was opened with: the cursor goes back to it on Esc
+  // A message's ⋯ menu (or its emoji bar, kind 'react'): which message, and where it opens (up: the menu above the
+  // message when there isn't room under it; the emoji bar above it when there's room there).
+  const [menu, setMenu] = useState<{ id: string; kind: 'menu' | 'react'; up: boolean } | null>(null);
+  const menuFrom = useRef<HTMLElement | null>(null); // the button it was opened with: the cursor goes back to it on Esc
   const hold = useRef<{ timer: ReturnType<typeof setTimeout>; x: number; y: number } | null>(null);
   const held = useRef(false); // a press-and-hold just opened the menu: the tap it ends with does nothing else
+  // Changing one of your messages: which one (its text is in the box meanwhile), and what you were writing before.
+  const [editing, setEditing] = useState<{ id: string; original: string } | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [editError, setEditError] = useState('');
+  const stash = useRef('');
+  const writable = !closedNote;
 
-  // Esc: closes a message's menu, else the Files panel, else the chat. A window opened over the chat closes first.
+  /** Back from changing a message: what you were writing before is in the box again. */
+  const stopEdit = useCallback(() => {
+    setEditing(null);
+    setDraft(stash.current);
+    stash.current = '';
+    setEditError('');
+  }, []);
+
+  // Esc: closes a message's menu, else stops changing a message, else closes the Files panel, else the chat.
+  // A window opened over the chat closes first.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || document.querySelector('.modal-overlay')) return;
       if (menu) {
         setMenu(null);
         menuFrom.current?.focus();
+      } else if (editing) {
+        stopEdit();
+        inputRef.current?.focus();
       } else if (filesOpen) setFilesOpen(false);
       else onClose();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onClose, filesOpen, menu]);
+  }, [onClose, filesOpen, menu, editing, stopEdit]);
 
   // A press anywhere else closes the menu.
   useEffect(() => {
     if (!menu) return;
     const onDown = (e: PointerEvent) => {
-      if (!(e.target as Element | null)?.closest('.chat-menu, .chat-msg-tool')) setMenu(null);
+      if (!(e.target as Element | null)?.closest('.chat-menu, .chat-react-bar, .chat-msg-tool')) setMenu(null);
     };
     document.addEventListener('pointerdown', onDown);
     return () => document.removeEventListener('pointerdown', onDown);
   }, [menu]);
   // Its message gone (deleted on another device): no menu.
   if (menu && !messages.some((m) => m.id === menu.id)) setMenu(null);
-
+  // The message you're changing was deleted meanwhile, or the chat closed for writing: stop.
   useEffect(() => {
+    if (editing && (!writable || !messages.some((m) => m.id === editing.id && !m.deleted))) stopEdit();
+  }, [editing, messages, writable, stopEdit]);
+
+  // What you were writing is kept for this chat (not the text of a message you're changing).
+  useEffect(() => {
+    if (editing) return;
     if (draft) drafts.set(draftKey, draft);
     else drafts.delete(draftKey);
-  }, [draftKey, draft]);
+  }, [draftKey, draft, editing]);
 
   // The box grows with what you type, up to a few lines (then it scrolls).
   useLayoutEffect(() => {
@@ -201,6 +277,12 @@ export default function ChatView<M extends ChatLine>({
     }
   }, [messages, pending, uploads, loading, user.id]);
 
+  // Their dots showed up while you're at the bottom: keep them in sight.
+  useLayoutEffect(() => {
+    const el = bodyRef.current;
+    if (chat.typing && el && atBottom.current) el.scrollTop = el.scrollHeight;
+  }, [chat.typing]);
+
   // Computers: the cursor goes straight into the message box. (Not on phones: the keyboard would cover the chat.)
   useEffect(() => {
     if (!touch && !closedNote) inputRef.current?.focus();
@@ -219,11 +301,79 @@ export default function ChatView<M extends ChatLine>({
   }
 
   function submit() {
+    if (editing) {
+      void saveEdit();
+      return;
+    }
     if (!draft.trim() || draft.length > CHAT_MAX) return;
     send(draft);
     setDraft('');
     inputRef.current?.focus();
   }
+
+  /** ⋯ → Edit: the message's text goes into the box (what you were writing comes back after). */
+  function startEdit(m: M) {
+    setMenu(null);
+    if (!editing) stash.current = draft;
+    setEditing({ id: m.id, original: m.body });
+    setDraft(m.body);
+    setEditError('');
+    requestAnimationFrame(() => {
+      const el = inputRef.current;
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(el.value.length, el.value.length);
+    });
+  }
+
+  /** ✓ (or Enter): saves the new text. The same text: nothing to save. */
+  async function saveEdit() {
+    if (!editing || saving) return;
+    const text = draft.trim();
+    if (!text || draft.length > CHAT_MAX) return;
+    const m = messages.find((x) => x.id === editing.id);
+    if (!m || text === m.body) {
+      stopEdit();
+      return;
+    }
+    setSaving(true);
+    setEditError('');
+    try {
+      await chat.edit(m, text);
+      stopEdit();
+    } catch (err) {
+      setEditError(err instanceof Error ? err.message : 'The message wasn’t changed. Try again.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  /** What a message offers: reacting (🙂), and the choices in its ⋯ menu. */
+  function toolsOf(m: M) {
+    const mine = m.senderId === user.id;
+    const copyable = !m.deleted && !m.file;
+    const edit = writable && canEditLine(m, user.id);
+    return {
+      react: writable && !m.deleted,
+      copy: copyable,
+      edit,
+      del: canDelete,
+      delAll: canDelete && mine && !m.deleted,
+      menu: copyable || edit || canDelete,
+    };
+  }
+
+  /** Picks a reaction from the bar (or the menu): yours goes on, or comes off if it was there. */
+  function pickReaction(m: M, emoji: string) {
+    setMenu(null);
+    menuFrom.current?.focus();
+    void chat.react(m, emoji);
+  }
+
+  // A menu or the emoji bar: its first button gets the cursor when it opens (only then: the same function each time).
+  const focusFirst = useCallback((el: HTMLElement | null) => {
+    el?.querySelector('button')?.focus({ preventScroll: true });
+  }, []);
 
   function showOlder() {
     const el = bodyRef.current!;
@@ -231,12 +381,23 @@ export default function ChatView<M extends ChatLine>({
     void loadOlder();
   }
 
-  /** Opens a message's menu next to it: upwards when there isn't room under it. */
-  function openMenu(id: string, from: HTMLElement) {
+  /**
+   * Opens a message's ⋯ menu under it (above it when there isn't room: on phones the menu has the emojis too), or its
+   * emoji bar (above it, or under it at the top of the chat).
+   */
+  function openMenu(id: string, from: HTMLElement, kind: 'menu' | 'react' = 'menu') {
     const box = bodyRef.current?.getBoundingClientRect();
-    const at = (from.closest('.chat-bubble') ?? from).getBoundingClientRect();
+    const at = (from.closest('.chat-msg') ?? from).getBoundingClientRect();
     menuFrom.current = from;
-    setMenu({ id, up: Boolean(box && at.bottom + 140 > box.bottom) });
+    const up =
+      kind === 'menu' ? Boolean(box && at.bottom + (touch ? 250 : 200) > box.bottom) : !box || at.top - box.top > 56;
+    setMenu({ id, kind, up });
+  }
+
+  /** The 🙂 or ⋯ beside a message: opens (or closes) its emoji bar or menu. */
+  function toggleMenu(id: string, from: HTMLElement, kind: 'menu' | 'react') {
+    if (menu?.id === id && menu.kind === kind) setMenu(null);
+    else openMenu(id, from, kind);
   }
 
   // Phones: press and hold a message (without moving) for its menu.
@@ -294,6 +455,26 @@ export default function ChatView<M extends ChatLine>({
     void navigator.clipboard?.writeText(m.body).catch(() => {});
   }
 
+  /** The six reactions, for a message's emoji bar (or its menu on phones): the ones you used are marked. */
+  const reactionButtons = (m: M) =>
+    REACTIONS.map((emoji) => {
+      const on = reactedWith(m.reactions, emoji, user.id);
+      return (
+        <button
+          key={emoji}
+          type="button"
+          role="menuitemcheckbox"
+          aria-checked={on}
+          className={`chat-react-pick ${on ? 'on' : ''}`}
+          aria-label={REACTION_NAMES[emoji]}
+          title={on ? `${REACTION_NAMES[emoji]} (yours: press to take it off)` : REACTION_NAMES[emoji]}
+          onClick={() => pickReaction(m, emoji)}
+        >
+          {emoji}
+        </button>
+      );
+    });
+
   const items: ReactNode[] = [];
   messages.forEach((m, i) => {
     const prev = messages[i - 1];
@@ -303,6 +484,8 @@ export default function ChatView<M extends ChatLine>({
     const sameRun =
       prev && !newDay && !newThread && prev.senderId === m.senderId &&
       new Date(m.createdAt).getTime() - new Date(prev.createdAt).getTime() < GROUP_GAP_MS;
+    const tools = toolsOf(m);
+    const hasTools = tools.react || tools.menu;
     items.push(
       <Fragment key={m.id}>
         {newDay && (
@@ -315,11 +498,15 @@ export default function ChatView<M extends ChatLine>({
             {threads.label(m)}
           </div>
         )}
-        <div className={`chat-msg ${mine ? 'mine' : 'theirs'} ${sameRun ? 'run' : ''} ${canDelete ? 'has-tools' : ''}`}>
+        <div
+          className={`chat-msg ${mine ? 'mine' : 'theirs'} ${sameRun ? 'run' : ''} ${hasTools ? 'has-tools' : ''} ${
+            editing?.id === m.id ? 'editing' : ''
+          }`}
+        >
           {!mine && !sameRun && <span className="chat-name">{m.senderName}</span>}
           <div
             className={`chat-bubble ${m.file ? 'chat-file-bubble' : ''} ${m.deleted ? 'chat-deleted' : ''}`}
-            {...(canDelete ? holdProps(m.id) : {})}
+            {...(hasTools ? holdProps(m.id) : {})}
           >
             {m.deleted ? (
               <span className="chat-text">
@@ -331,44 +518,117 @@ export default function ChatView<M extends ChatLine>({
             ) : (
               <span className="chat-text">{withLinks(m.body)}</span>
             )}
-            <time className="chat-time" dateTime={m.createdAt} title={new Date(m.createdAt).toLocaleString()}>
-              {timeOf(m.createdAt)}
-            </time>
-            {/* Computers: ⋯ beside the message when you point at it (phones: press and hold the message). */}
-            {canDelete && (
-              <button
-                type="button"
-                className="chat-msg-tool"
-                onClick={(e) => (menu?.id === m.id ? setMenu(null) : openMenu(m.id, e.currentTarget))}
-                aria-label="Message options"
-                aria-haspopup="menu"
-                aria-expanded={menu?.id === m.id}
-                title="Delete…"
-              >
-                <Ellipsis size={16} />
-              </button>
+            <span className="chat-time" title={timeTitle(m)}>
+              {m.editedAt && !m.deleted && <span className="chat-edited">edited</span>}
+              <time dateTime={m.createdAt}>{timeOf(m.createdAt)}</time>
+              {/* Yours: ✓ sent, a blue ✓✓ once they've read it. */}
+              {mine && !m.deleted && <Ticks seen={Boolean(m.seen)} />}
+            </span>
+            {/* Computers: 🙂 and ⋯ beside the message when you point at it (phones: press and hold the message). */}
+            {hasTools && (
+              <span className="chat-msg-tools">
+                {tools.react && (
+                  <button
+                    type="button"
+                    className="chat-msg-tool chat-msg-react"
+                    onClick={(e) => toggleMenu(m.id, e.currentTarget, 'react')}
+                    aria-label="React"
+                    aria-haspopup="menu"
+                    aria-expanded={menu?.id === m.id && menu.kind === 'react'}
+                    title="React"
+                  >
+                    <SmilePlus size={16} />
+                  </button>
+                )}
+                {tools.menu && (
+                  <button
+                    type="button"
+                    className="chat-msg-tool"
+                    onClick={(e) => toggleMenu(m.id, e.currentTarget, 'menu')}
+                    aria-label="Message options"
+                    aria-haspopup="menu"
+                    aria-expanded={menu?.id === m.id && menu.kind === 'menu'}
+                    title="More"
+                  >
+                    <Ellipsis size={16} />
+                  </button>
+                )}
+              </span>
             )}
           </div>
-          {menu?.id === m.id && (
+          {/* The reactions under it: press one to add yours (or take it off). */}
+          {!m.deleted && m.reactions && m.reactions.length > 0 && (
+            <div className="chat-reactions">
+              {m.reactions.map((r) => {
+                const on = r.users.some((u) => u.id === user.id);
+                const said = `${reactorsText(r, user.id)} reacted ${r.emoji}${
+                  !tools.react ? '' : on ? ' · press to take yours off' : ' · press to add yours'
+                }`;
+                return (
+                  <button
+                    key={r.emoji}
+                    type="button"
+                    className={`chat-reaction ${on ? 'mine' : ''}`}
+                    aria-pressed={on}
+                    aria-disabled={!tools.react || undefined}
+                    aria-label={`${REACTION_NAMES[r.emoji] ?? r.emoji}, ${r.users.length}: ${said}`}
+                    title={said}
+                    onClick={() => tools.react && void chat.react(m, r.emoji)}
+                  >
+                    <span aria-hidden="true">{r.emoji}</span>
+                    <span className="chat-reaction-count" aria-hidden="true">
+                      {r.users.length}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          {menu?.id === m.id && menu.kind === 'menu' && (
             <div
               className={`chat-menu ${menu.up ? 'up' : ''}`}
               role="menu"
               aria-label="Message"
-              ref={(el) => el?.querySelector('button')?.focus({ preventScroll: true })}
+              ref={focusFirst}
+              onKeyDown={(e) => menuKeys(e, () => setMenu(null))}
             >
-              {!m.deleted && !m.file && (
+              {/* Phones: the emojis are here too (pressing and holding a message opens this menu). */}
+              {touch && tools.react && (
+                <div className="chat-menu-reactions" role="group" aria-label="React">
+                  {reactionButtons(m)}
+                </div>
+              )}
+              {tools.copy && (
                 <button type="button" role="menuitem" onClick={() => copy(m)}>
                   <Copy size={15} /> Copy text
                 </button>
               )}
-              <button type="button" role="menuitem" onClick={() => remove(m, false)}>
-                <EyeOff size={15} /> Delete for me
-              </button>
-              {mine && !m.deleted && (
+              {tools.edit && (
+                <button type="button" role="menuitem" onClick={() => startEdit(m)}>
+                  <Pencil size={15} /> Edit
+                </button>
+              )}
+              {tools.del && (
+                <button type="button" role="menuitem" onClick={() => remove(m, false)}>
+                  <EyeOff size={15} /> Delete for me
+                </button>
+              )}
+              {tools.delAll && (
                 <button type="button" role="menuitem" className="danger" onClick={() => remove(m, true)}>
                   <Trash2 size={15} /> Delete for everyone
                 </button>
               )}
+            </div>
+          )}
+          {menu?.id === m.id && menu.kind === 'react' && (
+            <div
+              className={`chat-react-bar ${menu.up ? 'up' : ''}`}
+              role="menu"
+              aria-label="React"
+              ref={focusFirst}
+              onKeyDown={(e) => menuKeys(e, () => setMenu(null))}
+            >
+              {reactionButtons(m)}
             </div>
           )}
         </div>
@@ -423,7 +683,7 @@ export default function ChatView<M extends ChatLine>({
       </header>
 
       {/* Messages and the box to write in; the Files panel opens over them, on the right. */}
-      <div className="chat-main">
+      <div className={`chat-main ${editing ? 'editing' : ''}`}>
         <div className="chat-body" ref={bodyRef} onScroll={onScroll} aria-live="polite" aria-busy={loading}>
           {loading ? (
             <div className="center"><div className="spinner" /></div>
@@ -500,6 +760,20 @@ export default function ChatView<M extends ChatLine>({
                   )}
                 </div>
               ))}
+              {/* "typing…": three dots on their side while they write (they go when they stop, or send it). */}
+              {chat.typing && writable && (
+                <div className="chat-msg theirs chat-typing" role="status">
+                  <span className="chat-name" aria-hidden="true">
+                    {otherName}
+                  </span>
+                  <div className="chat-bubble chat-typing-dots" aria-hidden="true">
+                    <i />
+                    <i />
+                    <i />
+                  </div>
+                  <span className="sr-only">{firstName(otherName)} is typing…</span>
+                </div>
+              )}
             </>
           )}
           {error && <p className="form-error chat-error">{error}</p>}
@@ -518,76 +792,133 @@ export default function ChatView<M extends ChatLine>({
         {closedNote ? (
           <p className="chat-closed">{closedNote}</p>
         ) : (
-          <form
-            className="chat-compose"
-            onSubmit={(e) => {
-              e.preventDefault();
-              submit();
-            }}
-          >
-            {canAttach && (
-              <>
-                <button
-                  type="button"
-                  className="icon-btn chat-attach"
-                  onClick={() => fileInputRef.current?.click()}
-                  aria-label="Add files"
-                  title={`Add files: ${FILE_TYPES_TEXT}, up to 10 MB each`}
-                >
-                  <Paperclip size={19} />
-                </button>
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  multiple
-                  accept={FILE_ACCEPT}
-                  hidden
+          <>
+            {/* Changing one of your messages: which one, and the way out (✕ or Esc). */}
+            {editing && (
+              <div className="chat-edit">
+                <div className="chat-edit-bar">
+                  <span className="chat-edit-text">
+                    <b>
+                      <Pencil size={13} aria-hidden="true" /> Edit message
+                    </b>
+                    <span className="chat-edit-original">{editing.original}</span>
+                  </span>
+                  <button
+                    type="button"
+                    className="icon-btn chat-edit-stop"
+                    onClick={() => {
+                      stopEdit();
+                      inputRef.current?.focus();
+                    }}
+                    aria-label="Stop editing"
+                    title="Stop editing (Esc)"
+                  >
+                    <X size={16} />
+                  </button>
+                </div>
+                {editError && (
+                  <p className="form-error chat-edit-error" role="alert">
+                    {editError}
+                  </p>
+                )}
+              </div>
+            )}
+            <form
+              className={`chat-compose ${editing ? 'editing' : ''}`}
+              onSubmit={(e) => {
+                e.preventDefault();
+                submit();
+              }}
+            >
+              {canAttach && !editing && (
+                <>
+                  <button
+                    type="button"
+                    className="icon-btn chat-attach"
+                    onClick={() => fileInputRef.current?.click()}
+                    aria-label="Add files"
+                    title={`Add files: ${FILE_TYPES_TEXT}, up to 10 MB each`}
+                  >
+                    <Paperclip size={19} />
+                  </button>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    multiple
+                    accept={FILE_ACCEPT}
+                    hidden
+                    onChange={(e) => {
+                      const list = Array.from(e.target.files ?? []);
+                      e.target.value = '';
+                      if (list.length) onAttach(list);
+                    }}
+                  />
+                </>
+              )}
+              <div className="chat-input-wrap">
+                <textarea
+                  ref={inputRef}
+                  className={`input chat-input ${tooLong ? 'invalid' : ''}`}
+                  rows={1}
+                  placeholder={editing ? 'Edit your message…' : 'Write a message…'}
+                  aria-label={editing ? 'Edit your message' : `Message to ${otherName}`}
+                  value={draft}
                   onChange={(e) => {
-                    const list = Array.from(e.target.files ?? []);
-                    e.target.value = '';
-                    if (list.length) onAttach(list);
+                    setDraft(e.target.value);
+                    if (!editing) chat.noteTyping(e.target.value); // "typing…" for the other person
+                  }}
+                  onKeyDown={(e) => {
+                    // Computers: Enter sends (or saves), Shift+Enter starts a new line. Phones: Enter is a new line.
+                    if (e.key === 'Enter' && !e.shiftKey && !touch && !e.nativeEvent.isComposing) {
+                      e.preventDefault();
+                      submit();
+                    }
                   }}
                 />
-              </>
-            )}
-            <div className="chat-input-wrap">
-              <textarea
-                ref={inputRef}
-                className={`input chat-input ${tooLong ? 'invalid' : ''}`}
-                rows={1}
-                placeholder="Write a message…"
-                aria-label={`Message to ${otherName}`}
-                value={draft}
-                onChange={(e) => setDraft(e.target.value)}
-                onKeyDown={(e) => {
-                  // Computers: Enter sends, Shift+Enter starts a new line. Phones: Enter is a new line (the button sends).
-                  if (e.key === 'Enter' && !e.shiftKey && !touch && !e.nativeEvent.isComposing) {
-                    e.preventDefault();
-                    submit();
-                  }
-                }}
-              />
-              {draft.length >= COUNTER_FROM && (
-                <span className={`chat-counter ${tooLong ? 'over' : ''}`}>
-                  {draft.length.toLocaleString()} / {CHAT_MAX.toLocaleString()}
-                </span>
+                {draft.length >= COUNTER_FROM && (
+                  <span className={`chat-counter ${tooLong ? 'over' : ''}`}>
+                    {draft.length.toLocaleString()} / {CHAT_MAX.toLocaleString()}
+                  </span>
+                )}
+              </div>
+              {editing ? (
+                <button
+                  type="submit"
+                  className="btn btn-primary chat-send"
+                  disabled={!draft.trim() || tooLong || saving}
+                  aria-label="Save the change"
+                  title={touch ? 'Save' : 'Save (Enter)'}
+                >
+                  {saving ? <span className="btn-spinner" /> : <Check size={19} />}
+                </button>
+              ) : (
+                <button
+                  type="submit"
+                  className="btn btn-primary chat-send"
+                  disabled={!draft.trim() || tooLong}
+                  aria-label="Send"
+                  title={touch ? 'Send' : 'Send (Enter) · Shift+Enter for a new line'}
+                >
+                  <SendHorizontal size={18} />
+                </button>
               )}
-            </div>
-            <button
-              type="submit"
-              className="btn btn-primary chat-send"
-              disabled={!draft.trim() || tooLong}
-              aria-label="Send"
-              title={touch ? 'Send' : 'Send (Enter) · Shift+Enter for a new line'}
-            >
-              <SendHorizontal size={18} />
-            </button>
-          </form>
+            </form>
+          </>
         )}
 
         {filesOpen && <div className="chat-files-panel">{files.panel(() => setFilesOpen(false))}</div>}
       </div>
     </section>
+  );
+}
+
+/** Your message's ticks: ✓ sent, a blue ✓✓ once the other person has read it. */
+function Ticks({ seen }: { seen: boolean }) {
+  return (
+    <span className={`chat-ticks ${seen ? 'seen' : ''}`} title={seen ? 'Seen' : 'Sent'}>
+      {seen ? <CheckCheck size={15} aria-hidden="true" /> : <Check size={13} aria-hidden="true" />}
+      <span className="sr-only">{seen ? 'Seen' : 'Sent'}</span>
+    </span>
   );
 }
 
