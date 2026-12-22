@@ -4921,6 +4921,51 @@ button.notif-item:hover .notif-check {
 [data-theme='dark'] .chat-tab-panel .chat-row::after {
   opacity: 0.3;
 }
+/* People chats (the People tab): blue running into violet, picked by the user from pictures (option 6). Violet
+   isn't a priority colour, so a person's chat never looks like a task's. The edge runs blue to violet, the box is
+   faintly violet toward the right, and the lines go from violet at the edge to blue toward the middle. */
+.chat-tab-panel .chat-row.person {
+  --people-blue: #2f64e8;
+  --people-violet: #7c4dff;
+  --wash-r: 14%; /* how violet the box is at its right end… */
+  --wash-l: 4%; /* …and from three quarters of the way to the left */
+  --wash-more: 0%; /* a little more on hover, and on the open chat */
+  --row-line: var(--people-blue);
+  --row-glow: 60%;
+  border-color: transparent;
+  background:
+    linear-gradient(to left,
+      color-mix(in srgb, var(--people-violet) calc(var(--wash-r) + var(--wash-more)), var(--surface)),
+      color-mix(in srgb, var(--people-violet) calc(var(--wash-l) + var(--wash-more)), var(--surface)) 75%) padding-box,
+    linear-gradient(to right, var(--people-blue), var(--people-violet)) border-box;
+}
+[data-theme='dark'] .chat-tab-panel .chat-row.person {
+  --people-blue: #6f95ff;
+  --people-violet: #b08cff;
+  --wash-r: 22%;
+  --wash-l: 6%;
+}
+.chat-tab-panel .chat-row.person:hover {
+  --wash-more: 6%;
+}
+.chat-tab-panel .chat-row.person.active {
+  --wash-more: 10%;
+}
+.chat-tab-panel .chat-row.person::after {
+  background: linear-gradient(to left, var(--people-violet), var(--people-blue) 200px);
+  opacity: 0.5;
+}
+[data-theme='dark'] .chat-tab-panel .chat-row.person::after {
+  opacity: 0.55;
+}
+/* The time sits on a soft chip in the box's own colour, so the lines behind it don't make it hard to read. */
+.chat-tab-panel .chat-row-meta time {
+  padding: 1px 6px;
+  margin-right: -3px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--surface) 85%, transparent);
+  color: var(--text-muted);
+}
 /* A task chat's unread number sits next to its name; its priority tag under the time. */
 .chat-row-title .chat-row-count {
   flex-shrink: 0;

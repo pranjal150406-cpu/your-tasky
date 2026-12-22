@@ -230,7 +230,7 @@ export default function ChatPage(props: Props) {
                               <button
                                 ref={active ? activeRef : undefined}
                                 type="button"
-                                className={`chat-row ${active ? 'active' : ''} ${unread ? 'unread' : ''}`}
+                                className={`chat-row person ${active ? 'active' : ''} ${unread ? 'unread' : ''}`}
                                 onClick={() => !active && onPickDm(c)}
                                 aria-current={active ? 'true' : undefined}
                                 title={c.teams ? `${c.otherName} · ${c.teams}` : c.otherName}
