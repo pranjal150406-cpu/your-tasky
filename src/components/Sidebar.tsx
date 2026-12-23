@@ -4,6 +4,7 @@ import { Link, NavLink } from 'react-router-dom';
 import type { Team, User } from '../types';
 import type { View } from '../utils/taskFilters';
 import Avatar, { initials } from './Avatar';
+import InstallAppButton from './InstallApp';
 import Logo from './Logo';
 import ModeSwitch, { type Mode } from './ModeSwitch';
 
@@ -172,6 +173,9 @@ export default function Sidebar({ user, mode, view, counts, teams, onNewTeam, te
             </button>
           </section>
         )}
+
+        {/* Only where Your Tasky can be installed and isn't yet. */}
+        <InstallAppButton onPress={onClose} />
 
         <div className="sidebar-footer">
           <Link

@@ -4,6 +4,9 @@ import { BrowserRouter } from 'react-router-dom';
 import App from './App';
 import { AuthProvider } from './context/AuthContext';
 import { ThemeProvider } from './context/ThemeContext';
+// At the start: it keeps the browser's "can be installed" offer, which may come before anything is on the screen
+// (the sidebar's "Install app" button uses it later).
+import './services/install';
 import './styles.css';
 
 createRoot(document.getElementById('root')!).render(

@@ -2791,6 +2791,54 @@ kbd {
   color: var(--text-subtle);
 }
 
+/* "Install app" (components/InstallApp.tsx): at the bottom of the sidebar, just above your name. Only shown where the
+   app can be installed and isn't yet, so nothing else moves when it's gone. */
+.nav-install {
+  flex-shrink: 0;
+  margin-top: auto;
+  margin-bottom: -12px; /* half the sidebar's gap: it belongs with your name below */
+}
+.nav-install + .sidebar-footer {
+  margin-top: 0;
+}
+/* iPhone and iPad: the steps window. */
+.install-intro {
+  font-size: 13px;
+  line-height: 1.5;
+}
+.install-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.install-steps li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.install-step-no {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 700;
+}
+.install-icon {
+  display: inline-block;
+  vertical-align: -2px;
+  color: var(--accent);
+}
+
 /* The invite page (/join/<code>). */
 .join-card {
   gap: 16px;
