@@ -2966,7 +2966,8 @@ kbd {
 
 @container (max-width: 620px) {
   .team-grid {
-    grid-template-columns: 1fr;
+    /* minmax(0, …): a long team name ends with "…" instead of making the page wider than a phone. */
+    grid-template-columns: minmax(0, 1fr);
   }
   .team-people {
     grid-template-columns: 1fr;
