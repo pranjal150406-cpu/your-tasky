@@ -41,6 +41,7 @@ import { reminderService } from '../services/reminders';
 import type { TeamTaskChanges } from '../services/teamTasks';
 import { teamService } from '../services/teams';
 import type { AppNotification, DmChat, Priority, ReminderWhen, Task, TaskInput, TaskStatus, TeamTask, User } from '../types';
+import { noteBeforeDone, statusBeforeDone } from '../utils/beforeDone';
 import { firstTimeSeen, popUp } from '../utils/browserPopUps';
 import { greeting } from '../utils/dates';
 import { targetOf, waitingText } from '../utils/notifications';
@@ -121,6 +122,11 @@ export default function TasksPage({ user }: { user: User }) {
   // Shows a failed toggle/delete (e.g. offline) in the banner instead of failing silently.
   const report = (p: Promise<unknown>) =>
     p.catch((err: unknown) => setError(err instanceof Error ? err.message : 'Something went wrong.'));
+  // The tick on a card (and Done on a reminder): unticking puts back what it was (In progress stays In progress).
+  const setDone = (task: Task, done: boolean) => {
+    if (done) noteBeforeDone(task.id, task.status);
+    void report(updateTask(task.id, { status: done ? 'done' : statusBeforeDone(task.id) }));
+  };
 
   // Team tasks: the ones you gave and the ones given to you, from all your teams (kept up to date live).
   const {
@@ -400,7 +406,8 @@ export default function TasksPage({ user }: { user: User }) {
   const finishReminded = (n: AppNotification) => {
     handle(n);
     notes.markRead([n.id]);
-    if (n.taskId) void report(updateTask(n.taskId, { status: 'done' }));
+    const task = tasks.find((t) => t.id === n.taskId);
+    if (task && task.status !== 'done') setDone(task, true);
   };
   // While you're in another tab or app, the browser's own pop-up too (if you allowed them). Once per reminder.
   // Not with pop-ups with the app closed on here: that one comes anyway (the same pop-up, from the service worker).
@@ -1010,7 +1017,7 @@ export default function TasksPage({ user }: { user: User }) {
                     key={task.id}
                     now={now}
                     task={task}
-                    onToggle={() => void report(updateTask(task.id, { status: task.status === 'done' ? 'todo' : 'done' }))}
+                    onToggle={() => setDone(task, task.status !== 'done')}
                     onEdit={() => setModalTask(task)}
                     onDelete={() => void report(handleDelete(task))}
                     flash={flash?.id === task.id ? flash.n : 0}
