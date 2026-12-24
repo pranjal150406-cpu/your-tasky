@@ -585,13 +585,19 @@ export default function TasksPage({ user }: { user: User }) {
   const showStatusFilter = view !== 'completed' && view !== 'upcoming' && view !== 'overdue';
 
   const visibleTasks = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    // Each word you search for can be anywhere in the name or the details, in any order ("grandma trip" finds
+    // "Call grandma" with "Ask about the trip" in its details; asked by the user 24 Dec 2026).
+    const words = search.toLowerCase().split(/\s+/).filter(Boolean);
+    const found = (t: Task) => {
+      const text = `${t.title}\n${t.description}`.toLowerCase();
+      return words.every((w) => text.includes(w));
+    };
     const filtered = tasks.filter(
       (t) =>
         matchesView(t, view, now) &&
         (!showStatusFilter || statusFilter === 'any' || t.status === statusFilter) &&
         (priorityFilter === 'any' || t.priority === priorityFilter) &&
-        (!q || t.title.toLowerCase().includes(q) || t.description.toLowerCase().includes(q)),
+        found(t),
     );
     return sortTasks(filtered, sort);
   }, [tasks, view, search, statusFilter, showStatusFilter, priorityFilter, sort, now]);
