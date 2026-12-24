@@ -1639,6 +1639,8 @@ html:not(.reveal-shrink)::view-transition-new(root) {
 .task-desc {
   margin-top: 2px;
   color: var(--text-muted);
+  /* The lines you typed in Details stay lines (still 2 at most on the card; asked by the user 24 Dec 2026). */
+  white-space: pre-line;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
