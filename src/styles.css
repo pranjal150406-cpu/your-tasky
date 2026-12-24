@@ -1803,6 +1803,27 @@ kbd {
 @keyframes modal-in {
   from { opacity: 0; transform: translateY(8px) scale(0.98); }
 }
+/* Closing (useClosing, 0.16 s): the window fades and slides down, and the shade behind it fades, instead of both
+   vanishing at once (asked by the user 24 Dec 2026). It takes no clicks meanwhile. */
+.modal-overlay.closing {
+  animation: overlay-out 0.16s ease-in forwards;
+}
+.modal-overlay.closing .modal {
+  animation: modal-out 0.16s ease-in forwards;
+  pointer-events: none; /* its buttons too (the shade still keeps clicks off the page) */
+}
+@keyframes overlay-out {
+  to { opacity: 0; }
+}
+@keyframes modal-out {
+  to { opacity: 0; transform: translateY(14px) scale(0.98); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .modal-overlay.closing,
+  .modal-overlay.closing .modal {
+    animation: none;
+  }
+}
 .modal-header {
   display: flex;
   align-items: center;

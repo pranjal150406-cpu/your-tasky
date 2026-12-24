@@ -1095,6 +1095,8 @@ export default function TasksPage({ user }: { user: User }) {
 
       {modalTask && (
         <TaskModal
+          // A new window for each task (one opened while the last one is still closing doesn't take its place).
+          key={modalTask === 'new' ? 'new' : modalTask.id}
           task={modalTask === 'new' ? null : modalTask}
           reminders={
             reminderService

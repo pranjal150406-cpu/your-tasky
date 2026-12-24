@@ -5,6 +5,7 @@ import { useNow } from '../hooks/useNow';
 import { teamService } from '../services/teams';
 import type { Priority, Reminder, Task, TaskInput, TaskStatus, Team, TeamMember } from '../types';
 import { atHour, formatDateTime, fromInputValue, toInputValue } from '../utils/dates';
+import { useClosing } from '../hooks/useClosing';
 import { useScrollLock } from '../hooks/useScrollLock';
 import { NO_CHANGES, WindowReminders, type AddToAll, type ReminderChanges } from './Reminders';
 import { StagedFiles } from './TaskFiles';
@@ -54,7 +55,8 @@ interface Props {
   onClose: () => void;
   /** `reminderChanges`: the reminders added and removed in the window (with `reminders` only). */
   onSave: (input: TaskInput, give?: GiveChoice, reminderChanges?: ReminderChanges) => Promise<void>;
-  onDelete?: () => void;
+  /** The Delete button. Saying true: it's deleted, and the window closes (smoothly). */
+  onDelete?: () => boolean | void;
   /** Editing a team task: its files (the Files section), under the details. */
   files?: ReactNode;
   /**
@@ -129,6 +131,8 @@ function quickRange(option: Quick): { start: string; due: string } {
 
 export default function TaskModal({ task, giveTo, reminders, onClose, onSave, onDelete, files, closeRef }: Props) {
   useScrollLock(); // the page behind the window doesn't scroll
+  // It fades and slides down as it closes, then `onClose` takes it away.
+  const { closing, close } = useClosing(onClose);
   const [title, setTitle] = useState(task?.title ?? '');
   const [description, setDescription] = useState(task?.description ?? '');
   const [status, setStatus] = useState<TaskStatus>(task?.status ?? 'todo');
@@ -185,11 +189,12 @@ export default function TaskModal({ task, giveTo, reminders, onClose, onSave, on
     reminderChanges.add.length > 0 ||
     reminderChanges.remove.length > 0;
   function requestClose(): boolean {
+    if (closing) return true; // closing already (saved, say): nothing to ask
     const question = task
       ? 'Discard your changes?\n\nThe task stays as it was.'
       : 'Discard this task?\n\nWhat you’ve typed in it will be lost.';
     if (changed && !window.confirm(question)) return false;
-    onClose();
+    close();
     return true;
   }
   useEffect(() => {
@@ -229,6 +234,7 @@ export default function TaskModal({ task, giveTo, reminders, onClose, onSave, on
   }, []);
 
   async function submit() {
+    if (closing) return; // Enter pressed while it closes
     setError('');
     if (!title.trim()) {
       setTitleError(true);
@@ -259,7 +265,7 @@ export default function TaskModal({ task, giveTo, reminders, onClose, onSave, on
         giveTo && teamId ? { teamId, assigneeId, shareChat: offerShare && shareChat, files: task ? undefined : staged } : undefined,
         reminders ? reminderChanges : undefined,
       );
-      onClose();
+      close();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Something went wrong.');
       setSaving(false);
@@ -267,7 +273,7 @@ export default function TaskModal({ task, giveTo, reminders, onClose, onSave, on
   }
 
   return (
-    <div className="modal-overlay" onMouseDown={(e) => e.target === e.currentTarget && requestClose()}>
+    <div className={`modal-overlay ${closing ? 'closing' : ''}`} onMouseDown={(e) => e.target === e.currentTarget && requestClose()}>
       <form
         className="modal"
         role="dialog"
@@ -512,7 +518,7 @@ export default function TaskModal({ task, giveTo, reminders, onClose, onSave, on
 
         <footer className="modal-footer">
           {task && onDelete && (
-            <button type="button" className="btn btn-danger-ghost" onClick={onDelete}>
+            <button type="button" className="btn btn-danger-ghost" onClick={() => onDelete() === true && close()}>
               Delete
             </button>
           )}
