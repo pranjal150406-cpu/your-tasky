@@ -646,7 +646,15 @@ export default function TasksPage({ user }: { user: User }) {
   const activeCount = tasks.filter((t) => t.status !== 'done').length;
   const firstName = user.name.split(' ')[0];
   const today = new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
-  const filtersActive = search || (showStatusFilter && statusFilter !== 'any') || priorityFilter !== 'any';
+  const searching = search.trim() !== '';
+  const filtering = (showStatusFilter && statusFilter !== 'any') || priorityFilter !== 'any';
+  const filtersActive = searching || filtering;
+  // "No tasks match": one button takes the search and the filters away (not the list or the order).
+  const clearFilters = () => {
+    setSearch('');
+    setStatusFilter('any');
+    setPriorityFilter('any');
+  };
   // The bell is in the sidebar: while it's out of sight, the tick (computers) or the menu button (phones) has a dot.
   // What the dot on the tick / menu button stands for: new notifications, and tasks waiting for your check (it blinks).
   const newNotes = [notes.unread ? `${notes.unread} new notification${notes.unread === 1 ? '' : 's'}` : '', waiting.size ? waitingText(waiting.size) : '']
@@ -1018,6 +1026,11 @@ export default function TasksPage({ user }: { user: User }) {
               <div className="empty">
                 <ClipboardList size={40} strokeWidth={1.5} />
                 <p>{filtersActive ? 'No tasks match your filters.' : EMPTY_MESSAGES[view]}</p>
+                {filtersActive && (
+                  <button className="btn btn-ghost" onClick={clearFilters}>
+                    <X size={16} /> {searching && filtering ? 'Clear search and filters' : searching ? 'Clear search' : 'Clear filters'}
+                  </button>
+                )}
                 {!filtersActive && view !== 'completed' && (
                   <button className="btn btn-ghost" onClick={() => setModalTask('new')}>
                     <Plus size={16} /> Add a task
