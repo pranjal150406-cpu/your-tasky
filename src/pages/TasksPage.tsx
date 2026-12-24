@@ -47,7 +47,7 @@ import { teamService } from '../services/teams';
 import type { AppNotification, DmChat, Priority, ReminderWhen, Task, TaskInput, TaskStatus, TeamTask, User } from '../types';
 import { noteBeforeDone, statusBeforeDone } from '../utils/beforeDone';
 import { firstTimeSeen, popUp } from '../utils/browserPopUps';
-import { greeting } from '../utils/dates';
+import { dueWhen, greeting } from '../utils/dates';
 import { targetOf, waitingText } from '../utils/notifications';
 import { dueLine, reminderAlertKey } from '../utils/reminders';
 import { matchesView, sortTasks, type SortKey, type View } from '../utils/taskFilters';
@@ -100,6 +100,8 @@ function teamChanges(opened: TeamTask, input: TaskInput, give?: GiveChoice): Tea
 
 /** How long "Deleted … · Undo" stays (and the task waits on the server, for Undo). */
 const UNDO_MS = 6000;
+/** How long "Added to Upcoming · Show" stays. */
+const ADDED_MS = 6000;
 /** A task's name inside a short note: at most 40 characters. */
 const shortName = (title: string) => (title.length > 40 ? `${title.slice(0, 39).trimEnd()}…` : title);
 
@@ -605,23 +607,24 @@ export default function TasksPage({ user }: { user: User }) {
 
   const showStatusFilter = view !== 'completed' && view !== 'upcoming' && view !== 'overdue';
 
-  const visibleTasks = useMemo(() => {
+  // What the search and the filters let through.
+  const passes = useMemo(() => {
     // Each word you search for can be anywhere in the name or the details, in any order ("grandma trip" finds
     // "Call grandma" with "Ask about the trip" in its details; asked by the user 24 Dec 2026).
     const words = search.toLowerCase().split(/\s+/).filter(Boolean);
-    const found = (t: Task) => {
+    return (t: Task) => {
       const text = `${t.title}\n${t.description}`.toLowerCase();
-      return words.every((w) => text.includes(w));
-    };
-    const filtered = tasks.filter(
-      (t) =>
-        matchesView(t, view, now) &&
+      return (
         (!showStatusFilter || statusFilter === 'any' || t.status === statusFilter) &&
         (priorityFilter === 'any' || t.priority === priorityFilter) &&
-        found(t),
-    );
-    return sortTasks(filtered, sort);
-  }, [tasks, view, search, statusFilter, showStatusFilter, priorityFilter, sort, now]);
+        words.every((w) => text.includes(w))
+      );
+    };
+  }, [search, statusFilter, showStatusFilter, priorityFilter]);
+  const visibleTasks = useMemo(
+    () => sortTasks(tasks.filter((t) => matchesView(t, view, now) && passes(t)), sort),
+    [tasks, view, passes, sort, now],
+  );
 
   // Press "N" anywhere (outside a text field) to add a task. In Team mode: to give one, where you can.
   useEffect(() => {
@@ -657,26 +660,60 @@ export default function TasksPage({ user }: { user: User }) {
   // Delete: gone at once, with "Deleted … · Undo" at the bottom for a few seconds, instead of asking "Are you sure?"
   // first (asked by the user 24 Dec 2026). The card's bin, the window's Delete button, and the Completed list's bin.
   const handleDelete = (task: Task) => {
+    setAdded(null); // the new note takes its place
     moveCards({ kind: 'delete' });
     deleting.remove([task], `Deleted “${shortName(task.title)}”`);
   };
   const handleDeleteCompleted = () => {
     const done = tasks.filter((task) => task.status === 'done');
     if (!done.length) return;
+    setAdded(null);
     moveCards({ kind: 'delete' });
     deleting.remove(done, done.length === 1 ? 'Deleted 1 completed task' : `Deleted ${done.length} completed tasks`);
   };
   const { undo, commit } = deleting;
+  // A new task that went to another list, or that the search or filters hide: a note says where it went, and Show
+  // takes you there (asked by the user 24 Dec 2026, idea C of the animation preview). One that shows here glows.
+  const [added, setAdded] = useState<{ task: Task; home: View; text: string; n: number } | null>(null);
+  const addedCount = useRef(0);
+  // Once the window has closed (Save: the window first fades away, then this).
+  const afterClose = useRef<(() => void) | null>(null);
+  const landed = (task: Task) => {
+    const here = matchesView(task, view, now);
+    if (here && passes(task)) {
+      pointAt(task.id); // it shows: it glows where it landed (and the page scrolls to it)
+      return;
+    }
+    moveCards(null); // (it isn't coming to this list)
+    // The list it's on: the first of these that has it.
+    const home: View = here ? view : (['overdue', 'today', 'upcoming'] as const).find((v) => matchesView(task, v, now)) ?? 'all';
+    const label = VIEWS.find((v) => v.id === home)!.label;
+    const text = here
+      ? `Added, but ${searching && filtering ? 'your search and filters hide' : searching ? 'your search hides' : 'your filters hide'} it`
+      : home === 'all'
+        ? 'Added to All tasks (it has no due date)'
+        : `Added to ${label} (${home === 'overdue' ? 'it was due' : 'due'} ${dueWhen(task.dueDate!)})`;
+    void commit(); // a delete still waiting for Undo: its note goes, so it's deleted now
+    setAdded({ task, home, text, n: ++addedCount.current });
+  };
+  const showAdded = () => {
+    if (!added) return;
+    setAdded(null);
+    setView(added.home);
+    if (!passes(added.task)) clearFilters();
+    pointAt(added.task.id);
+  };
   const undoDelete = useCallback(() => {
     moveCards({ kind: 'restore' });
     undo();
   }, [moveCards, undo]);
-  // The note at the bottom.
-  const note = useMemo<ToastNote | null>(() => {
-    const p = deleting.pending;
-    if (!p) return null;
-    return { key: `deleted-${p.n}`, text: p.text, action: 'Undo', onAction: undoDelete, time: UNDO_MS, onTimeUp: commit, bar: true, undoKey: true };
-  }, [deleting.pending, undoDelete, commit]);
+  // The note at the bottom: Undo for a delete, or where a new task went (the Toast keeps its time by `key`).
+  const pending = deleting.pending;
+  const note: ToastNote | null = pending
+    ? { key: `deleted-${pending.n}`, text: pending.text, action: 'Undo', onAction: undoDelete, time: UNDO_MS, onTimeUp: commit, bar: true, undoKey: true }
+    : added
+      ? { key: `added-${added.n}`, text: added.text, action: 'Show', onAction: showAdded, time: ADDED_MS, onTimeUp: () => setAdded(null) }
+      : null;
 
   const currentView = VIEWS.find((v) => v.id === view)!;
   const activeCount = tasks.filter((t) => t.status !== 'done').length;
@@ -1150,13 +1187,19 @@ export default function TasksPage({ user }: { user: User }) {
                 }
               : undefined
           }
-          onClose={() => setModalTask(null)}
+          onClose={() => {
+            setModalTask(null);
+            const next = afterClose.current;
+            afterClose.current = null;
+            next?.();
+          }}
           closeRef={closeTaskWindow}
           onSave={async (input, _give, reminderChanges) => {
             if (modalTask === 'new') {
               moveCards({ kind: 'add' });
               const made = await createTask(input);
               await saveReminders(made.id, reminderChanges);
+              afterClose.current = () => landed(made); // where it went: said once the window has closed
             } else {
               moveCards({ kind: 'reorder' }); // new dates or priority: it moves to its new place
               await updateTask(modalTask.id, input);

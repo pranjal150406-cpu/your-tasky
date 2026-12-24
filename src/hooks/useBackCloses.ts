@@ -46,6 +46,10 @@ export function useBackCloses(mark: string, open: boolean, onBack: () => boolean
       }
       if (ours.current === ADDING) return; // asked already (React runs effects twice while developing)
       ours.current = ADDING;
+      // Coming back to this step (the window closed), the browser would put the page back where it was now: but
+      // it can't move while the window is open, and something may have started moving it since (a new task's
+      // card being shown). So: left where it is, for this step only (set back below, once we're back on it).
+      window.history.scrollRestoration = 'manual';
       navigate(here, { state: { ...others, [mark]: true } });
       return;
     }
@@ -62,5 +66,6 @@ export function useBackCloses(mark: string, open: boolean, onBack: () => boolean
     }
     // Closed, and our step gone (or replaced by another page's). (Still ADDING: it's on its way, and goes once it lands.)
     if (ours.current !== ADDING) ours.current = null;
+    window.history.scrollRestoration = 'auto'; // (the usual: Back from another page puts this one where it was)
   }, [open, marked, location.key]); // (navigate and the state are read as they are then)
 }
