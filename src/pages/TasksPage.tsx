@@ -19,6 +19,7 @@ import TeamMembersPage from '../components/TeamMembersPage';
 import TeamNameModal from '../components/TeamNameModal';
 import TeamPage from '../components/TeamPage';
 import ThemeToggle from '../components/ThemeToggle';
+import Toast, { type ToastNote } from '../components/Toast';
 import { PRIORITIES, PRIORITY_LABELS, STATUSES, STATUS_LABELS } from '../constants';
 import { useAuth } from '../context/AuthContext';
 import { useDmChats } from '../hooks/useDmChats';
@@ -33,6 +34,7 @@ import { useBackCloses } from '../hooks/useBackCloses';
 import { useTasks } from '../hooks/useTasks';
 import { useTeamTasks } from '../hooks/useTeamTasks';
 import { useTeams } from '../hooks/useTeams';
+import { useUndoDelete } from '../hooks/useUndoDelete';
 import { dmService } from '../services/dmChat';
 import { read, write } from '../services/storage';
 import { addFiles } from '../services/fileUploads';
@@ -95,6 +97,11 @@ function teamChanges(opened: TeamTask, input: TaskInput, give?: GiveChoice): Tea
   return changes;
 }
 
+/** How long "Deleted … · Undo" stays (and the task waits on the server, for Undo). */
+const UNDO_MS = 6000;
+/** A task's name inside a short note: at most 40 characters. */
+const shortName = (title: string) => (title.length > 40 ? `${title.slice(0, 39).trimEnd()}…` : title);
+
 const EMPTY_MESSAGES: Record<View, string> = {
   all: 'No tasks yet. Add your first one to get started.',
   today: 'Nothing due today. Enjoy the calm, or plan something.',
@@ -123,7 +130,15 @@ export default function TasksPage({ user }: { user: User }) {
   const teamPageMatch = useMatch('/team/:teamId');
   const membersPageMatch = useMatch('/team/:teamId/members'); // "See all … members"
   const teamId = listPage || onSettings || chatsPage ? null : ((teamPageMatch ?? membersPageMatch)?.params.teamId ?? null);
-  const { tasks, loading, error, setError, createTask, updateTask, deleteTask, deleteTasks } = useTasks(user.id);
+  const { tasks: allTasks, loading, error, setError, createTask, updateTask, deleteTasks } = useTasks(user.id);
+  const showError = (err: unknown) => setError(err instanceof Error ? err.message : 'Something went wrong.');
+  // Deleted tasks go at once, with "Deleted … · Undo" at the bottom (see handleDelete); for those few seconds they're
+  // only hidden here, so `tasks` is the list without them.
+  const deleting = useUndoDelete(deleteTasks, showError);
+  const tasks = useMemo(
+    () => (deleting.hidden.size ? allTasks.filter((t) => !deleting.hidden.has(t.id)) : allTasks),
+    [allTasks, deleting.hidden],
+  );
   const { teams, error: teamsError, setError: setTeamsError, reload: reloadTeams } = useTeams();
   const inTeams = Boolean(teams?.length);
   // In a team? Then tell your teammates you're online while the app is open (the green dot).
@@ -132,8 +147,7 @@ export default function TasksPage({ user }: { user: User }) {
   const ownedTeams = useMemo(() => teams?.filter((t) => t.role === 'owner') ?? [], [teams]);
   const [newTeamOpen, setNewTeamOpen] = useState(false);
   // Shows a failed toggle/delete (e.g. offline) in the banner instead of failing silently.
-  const report = (p: Promise<unknown>) =>
-    p.catch((err: unknown) => setError(err instanceof Error ? err.message : 'Something went wrong.'));
+  const report = (p: Promise<unknown>) => p.catch(showError);
   // The tick on a card (and Done on a reminder): unticking puts back what it was (In progress stays In progress).
   const setDone = (task: Task, done: boolean) => {
     if (done) noteBeforeDone(task.id, task.status);
@@ -629,23 +643,24 @@ export default function TasksPage({ user }: { user: User }) {
     ) {
       return;
     }
-    void signOut();
+    // A task just deleted (its Undo still showing) is deleted first, while you're still logged in.
+    void deleting.commit().finally(() => void signOut());
   };
 
-  const handleDelete = async (task: Task) => {
-    if (window.confirm(`Delete “${task.title}”? This can’t be undone.`)) {
-      await deleteTask(task.id);
-      setModalTask(null);
-    }
+  // Delete: gone at once, with "Deleted … · Undo" at the bottom for a few seconds, instead of asking "Are you sure?"
+  // first (asked by the user 24 Dec 2026). The card's bin, the window's Delete button, and the Completed list's bin.
+  const handleDelete = (task: Task) => deleting.remove([task], `Deleted “${shortName(task.title)}”`);
+  const handleDeleteCompleted = () => {
+    const done = tasks.filter((task) => task.status === 'done');
+    if (!done.length) return;
+    deleting.remove(done, done.length === 1 ? 'Deleted 1 completed task' : `Deleted ${done.length} completed tasks`);
   };
-
-  const handleDeleteCompleted = async () => {
-    const ids = tasks.filter((task) => task.status === 'done').map((task) => task.id);
-    if (!ids.length) return;
-    const question = ids.length === 1 ? 'Delete 1 completed task?' : `Delete all ${ids.length} completed tasks?`;
-    if (!window.confirm(`${question} This can’t be undone.`)) return;
-    await deleteTasks(ids);
-  };
+  // The note at the bottom.
+  const note = useMemo<ToastNote | null>(() => {
+    const p = deleting.pending;
+    if (!p) return null;
+    return { key: `deleted-${p.n}`, text: p.text, action: 'Undo', onAction: deleting.undo, time: UNDO_MS, onTimeUp: deleting.commit, bar: true, undoKey: true };
+  }, [deleting.pending, deleting.undo, deleting.commit]);
 
   const currentView = VIEWS.find((v) => v.id === view)!;
   const activeCount = tasks.filter((t) => t.status !== 'done').length;
@@ -876,7 +891,7 @@ export default function TasksPage({ user }: { user: User }) {
               <button
                 type="button"
                 className="btn btn-danger-ghost bulk-delete"
-                onClick={() => void report(handleDeleteCompleted())}
+                onClick={handleDeleteCompleted}
                 disabled={!tasks.some((task) => task.status === 'done')}
                 title="Delete all completed tasks"
                 aria-label="Delete all completed tasks"
@@ -1054,7 +1069,7 @@ export default function TasksPage({ user }: { user: User }) {
                     task={task}
                     onToggle={() => setDone(task, task.status !== 'done')}
                     onEdit={() => setModalTask(task)}
-                    onDelete={() => void report(handleDelete(task))}
+                    onDelete={() => handleDelete(task)}
                     flash={flash?.id === task.id ? flash.n : 0}
                     reminders={reminderService ? (reminders.byTask.get(task.id) ?? []) : undefined}
                     onReminders={() => setReminderFor((open) => (open === task.id ? null : task.id))}
@@ -1118,7 +1133,14 @@ export default function TasksPage({ user }: { user: User }) {
               await saveReminders(modalTask.id, reminderChanges);
             }
           }}
-          onDelete={modalTask === 'new' ? undefined : () => void report(handleDelete(modalTask))}
+          onDelete={
+            modalTask === 'new'
+              ? undefined
+              : () => {
+                  handleDelete(modalTask);
+                  return true; // the window closes (smoothly)
+                }
+          }
         />
       )}
       {teamWindow?.kind === 'give' && (
@@ -1226,6 +1248,7 @@ export default function TasksPage({ user }: { user: User }) {
           }}
         />
       )}
+      <Toast note={note} />
       {savingAccount && user.isGuest && <SaveAccountModal onClose={() => setSavingAccount(false)} />}
       {newTeamOpen && teamService && (
         <TeamNameModal

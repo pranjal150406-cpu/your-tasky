@@ -11,8 +11,7 @@ interface TaskService {
   list(userId: string): Promise<Task[]>;
   create(userId: string, input: TaskInput): Promise<Task>;
   update(id: string, changes: Partial<TaskInput>): Promise<Task>;
-  remove(id: string): Promise<void>;
-  /** Several at once ("Delete all completed tasks"): one request (per 100), not one per task. */
+  /** One or more (a card's bin, "Delete all completed tasks"): one request (per 100), not one per task. */
   removeMany(ids: string[]): Promise<void>;
 }
 
@@ -54,13 +53,6 @@ const localTasks: TaskService = {
     tasks[index] = next;
     write(TASKS_KEY, tasks);
     return next;
-  },
-
-  async remove(id) {
-    write(
-      TASKS_KEY,
-      readAll().filter((t) => t.id !== id),
-    );
   },
 
   async removeMany(ids) {
@@ -174,11 +166,6 @@ function cloudTasks(client: NonNullable<typeof supabase>): TaskService {
       const { data, error } = await client.from('tasks').update(toRow(changes)).eq('id', id).select().single();
       if (error) fail(error);
       return fromRow(data as TaskRow);
-    },
-
-    async remove(id) {
-      const { error } = await client.from('tasks').delete().eq('id', id);
-      if (error) fail(error);
     },
 
     async removeMany(ids) {

@@ -112,28 +112,23 @@ export function useTasks(userId: string) {
     }
   }, []);
 
-  const deleteTask = useCallback(async (id: string) => {
-    changes.current++;
-    sending.current++;
-    try {
-      await taskService.remove(id);
-      setTasks((prev) => prev.filter((t) => t.id !== id));
-    } finally {
-      sending.current--;
-    }
-  }, []);
-
+  // Gone from the list at once (the page has already said "Deleted", with Undo); if the server refuses, they come
+  // back, and the error is thrown (the page shows it).
   const deleteTasks = useCallback(async (ids: string[]) => {
+    const gone = new Set(ids);
+    const before = current.current.filter((t) => gone.has(t.id));
     changes.current++;
+    setTasks((prev) => prev.filter((t) => !gone.has(t.id)));
     sending.current++;
     try {
       await taskService.removeMany(ids);
-      const gone = new Set(ids);
-      setTasks((prev) => prev.filter((t) => !gone.has(t.id)));
+    } catch (err) {
+      setTasks((prev) => [...prev, ...before.filter((t) => !prev.some((p) => p.id === t.id))]);
+      throw err;
     } finally {
       sending.current--;
     }
   }, []);
 
-  return { tasks, loading, error, setError, createTask, updateTask, deleteTask, deleteTasks };
+  return { tasks, loading, error, setError, createTask, updateTask, deleteTasks };
 }
