@@ -1,4 +1,4 @@
-import { ArrowUpDown, Check, ChevronsRight, ClipboardList, Flag, Inbox, ListChecks, ListFilter, Menu, Plus, Search, Send, ShieldCheck, Trash2, UserRound, UsersRound, X } from 'lucide-react';
+import { ArrowUpDown, Check, ChevronsRight, ClipboardList, Flag, Inbox, ListChecks, ListFilter, Menu, PartyPopper, Plus, Search, Send, ShieldCheck, Trash2, UserRound, UsersRound, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useMatch, useNavigate, useSearchParams } from 'react-router-dom';
 import ChatPage from '../components/ChatPage';
@@ -47,10 +47,11 @@ import { teamService } from '../services/teams';
 import type { AppNotification, DmChat, Priority, ReminderWhen, Task, TaskInput, TaskStatus, TeamTask, User } from '../types';
 import { noteBeforeDone, statusBeforeDone } from '../utils/beforeDone';
 import { firstTimeSeen, popUp } from '../utils/browserPopUps';
+import { confetti } from '../utils/confetti';
 import { dueWhen, greeting } from '../utils/dates';
 import { targetOf, waitingText } from '../utils/notifications';
 import { dueLine, reminderAlertKey } from '../utils/reminders';
-import { matchesView, sortTasks, type SortKey, type View } from '../utils/taskFilters';
+import { isDueToday, matchesView, sortTasks, type SortKey, type View } from '../utils/taskFilters';
 import { teamTaskState } from '../utils/teamTasks';
 
 const MOBILE_QUERY = '(max-width: 860px)';
@@ -159,6 +160,11 @@ export default function TasksPage({ user }: { user: User }) {
   // The tick on a card (and Done on a reminder): unticking puts back what it was (In progress stays In progress).
   const setDone = (task: Task, done: boolean) => {
     if (done) noteBeforeDone(task.id, task.status);
+    // The last task due today: a small burst of confetti from its card (asked by the user 24 Dec 2026, idea E).
+    if (done && counts.today === 1 && matchesView(task, 'today', now)) {
+      const box = document.querySelector(`.task-list > li.task[data-id="${task.id}"]`)?.getBoundingClientRect();
+      confetti(box ? box.left + box.width / 2 : window.innerWidth / 2, box ? box.top + box.height / 2 : window.innerHeight / 3);
+    }
     moveCards({ kind: done ? 'tick' : 'untick', id: task.id });
     void report(updateTask(task.id, { status: done ? 'done' : statusBeforeDone(task.id) }));
   };
@@ -605,6 +611,10 @@ export default function TasksPage({ user }: { user: User }) {
     ) as Record<View, number>;
   }, [tasks, now]);
 
+  // Finished tasks that were due today: with none left to do, "All done for today 🎉" (instead of "0 tasks left").
+  const doneToday = useMemo(() => tasks.filter((t) => t.status === 'done' && isDueToday(t, now)).length, [tasks, now]);
+  const allDoneToday = counts.today === 0 && doneToday > 0;
+
   const showStatusFilter = view !== 'completed' && view !== 'upcoming' && view !== 'overdue';
 
   // What the search and the filters let through.
@@ -722,6 +732,8 @@ export default function TasksPage({ user }: { user: User }) {
   const searching = search.trim() !== '';
   const filtering = (showStatusFilter && statusFilter !== 'any') || priorityFilter !== 'any';
   const filtersActive = searching || filtering;
+  // Today's list, empty because everything due today is finished.
+  const celebrating = view === 'today' && !filtersActive && allDoneToday;
   // "No tasks match": one button takes the search and the filters away (not the list or the order).
   const clearFilters = () => {
     setSearch('');
@@ -842,9 +854,11 @@ export default function TasksPage({ user }: { user: User }) {
             ) : (
               <>
                 <h1>
-                  {view === 'all'
-                    ? `${counts.today} task${counts.today === 1 ? '' : 's'} left today`
-                    : currentView.label}
+                  {view !== 'all'
+                    ? currentView.label
+                    : allDoneToday
+                      ? 'All done for today 🎉'
+                      : `${counts.today} task${counts.today === 1 ? '' : 's'} left today`}
                 </h1>
                 <p className="muted">
                   {activeCount === 0 ? 'No open tasks' : `${activeCount} open task${activeCount === 1 ? '' : 's'}`}
@@ -1108,9 +1122,9 @@ export default function TasksPage({ user }: { user: User }) {
               {loading ? (
                 <div className="center"><div className="spinner" /></div>
               ) : visibleTasks.length === 0 ? (
-                <div className="empty">
-                  <ClipboardList size={40} strokeWidth={1.5} />
-                  <p>{filtersActive ? 'No tasks match your filters.' : EMPTY_MESSAGES[view]}</p>
+                <div className={`empty ${celebrating ? 'all-done' : ''}`}>
+                  {celebrating ? <PartyPopper size={40} strokeWidth={1.5} /> : <ClipboardList size={40} strokeWidth={1.5} />}
+                  <p>{filtersActive ? 'No tasks match your filters.' : celebrating ? 'All done for today! 🎉' : EMPTY_MESSAGES[view]}</p>
                   {filtersActive && (
                     <button className="btn btn-ghost" onClick={clearFilters}>
                       <X size={16} /> {searching && filtering ? 'Clear search and filters' : searching ? 'Clear search' : 'Clear filters'}

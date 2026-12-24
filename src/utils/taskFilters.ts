@@ -10,18 +10,25 @@ export function isOverdue(t: Task, now: Date = new Date()): boolean {
   return isActive(t) && !!t.dueDate && new Date(t.dueDate) < now;
 }
 
+/** Due at some time today (finished or not). */
+export function isDueToday(t: Task, now: Date = new Date()): boolean {
+  const today = startOfDay(now);
+  const tomorrow = new Date(today);
+  tomorrow.setDate(today.getDate() + 1);
+  return !!t.dueDate && new Date(t.dueDate) >= today && new Date(t.dueDate) < tomorrow;
+}
+
 export function matchesView(t: Task, view: View, now: Date = new Date()): boolean {
   const today = startOfDay(now);
   const tomorrow = new Date(today);
   tomorrow.setDate(today.getDate() + 1);
-  const isToday = (iso: string | null) => !!iso && new Date(iso) >= today && new Date(iso) < tomorrow;
 
   switch (view) {
     case 'all':
       return true;
     case 'today':
       // What has to be finished today. A task that only starts today (due later) is in Upcoming, not here.
-      return isActive(t) && isToday(t.dueDate);
+      return isActive(t) && isDueToday(t, now);
     case 'upcoming':
       return isActive(t) && !!t.dueDate && new Date(t.dueDate) >= tomorrow;
     case 'overdue':

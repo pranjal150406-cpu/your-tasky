@@ -1763,6 +1763,29 @@ html:not(.reveal-shrink)::view-transition-new(root) {
 .empty svg {
   color: var(--text-subtle);
 }
+/* Everything due today finished: the party popper in the accent colour. */
+.empty.all-done svg {
+  color: var(--accent);
+}
+.empty.all-done p {
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* A small burst of confetti (utils/confetti.ts): over the page, under windows, never in the way of a click. */
+.confetti {
+  position: fixed;
+  inset: 0;
+  z-index: 48;
+  overflow: hidden;
+  pointer-events: none;
+}
+.confetti i {
+  position: absolute;
+  width: 7px;
+  height: 11px;
+  border-radius: 2px;
+}
 
 .hint {
   margin-top: 24px;
