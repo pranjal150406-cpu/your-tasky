@@ -11,6 +11,12 @@ function changedHere(task: Task, changes: Partial<TaskInput>): Task {
   return next;
 }
 
+/** The same list as before (nothing changed on the server): keep the old one, so nothing redraws. */
+const sameList = (a: Task[], b: Task[]) => a.length === b.length && a.every((t, i) => t.id === b[i].id && t.updatedAt === b[i].updatedAt);
+
+/** How often the list is loaded again while the page is in sight (changes made on another device show up). */
+const RELOAD_EVERY = 60_000;
+
 export function useTasks(userId: string) {
   const [tasks, setTasks] = useState<Task[]>([]);
   const [loading, setLoading] = useState(true);
@@ -30,12 +36,17 @@ export function useTasks(userId: string) {
 
   useEffect(() => {
     let active = true;
+    let loadingNow = false;
+    let lastLoad = 0;
     const load = () => {
+      if (loadingNow) return;
+      loadingNow = true;
+      lastLoad = Date.now();
       const at = changes.current;
-      return taskService.list(userId).then(
+      taskService.list(userId).then(
         (list) => {
           if (!active) return;
-          if (changes.current === at && sending.current === 0) setTasks(list);
+          if (changes.current === at && sending.current === 0) setTasks((prev) => (sameList(prev, list) ? prev : list));
           setError('');
           setLoading(false);
         },
@@ -44,15 +55,25 @@ export function useTasks(userId: string) {
           setError(err instanceof Error ? err.message : 'Couldn’t load your tasks.');
           setLoading(false);
         },
-      );
+      ).finally(() => {
+        loadingNow = false;
+      });
     };
-    void load();
-    // Coming back to the tab re-fetches, so changes made on another device show up.
-    const onVisible = () => document.visibilityState === 'visible' && load();
-    document.addEventListener('visibilitychange', onVisible);
+    load();
+    // Changes made on another device show up (asked by the user 24 Dec 2026): the list is loaded again when you come
+    // back to the tab or the app, when you click back into the window (say, beside another one on a computer), and
+    // every minute while it's in sight. (Coming back fires both "visible" and "focus": once is enough, hence 5 s.)
+    const again = () => {
+      if (document.visibilityState === 'visible' && Date.now() - lastLoad > 5_000) load();
+    };
+    const every = setInterval(again, RELOAD_EVERY);
+    document.addEventListener('visibilitychange', again);
+    window.addEventListener('focus', again);
     return () => {
       active = false;
-      document.removeEventListener('visibilitychange', onVisible);
+      clearInterval(every);
+      document.removeEventListener('visibilitychange', again);
+      window.removeEventListener('focus', again);
     };
   }, [userId]);
 
