@@ -1101,7 +1101,8 @@ export default function TasksPage({ user }: { user: User }) {
               ) : (
                 <div className="empty">
                   <UsersRound size={40} strokeWidth={1.5} />
-                  <p>This team doesn’t exist, or you’re not in it. If someone removed you, ask them for the invite link again.</p>
+                  {/* The heading already says it's not found (said once: Team pages review #11); this is what to do. */}
+                  <p>If someone removed you, ask them for the invite link again.</p>
                   <Link to="/team" className="btn btn-ghost">Back to your teams</Link>
                 </div>
               )}
