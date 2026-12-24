@@ -123,7 +123,7 @@ export default function TasksPage({ user }: { user: User }) {
   const teamPageMatch = useMatch('/team/:teamId');
   const membersPageMatch = useMatch('/team/:teamId/members'); // "See all … members"
   const teamId = listPage || onSettings || chatsPage ? null : ((teamPageMatch ?? membersPageMatch)?.params.teamId ?? null);
-  const { tasks, loading, error, setError, createTask, updateTask, deleteTask } = useTasks(user.id);
+  const { tasks, loading, error, setError, createTask, updateTask, deleteTask, deleteTasks } = useTasks(user.id);
   const { teams, error: teamsError, setError: setTeamsError, reload: reloadTeams } = useTeams();
   const inTeams = Boolean(teams?.length);
   // In a team? Then tell your teammates you're online while the app is open (the green dot).
@@ -640,12 +640,11 @@ export default function TasksPage({ user }: { user: User }) {
   };
 
   const handleDeleteCompleted = async () => {
-    const completedTasks = tasks.filter((task) => task.status === 'done');
-    if (!completedTasks.length) return;
-    if (!window.confirm(`Delete all ${completedTasks.length} completed task${completedTasks.length === 1 ? '' : 's'}? This can't be undone.`)) {
-      return;
-    }
-    for (const task of completedTasks) await deleteTask(task.id);
+    const ids = tasks.filter((task) => task.status === 'done').map((task) => task.id);
+    if (!ids.length) return;
+    const question = ids.length === 1 ? 'Delete 1 completed task?' : `Delete all ${ids.length} completed tasks?`;
+    if (!window.confirm(`${question} This can’t be undone.`)) return;
+    await deleteTasks(ids);
   };
 
   const currentView = VIEWS.find((v) => v.id === view)!;

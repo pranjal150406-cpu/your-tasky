@@ -123,5 +123,17 @@ export function useTasks(userId: string) {
     }
   }, []);
 
-  return { tasks, loading, error, setError, createTask, updateTask, deleteTask };
+  const deleteTasks = useCallback(async (ids: string[]) => {
+    changes.current++;
+    sending.current++;
+    try {
+      await taskService.removeMany(ids);
+      const gone = new Set(ids);
+      setTasks((prev) => prev.filter((t) => !gone.has(t.id)));
+    } finally {
+      sending.current--;
+    }
+  }, []);
+
+  return { tasks, loading, error, setError, createTask, updateTask, deleteTask, deleteTasks };
 }
