@@ -1,6 +1,6 @@
 import { CalendarDays, CircleAlert, CircleCheckBig, Crown, Inbox, LayoutGrid, ListTodo, LogOut, MessageCircle, Plus, Send, Settings, SunMedium, UsersRound, type LucideIcon } from 'lucide-react';
-import type { ReactNode } from 'react';
-import { Link, NavLink } from 'react-router-dom';
+import type { MouseEvent, ReactNode } from 'react';
+import { Link, NavLink, useLocation } from 'react-router-dom';
 import type { Team, User } from '../types';
 import type { View } from '../utils/taskFilters';
 import Avatar, { initials } from './Avatar';
@@ -71,6 +71,17 @@ interface Props {
 }
 
 export default function Sidebar({ user, mode, view, counts, teams, onNewTeam, teamCounts, open, collapsed = false, onSelect, onClose, onHide, onSettings, settingsPath, onSignOut, bell }: Props) {
+  const { pathname, search } = useLocation();
+  // The phone menu is a step in the history (Back closes it, see useBackCloses): a link from it takes that step's
+  // place (so Back from the new page doesn't bring the menu back), and a link to the page you're on just closes it.
+  const link = (to: string) => ({
+    to,
+    replace: open,
+    onClick: (e: MouseEvent) => {
+      if (open && pathname === to && !search) e.preventDefault();
+      onClose();
+    },
+  });
   return (
     <>
       <div className={`sidebar-backdrop ${open ? 'show' : ''}`} onClick={onClose} />
@@ -80,7 +91,7 @@ export default function Sidebar({ user, mode, view, counts, teams, onNewTeam, te
           {bell}
         </div>
 
-        <ModeSwitch mode={mode} onSwitch={onClose} teamUnread={teamCounts.unreadToMe + teamCounts.unreadByMe + teamCounts.unreadDms} />
+        <ModeSwitch mode={mode} onSwitch={onClose} replace={open} teamUnread={teamCounts.unreadToMe + teamCounts.unreadByMe + teamCounts.unreadDms} />
 
         {mode === 'personal' ? (
           <nav className="nav" aria-label="Task views">
@@ -101,13 +112,13 @@ export default function Sidebar({ user, mode, view, counts, teams, onNewTeam, te
           </nav>
         ) : (
           <section className="sidebar-section" aria-labelledby="sidebar-teams">
-            <NavLink to="/team" end className="nav-item" onClick={onClose}>
+            <NavLink {...link('/team')} end className="nav-item">
               <LayoutGrid size={18} />
               <span>Overview</span>
             </NavLink>
             {Boolean(teams?.length) && (
               <>
-                <NavLink to="/team/to-me" className={`nav-item ${teamCounts.overdue ? 'warn' : ''}`} onClick={onClose}>
+                <NavLink {...link('/team/to-me')} className={`nav-item ${teamCounts.overdue ? 'warn' : ''}`}>
                   <Inbox size={18} />
                   <span>Given to me</span>
                   <ChatDot count={teamCounts.unreadToMe} />
@@ -116,7 +127,7 @@ export default function Sidebar({ user, mode, view, counts, teams, onNewTeam, te
                   )}
                 </NavLink>
                 {/* Personal chats with people in your teams, and the chats on tasks (two tabs). */}
-                <NavLink to="/team/chats" className="nav-item" onClick={onClose}>
+                <NavLink {...link('/team/chats')} className="nav-item">
                   <MessageCircle size={18} />
                   <span>Chats</span>
                   {teamCounts.unreadChats > 0 && (
@@ -129,7 +140,7 @@ export default function Sidebar({ user, mode, view, counts, teams, onNewTeam, te
                   )}
                 </NavLink>
                 {teamCounts.ownsTeam && (
-                  <NavLink to="/team/by-me" className="nav-item" onClick={onClose}>
+                  <NavLink {...link('/team/by-me')} className="nav-item">
                     <Send size={18} />
                     <span>Tasks I gave</span>
                     <ChatDot count={teamCounts.unreadByMe} />
@@ -146,7 +157,7 @@ export default function Sidebar({ user, mode, view, counts, teams, onNewTeam, te
             {teams && teams.length > 0 && (
               <nav className="nav team-nav" aria-labelledby="sidebar-teams">
                 {teams.map((t) => (
-                  <NavLink key={t.id} to={`/team/${t.id}`} className="nav-item" onClick={onClose} title={t.name}>
+                  <NavLink key={t.id} {...link(`/team/${t.id}`)} className="nav-item" title={t.name}>
                     <span className="team-dot" aria-hidden="true">{initials(t.name) || '?'}</span>
                     <span className="team-nav-name">{t.name}</span>
                     {t.role === 'owner' && <Crown size={14} className="team-nav-crown" aria-label="You own this team" />}
@@ -179,9 +190,8 @@ export default function Sidebar({ user, mode, view, counts, teams, onNewTeam, te
 
         <div className="sidebar-footer">
           <Link
-            to={settingsPath}
+            {...link(settingsPath)}
             className={`user-chip ${onSettings ? 'active' : ''}`}
-            onClick={onClose}
             title="Settings"
             aria-current={onSettings ? 'page' : undefined}
           >

@@ -117,6 +117,8 @@ interface Props {
    * newest hand-in of each stands out in the list (a box with "Check it"). Both stop once you've checked them.
    */
   waiting: ReadonlySet<string>;
+  /** In the open phone menu: the gear's page takes the menu's step in the history (see useBackCloses). */
+  replace?: boolean;
 }
 
 /** "3 chat notifications", "1 notification". */
@@ -129,7 +131,7 @@ const howMany = (n: number, what: string) => `${n} ${what ? `${what} ` : ''}noti
  * At the top: a filter (All, Tasks, Chats, Reminders, Teams & people) and a bin that clears what's shown; each
  * notification has a ✕ (when you point at it; always on phones).
  */
-export default function NotificationBell({ notes, onPick, settingsPath, waiting }: Props) {
+export default function NotificationBell({ notes, onPick, settingsPath, waiting, replace = false }: Props) {
   const { items, unread, error, missing, markRead, clear } = notes;
   const [open, setOpen] = useState(false);
   const [fresh, setFresh] = useState<Set<string>>(() => new Set());
@@ -385,7 +387,7 @@ export default function NotificationBell({ notes, onPick, settingsPath, waiting 
                   </button>
                 </>
               )}
-              <Link to={`${settingsPath}#notifications`} className="icon-btn" onClick={() => close()} title="Notification settings" aria-label="Notification settings">
+              <Link to={`${settingsPath}#notifications`} replace={replace} className="icon-btn" onClick={() => close()} title="Notification settings" aria-label="Notification settings">
                 <Settings2 size={18} />
               </Link>
             </header>

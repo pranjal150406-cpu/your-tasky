@@ -29,6 +29,7 @@ import { useNow } from '../hooks/useNow';
 import { useReminders } from '../hooks/useReminders';
 import { useScrollLock } from '../hooks/useScrollLock';
 import { useAnnounceOnline } from '../hooks/usePresence';
+import { useBackCloses } from '../hooks/useBackCloses';
 import { useTasks } from '../hooks/useTasks';
 import { useTeamTasks } from '../hooks/useTeamTasks';
 import { useTeams } from '../hooks/useTeams';
@@ -271,6 +272,15 @@ export default function TasksPage({ user }: { user: User }) {
   const [savingAccount, setSavingAccount] = useState(false); // guest's "Save your account" window
   const isMobile = useMediaQuery(MOBILE_QUERY);
   useScrollLock(isMobile && sidebarOpen); // the page behind the phone menu doesn't scroll either
+  // Back (the phone's back button or gesture) closes the task's window or the phone menu, not the page under it.
+  useBackCloses('taskWindow', modalTask !== null, () => {
+    setModalTask(null);
+    return true;
+  });
+  useBackCloses('menu', sidebarOpen, () => {
+    setSidebarOpen(false);
+    return true;
+  });
 
   useEffect(() => {
     localStorage.setItem(COLLAPSED_KEY, sidebarCollapsed ? '1' : '0');
@@ -283,21 +293,24 @@ export default function TasksPage({ user }: { user: User }) {
   const openNotification = (n: AppNotification) => {
     const target = targetOf(n);
     if (!target) return;
+    // The phone menu or the task's window was open: the new page takes its step in the history (useBackCloses),
+    // so Back from there doesn't bring them back.
+    const replace = sidebarOpen || modalTask !== null;
     setSidebarOpen(false);
     setModalTask(null);
     setTeamWindow(null);
     switch (target.to) {
       case 'chat':
-        navigate(`/team/${target.teamId}?chat=${target.taskId}`, { state: { chatOpened: true } satisfies ChatState });
+        navigate(`/team/${target.teamId}?chat=${target.taskId}`, { replace, state: { chatOpened: true } satisfies ChatState });
         break;
       case 'task':
         // To the team's page, where the card has the buttons (Hand in, Mark done, Send back…), not its window.
-        navigate(`/team/${target.teamId}`);
+        navigate(`/team/${target.teamId}`, { replace });
         pointAt(target.taskId);
         if (!teamTasks?.some((t) => t.id === target.taskId)) void reloadTeamTasks(); // just given: not loaded yet
         break;
       case 'personal-task':
-        navigate('/');
+        navigate('/', { replace });
         // Make sure its card shows: back to All tasks with no search or filters (unless it shows already).
         if (!visibleTasks.some((t) => t.id === target.taskId)) {
           setView('all');
@@ -308,13 +321,13 @@ export default function TasksPage({ user }: { user: User }) {
         pointAt(target.taskId);
         break;
       case 'members':
-        navigate(`/team/${target.teamId}/members`);
+        navigate(`/team/${target.teamId}/members`, { replace });
         break;
       case 'team':
-        navigate(`/team/${target.teamId}`);
+        navigate(`/team/${target.teamId}`, { replace });
         break;
       case 'dm':
-        navigate(`/team/chats?dm=${target.chatId}`, { state: { chatOpened: true } satisfies ChatState });
+        navigate(`/team/chats?dm=${target.chatId}`, { replace, state: { chatOpened: true } satisfies ChatState });
         break;
     }
   };
@@ -647,12 +660,13 @@ export default function TasksPage({ user }: { user: User }) {
         settingsPath={settingsPath}
         onSelect={(v) => {
           setView(v);
-          if (onSettings) navigate('/'); // from Settings, a Personal view takes you back to your tasks
+          // From Settings, a Personal view takes you back to your tasks (in the phone menu's place in the history).
+          if (onSettings) navigate('/', { replace: sidebarOpen });
         }}
         onClose={() => setSidebarOpen(false)}
         onHide={hideSidebar}
         onSignOut={handleSignOut}
-        bell={notificationService ? <NotificationBell notes={notes} onPick={openNotification} settingsPath={settingsPath} waiting={waiting} /> : undefined}
+        bell={notificationService ? <NotificationBell notes={notes} onPick={openNotification} settingsPath={settingsPath} waiting={waiting} replace={sidebarOpen} /> : undefined}
       />
 
       {/* Light/dark button in the top-right corner, like on the log-in page. It sits outside <main>

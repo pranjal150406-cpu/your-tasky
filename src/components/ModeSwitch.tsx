@@ -19,7 +19,18 @@ export function modeOf(pathname: string): Mode {
  * Each mode has its own colours (see [data-mode='team'] in styles.css): switching
  * spreads the new ones out from the button you pressed, like the light/dark button.
  */
-export default function ModeSwitch({ mode, onSwitch, teamUnread = 0 }: { mode: Mode; onSwitch?: () => void; teamUnread?: number }) {
+export default function ModeSwitch({
+  mode,
+  onSwitch,
+  replace = false,
+  teamUnread = 0,
+}: {
+  mode: Mode;
+  onSwitch?: () => void;
+  /** In the open phone menu: the new page takes the menu's step in the history (see useBackCloses). */
+  replace?: boolean;
+  teamUnread?: number;
+}) {
   const navigate = useNavigate();
   const { pathname } = useLocation();
 
@@ -29,13 +40,13 @@ export default function ModeSwitch({ mode, onSwitch, teamUnread = 0 }: { mode: M
     e.preventDefault();
     if (target === mode) {
       // Already in this mode: go back to its start page (e.g. from a team's page to all teams).
-      if (pathname !== to) navigate(to);
+      if (pathname !== to) navigate(to, { replace });
       onSwitch?.();
       return;
     }
     // App.tsx sets the colours from the address, in the same update as the new page.
     circleReveal(e.currentTarget, () => {
-      navigate(to);
+      navigate(to, { replace });
       onSwitch?.();
     });
   }

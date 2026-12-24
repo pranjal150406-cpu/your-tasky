@@ -1,0 +1,66 @@
+import { useEffect, useRef } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
+
+type Marks = Record<string, unknown> | null;
+/** We asked for our step, and it hasn't landed yet. */
+const ADDING = 'adding';
+
+/**
+ * Lets Back (the phone's back button or gesture, or the browser's) close something that covers the page, like a
+ * window or the phone menu, instead of leaving the page under it (asked by the user 24 Dec 2026).
+ *
+ * Opening it adds a step to the browser's history: the same address, with a mark (`mark` in the history entry's
+ * state, so the address doesn't change). Back takes that step away: then `onBack` is called, which closes it and
+ * says true, or keeps it open and says false ("Discard this task?" → Keep editing): then the step goes back on.
+ * Closed any other way (✕, Save, Esc), the step is taken away too, so the next Back goes where it went before.
+ * Going to another page while it's open should replace the step (`navigate(to, { replace: true })`), or Back
+ * from there would come back to it; an old step that's left (after a refresh, say) is taken away when it's reached.
+ */
+export function useBackCloses(mark: string, open: boolean, onBack: () => boolean) {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const state = location.state as Marks;
+  const marked = Boolean(state?.[mark]);
+  // The history entry we added (its key), or ADDING, or null.
+  const ours = useRef<string | null>(null);
+  // The entry we've asked to go back from (once: React runs effects twice while developing).
+  const leaving = useRef<string | null>(null);
+  const onBackRef = useRef(onBack);
+  useEffect(() => {
+    onBackRef.current = onBack;
+  });
+
+  useEffect(() => {
+    const here = { pathname: location.pathname, search: location.search, hash: location.hash };
+    const others = Object.fromEntries(Object.entries(state ?? {}).filter(([k]) => k !== mark));
+    if (leaving.current !== location.key) leaving.current = null;
+    if (open && marked) {
+      if (ours.current === ADDING) ours.current = location.key; // our step has landed
+      return;
+    }
+    if (open) {
+      // Not marked: our step was taken away (Back), or it was never added (it has just opened).
+      if (ours.current && ours.current !== ADDING) {
+        ours.current = null;
+        if (onBackRef.current()) return;
+      }
+      if (ours.current === ADDING) return; // asked already (React runs effects twice while developing)
+      ours.current = ADDING;
+      navigate(here, { state: { ...others, [mark]: true } });
+      return;
+    }
+    if (marked) {
+      // Closed, on a step with the mark: ours (closed with a button), or an old one (after a refresh, or back from a
+      // page it was left for). Under it is always the same page without the mark (that's where it was added): back
+      // to that, so no empty step is left for Back to waste a press on.
+      ours.current = null;
+      if (leaving.current === location.key) return;
+      leaving.current = location.key;
+      if (((window.history.state as { idx?: number } | null)?.idx ?? 0) > 0) navigate(-1);
+      else navigate(here, { replace: true, state: Object.keys(others).length ? others : null }); // nothing under it
+      return;
+    }
+    // Closed, and our step gone (or replaced by another page's). (Still ADDING: it's on its way, and goes once it lands.)
+    if (ours.current !== ADDING) ours.current = null;
+  }, [open, marked, location.key]); // (navigate and the state are read as they are then)
+}
