@@ -8,6 +8,10 @@ export const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 /** Longest name a person can have (the database's profiles table allows the same). */
 export const NAME_MAX = 80;
 
+/** Longest name and details a task can have (the database's tasks table allows the same). */
+export const TASK_TITLE_MAX = 500;
+export const TASK_DETAILS_MAX = 10_000;
+
 export const STATUS_LABELS: Record<TaskStatus, string> = {
   todo: 'To do',
   in_progress: 'In progress',

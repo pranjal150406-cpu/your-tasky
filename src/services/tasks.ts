@@ -1,6 +1,7 @@
 // Task storage. Two versions behind one interface:
 // - cloud: the `tasks` table in Supabase (see supabase/schema.sql)
 // - local: this browser's localStorage (the fallback when no keys are set)
+import { TASK_DETAILS_MAX, TASK_TITLE_MAX } from '../constants';
 import type { Priority, Task, TaskInput, TaskStatus } from '../types';
 import { signOutDeletedAccount } from './auth';
 import { newId, read, write } from './storage';
@@ -110,9 +111,24 @@ function toRow(input: Partial<TaskInput>): Partial<TaskRow> {
   return row;
 }
 
+/**
+ * The database refused a task's name or details as too long (its own limit, the same as the window's): in plain words.
+ * (The window stops you at the limit, so this is only a safety net.) Also used by services/teamTasks.ts.
+ */
+export function tooLong(error: { message: string; code?: string }): string | null {
+  if (error.code !== '23514') return null;
+  if (error.message.includes('tasks_title_check')) return `That name is too long: a task’s name can be up to ${TASK_TITLE_MAX} characters.`;
+  if (error.message.includes('tasks_description_check')) {
+    return `Those details are too long: they can be up to ${TASK_DETAILS_MAX.toLocaleString()} characters.`;
+  }
+  return null;
+}
+
 function fail(error: { message: string; code?: string }): never {
   // P0001: one of our own messages from schema.sql, already in plain words.
   if (error.code === 'P0001') throw new Error(error.message);
+  const long = tooLong(error);
+  if (long) throw new Error(long);
   // 23503 = the task points at a user that no longer exists: the account was deleted while still logged in here.
   if (error.code === '23503' && supabase) {
     void signOutDeletedAccount(supabase);

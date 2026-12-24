@@ -5,6 +5,7 @@
 import { REALTIME_SUBSCRIBE_STATES, type RealtimeChannel } from '@supabase/supabase-js';
 import type { ChatLast, Priority, TaskInput, TaskStatus, TeamTask } from '../types';
 import { supabase } from './supabase';
+import { tooLong } from './tasks';
 import { fail as teamFail } from './teams';
 
 type Client = NonNullable<typeof supabase>;
@@ -105,6 +106,8 @@ function toRow(changes: TeamTaskChanges): Record<string, unknown> {
 }
 
 function fail(error: { message: string; code?: string }, client: Client): never {
+  const long = tooLong(error);
+  if (long) throw new Error(long);
   // The function or columns aren't there: schema.sql hasn't been run since Team mode step 3.
   if (error.code === 'PGRST202' || error.code === 'PGRST204' || error.code === '42703' || error.code === '42883') {
     throw new Error('Giving tasks isn’t set up in the database yet. Run supabase/schema.sql again in Supabase’s SQL Editor.');

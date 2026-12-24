@@ -1,6 +1,6 @@
 import { Clock, X } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
-import { PRIORITIES, PRIORITY_LABELS, STATUSES, STATUS_LABELS } from '../constants';
+import { PRIORITIES, PRIORITY_LABELS, STATUSES, STATUS_LABELS, TASK_DETAILS_MAX, TASK_TITLE_MAX } from '../constants';
 import { useNow } from '../hooks/useNow';
 import { teamService } from '../services/teams';
 import type { Priority, Reminder, Task, TaskInput, TaskStatus, Team, TeamMember } from '../types';
@@ -86,6 +86,22 @@ function useMembersOf(teamId: string | null) {
     };
   }, [teamId]);
   return { members, error };
+}
+
+/**
+ * How many characters are left, once it's close to the most the database takes (`near` before it); the box itself
+ * stops there (maxLength), so a long paste is cut there too, and this says why (asked by the user 24 Dec 2026).
+ */
+function CharactersLeft({ length, max, near }: { length: number; max: number; near: number }) {
+  const left = Math.max(0, max - length);
+  if (left > near) return null;
+  return (
+    <span className="field-hint" aria-live="polite">
+      {left === 0
+        ? `That’s the most it can be (${max.toLocaleString()} characters).`
+        : `${left.toLocaleString()} character${left === 1 ? '' : 's'} left`}
+    </span>
+  );
 }
 
 type Quick = 'today' | 'tomorrow' | 'week';
@@ -366,8 +382,10 @@ export default function TaskModal({ task, giveTo, reminders, onClose, onSave, on
               }}
               aria-invalid={titleError}
               autoFocus={!giveTo || Boolean(task)}
+              maxLength={TASK_TITLE_MAX}
             />
             {titleError && <span className="field-error">Please type a title for your task here.</span>}
+            <CharactersLeft length={title.length} max={TASK_TITLE_MAX} near={50} />
           </label>
           <label className="field">
             <span className="label">
@@ -379,7 +397,9 @@ export default function TaskModal({ task, giveTo, reminders, onClose, onSave, on
               rows={3}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
+              maxLength={TASK_DETAILS_MAX}
             />
+            <CharactersLeft length={description.length} max={TASK_DETAILS_MAX} near={500} />
           </label>
 
           {/* Team tasks: the task's files (editing), or files to send with it (giving a new one). */}
