@@ -67,16 +67,21 @@ export default function TeamTaskList({ tasks, userId, now, title, empty, showTea
       ? { id: t.assigneeId ?? 'nobody', name: t.assigneeName ?? (t.assigneeId ? 'Someone' : 'Nobody') }
       : { id: t.ownerId, name: t.ownerName };
   const people = [...new Map(sorted.map((t) => [personOf(t).id, personOf(t).name])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
-  const words = search.trim().toLowerCase();
+  // Each word you search for can be anywhere, in any order: the name, the details, the other person's name (and the
+  // team's, where the cards show it). "cal problem" finds Cal's "Solve the problem set" (Team pages review #7).
+  const words = search.toLowerCase().split(/\s+/).filter(Boolean);
   const passes = (t: TeamTask) => {
-    if (words && ![t.title, t.description, personOf(t).name].some((s) => s.toLowerCase().includes(words))) return false;
+    if (words.length) {
+      const text = [t.title, t.description, personOf(t).name, showTeam ? t.teamName : ''].join('\n').toLowerCase();
+      if (!words.every((w) => text.includes(w))) return false;
+    }
     if (person !== 'any' && personOf(t).id !== person) return false;
     if (priority !== 'any' && t.priority !== priority) return false;
     if (status === 'any') return true;
     const state = teamTaskState(t, now);
     return status === 'waiting' ? isWaiting(state) : state === status;
   };
-  const filtersOn = Boolean(words) || person !== 'any' || status !== 'any' || priority !== 'any';
+  const filtersOn = words.length > 0 || person !== 'any' || status !== 'any' || priority !== 'any';
   const clearFilters = () => {
     setSearch('');
     setPerson('any');
