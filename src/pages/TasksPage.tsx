@@ -781,6 +781,9 @@ export default function TasksPage({ user }: { user: User }) {
                 </h1>
                 <p className="muted">
                   {activeCount === 0 ? 'No open tasks' : `${activeCount} open task${activeCount === 1 ? '' : 's'}`}
+                  {/* "1 task left today" counts only what's due today: the overdue ones are said here (asked by
+                      the user 24 Dec 2026; here, not in the heading, which would wrap on phones). */}
+                  {counts.overdue > 0 && view !== 'overdue' && <span className="heading-overdue"> · {counts.overdue} overdue</span>}
                 </p>
               </>
             )}

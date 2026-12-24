@@ -1285,6 +1285,11 @@ html:not(.reveal-shrink)::view-transition-new(root) {
   letter-spacing: -0.02em;
   line-height: 1.2;
 }
+/* "7 open tasks · 1 overdue" under the heading. */
+.heading-overdue {
+  color: var(--red);
+  font-weight: 600;
+}
 
 .toolbar {
   display: flex;
