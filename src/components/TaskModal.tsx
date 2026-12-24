@@ -470,27 +470,17 @@ export default function TaskModal({ task, giveTo, reminders, onClose, onSave, on
                   {q.label}
                 </button>
               ))}
+              {/* Only the dates go (it sits with the date buttons), also in a new task: what you typed stays
+                  (asked by the user 24 Dec 2026; it used to empty a new task's whole window). */}
               <button
                 type="button"
                 className="chip chip-clear"
-                title={task ? 'Clear the start and due dates' : 'Clear the whole form'}
+                title="Clear the start and due dates"
                 onClick={() => {
                   setStart('');
                   setDue('');
-                  // Editing: only the dates go, so a saved title can't vanish by accident.
-                  if (task) return;
-                  setTitle('');
-                  setDescription('');
-                  setTitleError(false);
-                  setStatus('todo');
-                  setPriority('medium');
-                  setReminderChanges(NO_CHANGES);
                 }}
-                disabled={
-                  task
-                    ? !start && !due
-                    : !title && !description && !start && !due && status === 'todo' && priority === 'medium' && !reminderChanges.add.length
-                }
+                disabled={!start && !due}
               >
                 Clear
               </button>
