@@ -1,5 +1,6 @@
 import { Crown, Info, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { useCloseRef, type CloseRef } from '../hooks/useBackCloses';
 import { useScrollLock } from '../hooks/useScrollLock';
 import { teamService } from '../services/teams';
 import type { Team, TeamMember } from '../types';
@@ -13,6 +14,8 @@ interface Props {
   onClose: () => void;
   /** After the hand-over: reload the teams (you're a member now). */
   onDone: () => Promise<void>;
+  /** Gets the window's close (true: it closed), for Back (see useBackCloses: the team page closes it when Back is pressed). */
+  closeRef?: CloseRef;
 }
 
 /**
@@ -20,12 +23,19 @@ interface Props {
  * Rename / Delete, and every task given in the team. You stay in the team as a member.
  * Opened from the "Team owner" box on the team page (decided 18 Dec 2026: one button, in one place).
  */
-export default function HandOverModal({ team, members, onClose, onDone }: Props) {
+export default function HandOverModal({ team, members, onClose, onDone, closeRef }: Props) {
   useScrollLock(); // the page behind the window doesn't scroll
   const [pick, setPick] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const chosen = members.find((m) => m.userId === pick);
+
+  // Back: closes it, except while it's handing over (it closes by itself once that's done).
+  useCloseRef(closeRef, () => {
+    if (saving) return false;
+    onClose();
+    return true;
+  });
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !saving && onClose();

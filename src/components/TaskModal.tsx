@@ -1,10 +1,11 @@
 import { Clock, X } from 'lucide-react';
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { PRIORITIES, PRIORITY_LABELS, STATUSES, STATUS_LABELS, TASK_DETAILS_MAX, TASK_TITLE_MAX } from '../constants';
 import { useNow } from '../hooks/useNow';
 import { teamService } from '../services/teams';
 import type { Priority, Reminder, Task, TaskInput, TaskStatus, Team, TeamMember } from '../types';
 import { atHour, formatDateTime, fromInputValue, toInputValue } from '../utils/dates';
+import { useCloseRef, type CloseRef } from '../hooks/useBackCloses';
 import { useClosing } from '../hooks/useClosing';
 import { useScrollLock } from '../hooks/useScrollLock';
 import { NO_CHANGES, WindowReminders, type AddToAll, type ReminderChanges } from './Reminders';
@@ -63,7 +64,7 @@ interface Props {
    * Gets the window's "close, but ask first if something was typed" (true: it closed), for Back (see useBackCloses:
    * the page closes the window when Back is pressed).
    */
-  closeRef?: RefObject<(() => boolean) | null>;
+  closeRef?: CloseRef;
 }
 
 /** A team's members (the owner can't give tasks to themselves). Loaded when the window opens or the team changes. */
@@ -197,15 +198,7 @@ export default function TaskModal({ task, giveTo, reminders, onClose, onSave, on
     close();
     return true;
   }
-  useEffect(() => {
-    if (closeRef) closeRef.current = requestClose;
-  });
-  useEffect(
-    () => () => {
-      if (closeRef) closeRef.current = null; // closed: nothing to ask any more
-    },
-    [closeRef],
-  );
+  useCloseRef(closeRef, requestClose);
 
   // A task is marked done with the tick on its card, so "Done" only shows here for a task that's
   // already done (to see it, or to undo it). A new task can't be done yet.

@@ -4,6 +4,7 @@ import { MEMBER_STATUSES, PRIORITY_LABELS, STATUS_LABELS } from '../constants';
 import type { TaskStatus, TeamTask, User } from '../types';
 import { formatDateTime } from '../utils/dates';
 import { teamTaskState } from '../utils/teamTasks';
+import { useCloseRef, type CloseRef } from '../hooks/useBackCloses';
 import { useScrollLock } from '../hooks/useScrollLock';
 import TaskFiles from './TaskFiles';
 
@@ -14,6 +15,8 @@ interface Props {
   onClose: () => void;
   /** Saves a new status straight away. */
   onStatus: (status: TaskStatus) => Promise<void>;
+  /** Gets the window's close (true: it closed), for Back (see useBackCloses: the page closes it when Back is pressed). */
+  closeRef?: CloseRef;
 }
 
 /**
@@ -21,12 +24,17 @@ interface Props {
  * They can't change the details, only move it along: To do → In progress → Submitted (and take a
  * submission back while the owner hasn't checked it). Only the owner marks it Done.
  */
-export default function TeamTaskDetails({ task, user, now, onClose, onStatus }: Props) {
+export default function TeamTaskDetails({ task, user, now, onClose, onStatus, closeRef }: Props) {
   useScrollLock(); // the page behind the window doesn't scroll
   const [saving, setSaving] = useState<TaskStatus | null>(null);
   const [error, setError] = useState('');
   const state = teamTaskState(task, now);
   const done = task.status === 'done';
+
+  useCloseRef(closeRef, () => {
+    onClose();
+    return true;
+  });
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();

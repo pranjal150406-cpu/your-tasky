@@ -339,6 +339,20 @@ export default function TasksPage({ user }: { user: User }) {
     setSidebarOpen(false);
     return true;
   });
+  // Team mode's windows too (Team pages review #1): giving or editing a task, a member's task, and New team.
+  // Opened over a task's chat, Back closes the window and leaves the chat open.
+  const closeTeamWindow = useRef<(() => boolean) | null>(null);
+  useBackCloses('teamWindow', teamWindow !== null, () => {
+    if (closeTeamWindow.current) return closeTeamWindow.current();
+    setTeamWindow(null);
+    return true;
+  });
+  const closeNewTeam = useRef<(() => boolean) | null>(null);
+  useBackCloses('newTeam', newTeamOpen, () => {
+    if (closeNewTeam.current) return closeNewTeam.current();
+    setNewTeamOpen(false);
+    return true;
+  });
 
   useEffect(() => {
     localStorage.setItem(COLLAPSED_KEY, sidebarCollapsed ? '1' : '0');
@@ -351,12 +365,13 @@ export default function TasksPage({ user }: { user: User }) {
   const openNotification = (n: AppNotification) => {
     const target = targetOf(n);
     if (!target) return;
-    // The phone menu or the task's window was open: the new page takes its step in the history (useBackCloses),
+    // The phone menu or a window was open: the new page takes its step in the history (useBackCloses),
     // so Back from there doesn't bring them back.
-    const replace = sidebarOpen || modalTask !== null;
+    const replace = sidebarOpen || modalTask !== null || teamWindow !== null || newTeamOpen;
     setSidebarOpen(false);
     setModalTask(null);
     setTeamWindow(null);
+    setNewTeamOpen(false);
     switch (target.to) {
       case 'chat':
         navigate(`/team/${target.teamId}?chat=${target.taskId}`, { replace, state: { chatOpened: true } satisfies ChatState });
@@ -1241,6 +1256,7 @@ export default function TasksPage({ user }: { user: User }) {
         <TaskModal
           task={null}
           giveTo={{ teams: ownedTeams, teamId: teamWindow.teamId }}
+          closeRef={closeTeamWindow}
           onClose={() => setTeamWindow(null)}
           onSave={async (input, choice) => {
             const id = await give(choice!.teamId, choice!.assigneeId, input);
@@ -1261,6 +1277,7 @@ export default function TasksPage({ user }: { user: User }) {
             fileShare: windowTask.fileShare,
           }}
           files={<TaskFiles task={windowTask} user={user} />}
+          closeRef={closeTeamWindow}
           onClose={() => setTeamWindow(null)}
           onSave={(input, choice) => updateTeamTask(windowTask.id, teamChanges(teamWindow.opened, input, choice))}
           onDelete={() => void reportTeam(deleteTeamTask(windowTask))}
@@ -1271,6 +1288,7 @@ export default function TasksPage({ user }: { user: User }) {
           task={windowTask}
           user={user}
           now={now}
+          closeRef={closeTeamWindow}
           onClose={() => setTeamWindow(null)}
           onStatus={(status) => updateTeamTask(windowTask.id, { status })}
         />
@@ -1349,8 +1367,11 @@ export default function TasksPage({ user }: { user: User }) {
           onSave={async (name) => {
             const id = await teamService!.create(name);
             await reloadTeams();
-            navigate(`/team/${id}`);
+            // In the place of the window's step in the history (useBackCloses): Back from the new team goes where
+            // you made it from, not to a step that only closes a window that's already gone.
+            navigate(`/team/${id}`, { replace: true });
           }}
+          closeRef={closeNewTeam}
           onClose={() => setNewTeamOpen(false)}
         />
       )}

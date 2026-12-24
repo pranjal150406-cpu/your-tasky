@@ -1,9 +1,34 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type RefObject } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
+
+/** How a window closes when Back is pressed: true when it closed, false when it stays open (it asked, and was kept). */
+export type CloseRef = RefObject<(() => boolean) | null>;
+
+/**
+ * A window tells whoever opened it how to close it (asking first, if it needs to), for Back: the opener's
+ * useBackCloses calls `closeRef.current()`. Emptied once the window is gone.
+ */
+export function useCloseRef(closeRef: CloseRef | undefined, requestClose: () => boolean) {
+  useEffect(() => {
+    if (closeRef) closeRef.current = requestClose;
+  });
+  useEffect(
+    () => () => {
+      if (closeRef) closeRef.current = null; // closed: nothing to ask any more
+    },
+    [closeRef],
+  );
+}
 
 type Marks = Record<string, unknown> | null;
 /** We asked for our step, and it hasn't landed yet. */
 const ADDING = 'adding';
+/**
+ * The history entry one of these is going Back from (its step closed with a button), until that has landed. Another
+ * one opening at the same moment (the phone menu's "New team": the menu closes, the window opens) waits for it, then
+ * adds its own step: both at once would trip over each other, and Back would leave the page.
+ */
+let goingBack: string | null = null;
 
 /**
  * Lets Back (the phone's back button or gesture, or the browser's) close something that covers the page, like a
@@ -34,6 +59,7 @@ export function useBackCloses(mark: string, open: boolean, onBack: () => boolean
     const here = { pathname: location.pathname, search: location.search, hash: location.hash };
     const others = Object.fromEntries(Object.entries(state ?? {}).filter(([k]) => k !== mark));
     if (leaving.current !== location.key) leaving.current = null;
+    if (goingBack && goingBack !== location.key) goingBack = null; // it has landed
     if (open && marked) {
       if (ours.current === ADDING) ours.current = location.key; // our step has landed
       return;
@@ -45,6 +71,7 @@ export function useBackCloses(mark: string, open: boolean, onBack: () => boolean
         if (onBackRef.current()) return;
       }
       if (ours.current === ADDING) return; // asked already (React runs effects twice while developing)
+      if (goingBack === location.key) return; // another one's step is going: this runs again once it's gone
       ours.current = ADDING;
       // Coming back to this step (the window closed), the browser would put the page back where it was now: but
       // it can't move while the window is open, and something may have started moving it since (a new task's
@@ -60,8 +87,10 @@ export function useBackCloses(mark: string, open: boolean, onBack: () => boolean
       ours.current = null;
       if (leaving.current === location.key) return;
       leaving.current = location.key;
-      if (((window.history.state as { idx?: number } | null)?.idx ?? 0) > 0) navigate(-1);
-      else navigate(here, { replace: true, state: Object.keys(others).length ? others : null }); // nothing under it
+      if (((window.history.state as { idx?: number } | null)?.idx ?? 0) > 0) {
+        goingBack = location.key;
+        navigate(-1);
+      } else navigate(here, { replace: true, state: Object.keys(others).length ? others : null }); // nothing under it
       return;
     }
     // Closed, and our step gone (or replaced by another page's). (Still ADDING: it's on its way, and goes once it lands.)

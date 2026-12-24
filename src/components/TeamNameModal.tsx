@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { TEAM_NAME_MAX } from '../services/teams';
 import { hasFinePointer, shake } from '../utils/dom';
 import FieldMessage from './FieldMessage';
+import { useCloseRef, type CloseRef } from '../hooks/useBackCloses';
 import { useScrollLock } from '../hooks/useScrollLock';
 
 interface Props {
@@ -11,10 +12,12 @@ interface Props {
   /** Saves the name. Throws to show an error in the window. */
   onSave: (name: string) => Promise<void>;
   onClose: () => void;
+  /** Gets the window's close (true: it closed), for Back (see useBackCloses: the page closes it when Back is pressed). */
+  closeRef?: CloseRef;
 }
 
 /** "New team" and "Rename team": one box for the team's name. */
-export default function TeamNameModal({ initialName, onSave, onClose }: Props) {
+export default function TeamNameModal({ initialName, onSave, onClose, closeRef }: Props) {
   useScrollLock(); // the page behind the window doesn't scroll
   const renaming = initialName !== undefined;
   const [name, setName] = useState(initialName ?? '');
@@ -27,6 +30,13 @@ export default function TeamNameModal({ initialName, onSave, onClose }: Props) {
     // With a mouse, start in the box (on phones this would pop the keyboard over the window).
     if (hasFinePointer()) inputRef.current?.select();
   }, []);
+
+  // Back: closes it, except while it's saving (it closes by itself once that's done).
+  useCloseRef(closeRef, () => {
+    if (saving) return false;
+    onClose();
+    return true;
+  });
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();

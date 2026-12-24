@@ -1,6 +1,7 @@
 import { ArrowRight, Check, Copy, Crown, Link2, LogOut, MessageCircle, Pencil, RefreshCw, Share2, Trash2, X } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { useBackCloses } from '../hooks/useBackCloses';
 import { useOnline } from '../hooks/usePresence';
 import { useTeamDetails } from '../hooks/useTeams';
 import { taskFileService } from '../services/taskFiles';
@@ -46,6 +47,20 @@ export default function TeamPage({ user, team, onTeamsChanged, onChatWith, tasks
   const online = useOnline([team.ownerId, ...shown.map((m) => m.userId)]);
   const ownerOnline = online.has(team.ownerId);
   const [chatting, setChatting] = useState<string | null>(null); // a chat on its way to opening
+  // Back (the phone's back button or gesture) closes the Hand over or Rename window, not the page under it
+  // (Team pages review #1). The window may stay open (it's saving): then it says so.
+  const closeHandOver = useRef<(() => boolean) | null>(null);
+  const closeRename = useRef<(() => boolean) | null>(null);
+  useBackCloses('handOver', handingOver, () => {
+    if (closeHandOver.current) return closeHandOver.current();
+    setHandingOver(false);
+    return true;
+  });
+  useBackCloses('renameTeam', renaming, () => {
+    if (closeRename.current) return closeRename.current();
+    setRenaming(false);
+    return true;
+  });
 
   async function chatWith(userId: string) {
     setChatting(userId);
@@ -231,6 +246,7 @@ export default function TeamPage({ user, team, onTeamsChanged, onChatWith, tasks
         <HandOverModal
           team={team}
           members={others}
+          closeRef={closeHandOver}
           onClose={() => setHandingOver(false)}
           onDone={async () => {
             await onTeamsChanged(); // you're a member now: the page redraws as a member's
@@ -242,6 +258,7 @@ export default function TeamPage({ user, team, onTeamsChanged, onChatWith, tasks
       {renaming && (
         <TeamNameModal
           initialName={team.name}
+          closeRef={closeRename}
           onSave={async (name) => {
             await teamService!.rename(team.id, name);
             await onTeamsChanged();
