@@ -1,0 +1,253 @@
+# How Your Tasky is built
+
+A beginner-friendly tour of the app: what each part does, where it lives, and how the parts work together.
+
+Written in December 2026. The links point at exact lines, and those can drift a little as the code changes: if a link lands a few lines off, the thing it names is close by.
+
+## 1. The big picture: a restaurant
+
+Think of Your Tasky as a restaurant:
+
+| In the restaurant | In Your Tasky | Where in the code |
+|---|---|---|
+| The dining room: tables and menus you see | The screens and buttons | [src/pages/](src/pages/), [src/components/](src/components/) |
+| The waiter's notepad: what's on your table right now | What the app remembers while it's open | [src/hooks/](src/hooks/), [src/context/](src/context/) |
+| The waiters, the only staff allowed into the kitchen | The code that talks to the outside | [src/services/](src/services/) |
+| The doorman who checks your membership card | Logging in | Supabase Auth |
+| The kitchen and pantry | The database where everything is kept | Supabase (Postgres) |
+| The house rules on the kitchen wall ("only serve each guest their own order") | Tables and safety rules | [supabase/schema.sql](supabase/schema.sql) |
+| The kitchen loudspeaker ("your teammate just handed in a task!") | Live updates | Supabase Realtime |
+| The building the restaurant rents | Where the website lives | Vercel |
+| A buzzer that still goes off after you've left | Pop-ups while the app is closed | [api/push.ts](api/push.ts) + [public/sw.js](public/sw.js) |
+
+There's one extra case. If no kitchen is connected (no Supabase keys in .env.local), the waiters write orders in their own notebook instead: the browser's localStorage. That's "browser-only mode".
+
+**The key idea: each layer only talks to the layer next to it.** Screens never talk to the database. They ask hooks, hooks ask services, and services ask Supabase. If you ever change kitchens, only the waiters need retraining.
+
+## 2. Tech stack
+
+| Tool | What it does here |
+|---|---|
+| **React 19** | Builds the screen out of small pieces called components. When data changes, React redraws only what changed. |
+| **TypeScript** | JavaScript with labels on data ("a Task has a title, a status…"). It catches mistakes before the app runs. |
+| **Vite** | `npm run dev` runs the app on your computer and reloads it when you save. `npm run build` packs it into dist/ for the web. |
+| **React Router** | Reads the address bar and picks what to show: `/` for Personal, `/team/...` for Team mode, `/settings`, `/join/<code>` for invites. |
+| **Plain CSS** | All the styling is in one file, [styles.css](src/styles.css), including light/dark and the teal Team colours. |
+| **lucide-react** | The icons. |
+| **Supabase** | A ready-made backend: **Auth** (email, Google, guest), **Postgres database**, **Storage** (uploaded files) and **Realtime** (live updates, green online dots). The app reaches it through the `@supabase/supabase-js` library. |
+| **pg_cron + pg_net** | Two add-ons inside the database. pg_cron is a clock that runs a job every minute (reminders, "due soon"). pg_net lets the database call a web address (the pop-up sender). |
+| **Vercel** | Hosts the website. Each push to `main` on GitHub rebuilds it and puts it live on your-tasky.vercel.app. It also runs api/push.ts as a small server function. |
+| **web-push** | The library api/push.ts uses to sign and lock pop-up messages. |
+| **PWA (service worker + manifest)** | Lets you install the app on a phone's home screen, and shows pop-ups when the app is closed. |
+
+## 3. Folder by folder
+
+**The top level**
+- [index.html](index.html): the one HTML page. It's nearly empty, and React fills in `<div id="root">`. A tiny script also picks the right colours before anything shows.
+- [package.json](package.json): the list of libraries plus the `dev` and `build` commands.
+- [vercel.json](vercel.json): one rule. Every address except `/api/...` goes to index.html, so React Router can handle it.
+- .env.local: your private settings (Supabase address and key, push keys). Git never saves it. [.env.example](.env.example) shows the names.
+- [README.md](README.md) has the setup steps, and [ROADMAP.md](ROADMAP.md) has the plan and what's done.
+- dist/ and node_modules/ are made by tools. Never edit them.
+
+**[src/](src/): the app itself**
+- [main.tsx](src/main.tsx): the front door. It starts React and wraps the app in Theme, Auth and Router. These "providers" are things every page can reach.
+- [App.tsx](src/App.tsx): the traffic controller. It lists the addresses and which page each one shows. If you're not logged in, you go to the login page.
+- [types.ts](src/types.ts) describes the shape of the data (Task, Team, User…). [constants.ts](src/constants.ts) holds fixed values like labels and the 500-character name limit.
+
+**[src/pages/](src/pages/): whole screens**
+- [TasksPage.tsx](src/pages/TasksPage.tsx) is **the most important file** (about 1,360 lines). After login, almost everything is drawn here: Personal tasks, Team pages, Chats and Settings. It's one page on purpose: switching between Personal and Team keeps the sidebar and the loaded tasks.
+- The other pages: [AuthPage.tsx](src/pages/AuthPage.tsx) (log in / sign up), [JoinPage.tsx](src/pages/JoinPage.tsx) (invite links), and the forgot-password and reset-password pages.
+
+**[src/components/](src/components/): the pieces screens are made of**
+- [TaskModal.tsx](src/components/TaskModal.tsx) is the "New task / Edit task" window. [TaskItem.tsx](src/components/TaskItem.tsx) is one personal task card. TeamTaskItem and TeamTaskList are the Team versions.
+- Also: Sidebar, ModeSwitch (the Personal/Team switch), TeamPage, ChatPage + ChatView, NotificationBell, SettingsPage, Reminders, and Toast (the Undo note at the bottom).
+
+**[src/hooks/](src/hooks/): the memory and behaviour behind the screens**
+
+A hook is a reusable bundle of "remember this, and here's how to change it."
+- [useTasks.ts](src/hooks/useTasks.ts) holds your personal task list, loads it, and offers `createTask`, `updateTask` and `deleteTasks`.
+- useTeams, useTeamTasks, useTaskChat, useDmChats, useNotifications and useReminders do the same job for the other features.
+- Some only help the screen: useClosing (windows fade out), useListMotion (cards slide), useUndoDelete, useBackCloses (the phone's Back button closes a window).
+
+**[src/context/](src/context/): things the whole app shares**
+- AuthContext knows who is logged in. ThemeContext knows light or dark.
+
+**[src/services/](src/services/): the only code that talks to the outside**
+- [supabase.ts](src/services/supabase.ts) opens the one connection to Supabase. If there are no keys, it's `null` and the app uses browser-only mode.
+- [tasks.ts](src/services/tasks.ts) saves and loads personal tasks. It has two versions with the same functions, one for the cloud and one for localStorage.
+- The rest, one per feature:
+  - auth.ts: log in, Google, guest, password, delete account
+  - teams.ts and teamTasks.ts
+  - taskChat.ts and dmChat.ts: chats
+  - taskFiles.ts and fileUploads.ts: files
+  - notifications.ts, reminders.ts
+  - presence.ts: the green online dots
+  - push.ts, install.ts
+  - storage.ts: a tiny wrapper around localStorage
+
+**[src/utils/](src/utils/): small helper functions that remember nothing**
+- [taskFilters.ts](src/utils/taskFilters.ts) decides which list a task belongs to (Today, Upcoming, Overdue…) and sorts tasks. dates.ts writes dates in friendly words. Fun ones: confetti.ts and circleReveal.ts (the theme-switch animation).
+
+**[api/push.ts](api/push.ts)**: the only server code in the project. It's a Vercel Function: the database tells it "send this pop-up", and it passes the message to Google, Apple and the others.
+
+**[public/](public/)**: copied to the website as-is. sw.js is the service worker: it shows pop-ups and opens the app when you tap one. manifest.webmanifest and icons/ give the name and icon for "Add to Home Screen".
+
+**[supabase/schema.sql](supabase/schema.sql)**: the whole database in one file (about 4,700 lines): tables, rules, automatic actions and functions. You run it in Supabase's SQL Editor, and running it again is safe.
+
+**[scripts/chat-lines.mjs](scripts/chat-lines.mjs)**: a small tool that made a line pattern for the chat list. It isn't part of the running app.
+
+## 4. The database (schema.sql)
+
+A **table** is like a spreadsheet, with rows and columns. Most tables have a column that **points at a row in another table**. For example, `tasks.user_id` points at the account that owns the task.
+
+Two phrases come up a lot:
+- **`on delete cascade`** means "if the thing I point at is deleted, delete me too." Delete an account, and its tasks go with it.
+- **`on delete set null`** means "keep me, but forget who it was." A chat message stays after its sender deletes their account.
+
+Here's every table as a family tree. An indented table belongs to the one above it:
+
+```
+auth.users                 every account (made by Supabase itself, not by schema.sql)
+│
+├─ profiles                the name teammates see (filled in automatically)
+│
+├─ teams                   owner_id → the account that owns it
+│  ├─ team_members         who is in which team
+│  └─ team_invites         the team's one invite code
+│
+├─ tasks                   user_id → owner;  team_id → teams (empty = personal)
+│  │                       assignee_id → who must do it (team tasks only)
+│  ├─ task_messages        the task's chat
+│  │  └─ task_message_reactions
+│  ├─ task_chat_reads      how far each person has read (unread counts, ✓✓)
+│  ├─ task_chat_shares     "let the new person see the old chat"
+│  ├─ task_files           info about uploaded files (the files sit in Storage)
+│  ├─ task_reminders       ⏰ reminders
+│  └─ task_hides           "remove from my list" for done team tasks
+│
+├─ dm_chats                a personal chat between two people (user_a, user_b)
+│  ├─ dm_messages
+│  │  ├─ dm_message_reactions
+│  │  └─ dm_message_hides  "delete for me"
+│  ├─ dm_files
+│  └─ dm_reads
+│
+├─ notifications           the bell; can point at a team, a task or a chat
+├─ notification_settings   which kinds of bell notification you switched off
+├─ chat_settings           "show when I've read messages"
+└─ push_devices            each phone or computer that gets pop-ups
+
+push_sender                one row: the address of api/push.ts and its password
+```
+
+**The most important table is `tasks`, and it holds both kinds of task.** The columns decide which kind a row is:
+
+| title | user_id (owner) | team_id | assignee_id | What it is |
+|---|---|---|---|---|
+| Buy milk | you | empty | empty | your personal task |
+| Clean kitchen | Bea | Flat chores | you | a task Bea gave you in her team |
+
+Its other columns are:
+- `title` (1–500 characters) and `description`
+- `status`: todo, in_progress, submitted or done
+- `priority`: low, medium or high
+- `start_date` and `due_date`
+- automatic times: `created_at`, `completed_at`, `submitted_at`, `updated_at`
+
+Besides tables, schema.sql holds four other kinds of thing:
+1. **Rules (Row Level Security).** Each row has its own bouncer. For tasks the rule is: "you can read a task if you own it, or if it was given to you and you're still in that team" ([schema.sql:650](supabase/schema.sql#L650)). The database checks this itself, so even someone who edits the app's code in their browser gets refused.
+2. **Triggers.** These run by themselves whenever a row changes. For example, `tasks_set_timestamps` ([schema.sql:30](supabase/schema.sql#L30)) stamps the times so every device agrees. Others create bell notifications or send live updates.
+3. **Functions the app calls by name**, called RPCs. They work like ready-made orders: `create_team`, `join_team`, `team_tasks`, `send_task_message`, `my_notifications`… Most team and chat features use these instead of reading tables directly, so all the checks stay in one place.
+4. **Storage and timed jobs.** The `task-files` bucket holds the actual files, and pg_cron runs a job every minute.
+
+## 5. One action, end to end: adding a task
+
+Let's follow "Buy milk, due tomorrow" from the click back to the screen.
+
+**On the screen**
+1. You click **+ New task** ([TasksPage.tsx:879](src/pages/TasksPage.tsx#L879)) or press **N** ([TasksPage.tsx:654](src/pages/TasksPage.tsx#L654)). That sets `modalTask` to `'new'`. React notices the change and draws the TaskModal window ([TasksPage.tsx:1197](src/pages/TasksPage.tsx#L1197)).
+2. You type. The window keeps your text in its own memory (`useState`). Nothing has gone to the database yet.
+3. You press **Save**, and `submit()` runs ([TaskModal.tsx:236](src/components/TaskModal.tsx#L236)). It checks three things: the name isn't empty, the due date isn't before the start date, and no reminder time is in the past. If all is well, Save greys out so you can't save twice. Then it calls `onSave` with a tidy object: `{ title: 'Buy milk', status: 'todo', priority: 'medium', dueDate: … }`.
+
+**In the memory layer**
+4. TasksPage gave the window that `onSave` function ([TasksPage.tsx:1218](src/pages/TasksPage.tsx#L1218)). For a new task, it gets the card animation ready, then calls `createTask(input)`.
+5. `createTask` lives in [useTasks.ts:80](src/hooks/useTasks.ts#L80). It notes "a save is on its way", so a background reload can't hide your new task for a moment. Then it asks the service to save it.
+
+**The waiter walks to the kitchen**
+6. `taskService.create` runs ([tasks.ts:158](src/services/tasks.ts#L158)). It's the cloud version because your Supabase keys exist; that choice is made once, at [tasks.ts:181](src/services/tasks.ts#L181). It renames the fields to the database's style (`dueDate` becomes `due_date`), then runs:
+   ```ts
+   client.from('tasks').insert(row).select().single()
+   ```
+   In words: "add this row to tasks, then send me back the saved row."
+7. supabase-js turns that into a web request (`POST …supabase.co/rest/v1/tasks`). It attaches your login token, which proves who you are.
+
+**In the kitchen (Supabase)**
+8. Supabase reads the token and knows it's you. Then the database:
+   - gives the task a new random `id`, and sets `user_id` to you (`default auth.uid()`)
+   - checks the house rules: the title is 1–500 characters, the status and priority are allowed values, and you may only add tasks for yourself (team tasks only in a team you own; [schema.sql:658](supabase/schema.sql#L658))
+   - runs the trigger that stamps `created_at` and `updated_at`
+   - saves the row and sends it back
+
+**Back to the screen**
+9. The service turns the row back into the app's shape (`fromRow`, [tasks.ts:89](src/services/tasks.ts#L89)). The hook adds it to the list: `setTasks(prev => [...prev, task])`.
+10. Any reminders you set are saved next. Then the window fades out.
+11. The list changed, so React redraws the page. TasksPage keeps only the tasks for the list you're on (Today, Upcoming…), sorts them ([TasksPage.tsx:640](src/pages/TasksPage.tsx#L640)), and draws one TaskItem card for each.
+12. `landed()` ([TasksPage.tsx:697](src/pages/TasksPage.tsx#L697)) finishes the job:
+    - If the task shows on this list, its card glows and the page scrolls to it.
+    - If it doesn't (you're on Today and it's due tomorrow), a note says "Added to Upcoming (due …)" with a **Show** button.
+
+**If something goes wrong:** `fail()` ([tasks.ts:129](src/services/tasks.ts#L129)) turns database error codes into plain words, like "Can't reach the server…". The error travels back up to the window, which shows it and turns Save back on. Your typed text is still there.
+
+**Your other devices:** personal tasks aren't sent live. Your phone sees the new task the next time it reloads the list, when you switch back to the app or once a minute. Team tasks and chats are different: the database announces changes over Realtime, so other people see them right away.
+
+**Browser-only mode:** with no keys, step 6 uses the local version instead. It adds the task to localStorage (under the key `tm.tasks`), and the kitchen is never visited.
+
+## 6. How the parts connect
+
+```
+┌───────────────────────────────┐
+│  VERCEL  (the building)       │
+│  hosts the website files      │
+└───────────────┬───────────────┘
+                │  your browser downloads the app
+                ▼
+┌───────────────────────────────┐
+│  YOUR BROWSER / PHONE         │
+│                               │
+│  pages/ + components/         │  ← what you see and click
+│          │       ▲            │
+│          ▼       │            │
+│  hooks/ + context/            │  ← what the app remembers
+│          │       ▲            │
+│          ▼       │            │
+│  services/                    │  ← the only code that talks outside
+└──────────┬───────▲────────────┘
+           │       │
+    asks   │       │  answers, and live news (Realtime)
+  (HTTPS)  │       │
+           ▼       │
+┌──────────────────┴────────────┐
+│  SUPABASE  (the kitchen)      │
+│  Auth       who you are       │
+│  Database   tables + rules    │
+│  Storage    uploaded files    │
+│  Realtime   live updates      │
+│  pg_cron    every-minute jobs │
+└───────────────────────────────┘
+```
+
+Pop-ups with the app closed (the buzzer) take a different road:
+
+```
+something new for the bell (a hand-in, a chat message, a reminder…)
+        │   the database calls out (pg_net)
+        ▼
+Vercel: api/push.ts        signs and locks the message
+        │
+        ▼
+Push service               Google, Apple, Mozilla or Microsoft
+        │                  wakes your device, even with the app closed
+        ▼
+public/sw.js               shows the pop-up; tapping it opens the app
+```
