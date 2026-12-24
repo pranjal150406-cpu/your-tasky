@@ -31,22 +31,34 @@ export default function TeamNameModal({ initialName, onSave, onClose, closeRef }
     if (hasFinePointer()) inputRef.current?.select();
   }, []);
 
-  // Back: closes it, except while it's saving (it closes by itself once that's done).
-  useCloseRef(closeRef, () => {
-    if (saving) return false;
-    onClose();
-    return true;
-  });
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
-
   const trimmed = name.trim();
   const nameError = trimmed ? '' : 'Please give your team a name.';
   const shownError = submitted ? nameError : '';
+
+  /**
+   * ✕, Cancel, Esc, a tap outside, Back: a name typed in it would be lost, so it asks first, like the task window
+   * (Team pages review #10). True: it closed. While the name is saving it stays (it closes by itself once saved).
+   */
+  function requestClose(): boolean {
+    if (saving) return false;
+    const changed = renaming ? trimmed !== initialName && trimmed !== '' : trimmed !== '';
+    const question = renaming
+      ? `Discard the new name?\n\nThe team stays “${initialName}”.`
+      : 'Discard this team?\n\nThe name you’ve typed will be lost.';
+    if (changed && !window.confirm(question)) return false;
+    onClose();
+    return true;
+  }
+  useCloseRef(closeRef, requestClose);
+  const requestCloseRef = useRef(requestClose);
+  useEffect(() => {
+    requestCloseRef.current = requestClose;
+  });
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && requestCloseRef.current();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   async function submit() {
     setSubmitted(true);
@@ -68,7 +80,7 @@ export default function TeamNameModal({ initialName, onSave, onClose, closeRef }
   }
 
   return (
-    <div className="modal-overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="modal-overlay" onMouseDown={(e) => e.target === e.currentTarget && requestClose()}>
       <form
         className="modal modal-narrow"
         role="dialog"
@@ -85,7 +97,7 @@ export default function TeamNameModal({ initialName, onSave, onClose, closeRef }
             <UsersRound size={18} />
             <span>{renaming ? 'Rename team' : 'New team'}</span>
           </h2>
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close">
+          <button type="button" className="icon-btn" onClick={requestClose} aria-label="Close" disabled={saving}>
             <X size={18} />
           </button>
         </header>
@@ -125,7 +137,7 @@ export default function TeamNameModal({ initialName, onSave, onClose, closeRef }
 
         <footer className="modal-footer">
           <span className="spacer" />
-          <button type="button" className="btn btn-ghost" onClick={onClose}>
+          <button type="button" className="btn btn-ghost" onClick={requestClose} disabled={saving}>
             Cancel
           </button>
           <button type="submit" className="btn btn-primary" disabled={saving}>
