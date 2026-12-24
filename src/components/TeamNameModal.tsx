@@ -4,6 +4,7 @@ import { TEAM_NAME_MAX } from '../services/teams';
 import { hasFinePointer, shake } from '../utils/dom';
 import FieldMessage from './FieldMessage';
 import { useCloseRef, type CloseRef } from '../hooks/useBackCloses';
+import { useClosing } from '../hooks/useClosing';
 import { useScrollLock } from '../hooks/useScrollLock';
 
 interface Props {
@@ -25,6 +26,8 @@ export default function TeamNameModal({ initialName, onSave, onClose, closeRef }
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
+  // It fades and slides down, then goes (Team pages review #8, like the task window).
+  const { closing, close } = useClosing(onClose);
 
   useEffect(() => {
     // With a mouse, start in the box (on phones this would pop the keyboard over the window).
@@ -40,13 +43,14 @@ export default function TeamNameModal({ initialName, onSave, onClose, closeRef }
    * (Team pages review #10). True: it closed. While the name is saving it stays (it closes by itself once saved).
    */
   function requestClose(): boolean {
+    if (closing) return true; // closing already (saved, say): nothing to ask
     if (saving) return false;
     const changed = renaming ? trimmed !== initialName && trimmed !== '' : trimmed !== '';
     const question = renaming
       ? `Discard the new name?\n\nThe team stays “${initialName}”.`
       : 'Discard this team?\n\nThe name you’ve typed will be lost.';
     if (changed && !window.confirm(question)) return false;
-    onClose();
+    close();
     return true;
   }
   useCloseRef(closeRef, requestClose);
@@ -67,12 +71,12 @@ export default function TeamNameModal({ initialName, onSave, onClose, closeRef }
       inputRef.current?.focus();
       return;
     }
-    if (renaming && trimmed === initialName) return onClose(); // nothing changed
+    if (renaming && trimmed === initialName) return close(); // nothing changed
     setError('');
     setSaving(true);
     try {
       await onSave(trimmed);
-      onClose();
+      close();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Something went wrong.');
       setSaving(false);
@@ -80,7 +84,7 @@ export default function TeamNameModal({ initialName, onSave, onClose, closeRef }
   }
 
   return (
-    <div className="modal-overlay" onMouseDown={(e) => e.target === e.currentTarget && requestClose()}>
+    <div className={`modal-overlay ${closing ? 'closing' : ''}`} onMouseDown={(e) => e.target === e.currentTarget && requestClose()}>
       <form
         className="modal modal-narrow"
         role="dialog"
@@ -89,7 +93,7 @@ export default function TeamNameModal({ initialName, onSave, onClose, closeRef }
         noValidate
         onSubmit={(e) => {
           e.preventDefault();
-          if (!saving) void submit();
+          if (!saving && !closing) void submit();
         }}
       >
         <header className="modal-header">

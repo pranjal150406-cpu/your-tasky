@@ -1,6 +1,7 @@
 import { Crown, Info, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useCloseRef, type CloseRef } from '../hooks/useBackCloses';
+import { useClosing } from '../hooks/useClosing';
 import { useScrollLock } from '../hooks/useScrollLock';
 import { teamService } from '../services/teams';
 import type { Team, TeamMember } from '../types';
@@ -30,27 +31,30 @@ export default function HandOverModal({ team, members, onClose, onDone, closeRef
   const [error, setError] = useState('');
   const chosen = members.find((m) => m.userId === pick);
 
-  // Back: closes it, except while it's handing over (it closes by itself once that's done).
-  useCloseRef(closeRef, () => {
+  // ✕, Cancel, Esc, a tap outside, Back: it fades and slides down, then goes (Team pages review #8, like the task
+  // window); not while it's handing over (it closes by itself once that's done).
+  const { closing, close } = useClosing(onClose);
+  const requestClose = () => {
     if (saving) return false;
-    onClose();
+    close();
     return true;
-  });
+  };
+  useCloseRef(closeRef, requestClose);
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !saving && onClose();
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !saving && close();
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onClose, saving]);
+  }, [close, saving]);
 
   async function submit() {
-    if (!chosen || saving) return;
+    if (!chosen || saving || closing) return;
     setError('');
     setSaving(true);
     try {
       await teamService!.handOver(team.id, chosen.userId);
       await onDone();
-      onClose();
+      close();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Something went wrong.');
       setSaving(false);
@@ -58,7 +62,7 @@ export default function HandOverModal({ team, members, onClose, onDone, closeRef
   }
 
   return (
-    <div className="modal-overlay" onMouseDown={(e) => e.target === e.currentTarget && !saving && onClose()}>
+    <div className={`modal-overlay ${closing ? 'closing' : ''}`} onMouseDown={(e) => e.target === e.currentTarget && requestClose()}>
       <form
         className="modal modal-narrow"
         role="dialog"
@@ -75,7 +79,7 @@ export default function HandOverModal({ team, members, onClose, onDone, closeRef
             <Crown size={18} />
             <span>Hand over “{team.name}”</span>
           </h2>
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close" disabled={saving}>
+          <button type="button" className="icon-btn" onClick={requestClose} aria-label="Close" disabled={saving}>
             <X size={18} />
           </button>
         </header>
@@ -115,7 +119,7 @@ export default function HandOverModal({ team, members, onClose, onDone, closeRef
 
         <footer className="modal-footer">
           <span className="spacer" />
-          <button type="button" className="btn btn-ghost" onClick={onClose} disabled={saving}>
+          <button type="button" className="btn btn-ghost" onClick={requestClose} disabled={saving}>
             Cancel
           </button>
           <button type="submit" className="btn btn-primary" disabled={!chosen || saving}>

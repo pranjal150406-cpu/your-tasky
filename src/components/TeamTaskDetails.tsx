@@ -5,6 +5,7 @@ import type { TaskStatus, TeamTask, User } from '../types';
 import { formatDateTime } from '../utils/dates';
 import { teamTaskState } from '../utils/teamTasks';
 import { useCloseRef, type CloseRef } from '../hooks/useBackCloses';
+import { useClosing } from '../hooks/useClosing';
 import { useScrollLock } from '../hooks/useScrollLock';
 import TaskFiles from './TaskFiles';
 
@@ -31,16 +32,18 @@ export default function TeamTaskDetails({ task, user, now, onClose, onStatus, cl
   const state = teamTaskState(task, now);
   const done = task.status === 'done';
 
+  // ✕, Close, Esc, a tap outside, Back: it fades and slides down, then goes (Team pages review #8, like the task window).
+  const { closing, close } = useClosing(onClose);
   useCloseRef(closeRef, () => {
-    onClose();
+    close();
     return true;
   });
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && close();
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  }, [close]);
 
   async function choose(status: TaskStatus) {
     if (status === task.status || saving) return;
@@ -66,11 +69,11 @@ export default function TeamTaskDetails({ task, user, now, onClose, onStatus, cl
   ];
 
   return (
-    <div className="modal-overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div className={`modal-overlay ${closing ? 'closing' : ''}`} onMouseDown={(e) => e.target === e.currentTarget && close()}>
       <div className="modal" role="dialog" aria-modal="true" aria-labelledby="team-task-title">
         <header className="modal-header">
           <h2 id="team-task-title" className="details-from">Task from {task.ownerName}</h2>
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close">
+          <button type="button" className="icon-btn" onClick={close} aria-label="Close">
             <X size={18} />
           </button>
         </header>
@@ -135,7 +138,7 @@ export default function TeamTaskDetails({ task, user, now, onClose, onStatus, cl
 
         <footer className="modal-footer">
           <div className="spacer" />
-          <button type="button" className="btn btn-ghost" onClick={onClose}>
+          <button type="button" className="btn btn-ghost" onClick={close}>
             Close
           </button>
         </footer>
