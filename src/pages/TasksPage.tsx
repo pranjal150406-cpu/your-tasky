@@ -34,6 +34,7 @@ import { useTasks } from '../hooks/useTasks';
 import { useTeamTasks } from '../hooks/useTeamTasks';
 import { useTeams } from '../hooks/useTeams';
 import { dmService } from '../services/dmChat';
+import { read, write } from '../services/storage';
 import { addFiles } from '../services/fileUploads';
 import { notificationService } from '../services/notifications';
 import { closePopUps, onPopUpPressed, popUpsComeByPush, pushService } from '../services/push';
@@ -51,6 +52,17 @@ import { teamTaskState } from '../utils/teamTasks';
 
 const MOBILE_QUERY = '(max-width: 860px)';
 const COLLAPSED_KEY = 'tm.sidebarCollapsed';
+// The list you were on and the order you picked, kept in this browser (tm.view, tm.sort), so a refresh, or the
+// phone opening the app again, brings you back to them (asked by the user 24 Dec 2026). Search and filters aren't.
+const SORTS: SortKey[] = ['due', 'priority', 'created'];
+const savedView = (): View => {
+  const v = read<string>('view', 'all');
+  return VIEWS.some((x) => x.id === v) ? (v as View) : 'all';
+};
+const savedSort = (): SortKey => {
+  const v = read<string>('sort', 'due');
+  return SORTS.includes(v as SortKey) ? (v as SortKey) : 'due';
+};
 
 /**
  * Team mode's open window: giving a new task, or one task (the owner edits it, the member sees it).
@@ -266,11 +278,13 @@ export default function TasksPage({ user }: { user: User }) {
     return () => clearTimeout(done);
   }, [flash, flashFound]);
 
-  const [view, setView] = useState<View>('all');
+  const [view, setView] = useState<View>(savedView);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<TaskStatus | 'any'>('any');
   const [priorityFilter, setPriorityFilter] = useState<Priority | 'any'>('any');
-  const [sort, setSort] = useState<SortKey>('due');
+  const [sort, setSort] = useState<SortKey>(savedSort);
+  useEffect(() => write('view', view), [view]);
+  useEffect(() => write('sort', sort), [sort]);
   const [modalTask, setModalTask] = useState<Task | 'new' | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false); // phone drawer
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => localStorage.getItem(COLLAPSED_KEY) === '1'); // desktop
