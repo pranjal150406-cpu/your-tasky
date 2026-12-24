@@ -185,6 +185,12 @@ export default function TasksPage({ user }: { user: User }) {
   const windowTask = teamWindow?.kind === 'task' ? (teamTasks?.find((t) => t.id === teamWindow.id) ?? null) : null;
   const reportTeam = (p: Promise<unknown>) =>
     p.catch((err: unknown) => setTeamTasksError(err instanceof Error ? err.message : 'Something went wrong.'));
+  // After a change to a team on its page (someone removed, renamed, left, handed over), its tasks load again too:
+  // the database tells the person removed, not your list, so their cards would still not say "left the team"
+  // (Team pages review #4), and a renamed team's cards would keep the old name.
+  const teamsChanged = async () => {
+    await Promise.all([reloadTeams(), reloadTeamTasks()]);
+  };
 
   // Personal chats (step 6): yours, with how many new messages (live while you're in a team).
   const {
@@ -1069,13 +1075,13 @@ export default function TasksPage({ user }: { user: User }) {
                   )}
                 </div>
               ) : currentTeam && membersPageMatch ? (
-                <TeamMembersPage key={currentTeam.id} user={user} team={currentTeam} onTeamsChanged={reloadTeams} onChatWith={chatWith} />
+                <TeamMembersPage key={currentTeam.id} user={user} team={currentTeam} onTeamsChanged={teamsChanged} onChatWith={chatWith} />
               ) : currentTeam ? (
                 <TeamPage
                   key={currentTeam.id}
                   user={user}
                   team={currentTeam}
-                  onTeamsChanged={reloadTeams}
+                  onTeamsChanged={teamsChanged}
                   onChatWith={chatWith}
                   tasks={
                     <TeamTaskList
