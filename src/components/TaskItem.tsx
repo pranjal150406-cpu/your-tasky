@@ -35,6 +35,7 @@ export default function TaskItem({ task, now, onToggle, onEdit, onDelete, flash 
   return (
     <li
       ref={ref}
+      data-id={task.id} // (for moving the cards: useListMotion)
       className={`task ${done ? 'is-done' : ''} ${overdue ? 'is-overdue' : ''} ${flash ? 'flash' : ''} ${panel ? 'reminders-open' : ''} priority-edge-${task.priority}`}
     >
       <button

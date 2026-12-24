@@ -1434,6 +1434,18 @@ html:not(.reveal-shrink)::view-transition-new(root) {
 }
 
 /* ───────── Task list ───────── */
+/* The list (or the "nothing here" box in its place). Cards that leave it slide away over it, as copies put in
+   .task-ghosts (useListMotion): a little wider than the list, for their shadows; nothing shows past its edges. */
+.task-area {
+  position: relative;
+}
+.task-ghosts {
+  position: absolute;
+  inset: -16px;
+  z-index: 2;
+  overflow: hidden;
+  pointer-events: none;
+}
 .task-list {
   list-style: none;
   margin: 0;
@@ -1631,10 +1643,15 @@ html:not(.reveal-shrink)::view-transition-new(root) {
   font-weight: 600;
   font-size: 15px;
   word-break: break-word;
+  /* A finished task's name is crossed out by a line that's its background (not text-decoration), so ticking it can
+     draw the line from left to right (useListMotion). A name on two lines gets a line on each (box-decoration-break). */
+  background: linear-gradient(currentColor, currentColor) no-repeat 0 54% / 0 1.5px;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
 }
 .is-done .task-title {
-  text-decoration: line-through;
   color: var(--text-muted);
+  background-size: 100% 1.5px;
 }
 .task-desc {
   margin-top: 2px;

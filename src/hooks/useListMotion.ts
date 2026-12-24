@@ -1,0 +1,249 @@
+import { useCallback, useLayoutEffect, useRef, type RefObject } from 'react';
+import { reducedMotion } from '../utils/motion';
+
+/**
+ * What's about to happen to the list (asked by the user 24 Dec 2026, ideas A and B of the animation preview):
+ * - tick: its circle pops and a line crosses out its name; then it glides down to the finished ones (or, on a list
+ *   it isn't on any more, like Today, it slides away and the cards under it close the gap)
+ * - untick, reorder (another order, or a task saved with new dates): the cards glide to their new places
+ * - delete: the cards slide away, and the ones under them move up into the gap
+ * - restore (Undo), add: the cards under make room, and it comes in
+ */
+export type ListChange = { kind: 'tick' | 'untick'; id: string } | { kind: 'delete' | 'restore' | 'add' | 'reorder' };
+
+interface Card {
+  el: HTMLElement;
+  box: DOMRect;
+  /** Its colours then (an overdue card's change as it "breathes"): a copy of it, sliding away, keeps them. */
+  background: string;
+  border: string;
+}
+
+/** The list just before the change (measured where the cards showed). */
+interface Before {
+  change: ListChange;
+  area: DOMRect;
+  cards: Map<string, Card>;
+  order: string;
+  /** Given up after this: the change never came (a new task that went to another list, say). */
+  until: number;
+}
+
+/** The task cards (each has its task's id in data-id). */
+const CARDS = '.task-list > li.task[data-id]';
+/** Our own animations (the cards' CSS ones, like the overdue "breathing", are left alone). */
+const MOVE = 'list-move';
+const GLIDE = 'cubic-bezier(0.2, 0.8, 0.2, 1)';
+
+/** When things happen (ms): the cards leave, the others start to move (and for how long), new ones come in. */
+const TIMES: Record<ListChange['kind'], { leave: number; move: number; moveFor: number; enter: number }> = {
+  tick: { leave: 420, move: 460, moveFor: 480, enter: 0 },
+  untick: { leave: 0, move: 60, moveFor: 420, enter: 0 },
+  delete: { leave: 0, move: 140, moveFor: 380, enter: 0 },
+  restore: { leave: 0, move: 0, moveFor: 340, enter: 120 },
+  add: { leave: 0, move: 0, moveFor: 380, enter: 100 },
+  reorder: { leave: 0, move: 0, moveFor: 450, enter: 0 },
+};
+
+/** The tick in a finished task's circle (the same as lucide's Check icon, which the card shows). */
+const TICK =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>';
+
+/** A card moved in the page by React plays its CSS fade-in again: not wanted, it's moving here. */
+function noFadeIn(el: HTMLElement) {
+  for (const a of el.getAnimations()) {
+    if ((a as CSSAnimation).animationName === 'fade-in') a.cancel();
+  }
+}
+
+/** Ticked: the circle pops, the line draws itself across the name from left to right, the card's text fades. */
+function markDone(card: HTMLElement) {
+  card.querySelector('.check')?.animate(
+    [{ transform: 'scale(0.5)' }, { transform: 'scale(1.25)', offset: 0.55 }, { transform: 'scale(1)' }],
+    { duration: 340, easing: 'ease-out' },
+  );
+  const title = card.querySelector<HTMLElement>('.task-title');
+  if (title) {
+    // The line is the name's background (see .task-title in styles.css): from no width to all of it.
+    const full = getComputedStyle(title).backgroundSize;
+    title.animate([{ backgroundSize: full.replace(/^\S+/, '0%') }, { backgroundSize: full }], {
+      duration: 320,
+      delay: 120,
+      easing: 'ease-in-out',
+      fill: 'backwards',
+    });
+  }
+  card.querySelector('.task-body')?.animate([{ opacity: 1 }, { opacity: 0.6 }], { duration: 360, delay: 160, fill: 'backwards' });
+}
+
+/** Leaving the list: a copy of the card, where it was, slides away to the right and fades (then it's removed). */
+function leave(card: Card, ticked: boolean, at: { top: number; left: number }, into: HTMLElement, delay: number) {
+  const ghost = card.el.cloneNode(true) as HTMLElement;
+  ghost.removeAttribute('data-id');
+  ghost.classList.remove('flash', 'reminders-open');
+  ghost.querySelector('.reminder-popover')?.remove();
+  ghost.setAttribute('aria-hidden', 'true');
+  ghost.inert = true;
+  Object.assign(ghost.style, {
+    position: 'absolute',
+    top: `${at.top}px`,
+    left: `${at.left}px`,
+    width: `${card.box.width}px`,
+    height: `${card.box.height}px`,
+    margin: '0',
+    animation: 'none',
+    backgroundColor: card.background,
+    borderColor: card.border,
+  });
+  into.appendChild(ghost);
+  if (ticked) {
+    // (It went before it was drawn ticked: drawn so here.)
+    ghost.classList.add('is-done');
+    const check = ghost.querySelector('.check');
+    if (check) {
+      check.classList.add('checked');
+      check.innerHTML = TICK;
+    }
+    markDone(ghost);
+  }
+  const out = ghost.animate(
+    [
+      { opacity: 1, transform: 'none' },
+      { opacity: 0, transform: 'translateX(40px) scale(0.97)' },
+    ],
+    { duration: 260, delay, easing: 'ease-in', fill: 'both' },
+  );
+  out.finished.then(
+    () => ghost.remove(),
+    () => ghost.remove(),
+  );
+}
+
+/** Moves the cards from where they were (`b`) to where they are now. */
+function play(area: HTMLElement, ghosts: HTMLElement, b: Before) {
+  const kind = b.change.kind;
+  const t = TIMES[kind];
+  // Earlier moves still going: stopped, so the new places are measured without them (`b` was measured where the
+  // cards showed, mid-move, so they carry on smoothly from there).
+  for (const a of area.getAnimations()) if (a.id === MOVE) a.cancel();
+  const cards = [...area.querySelectorAll<HTMLElement>(CARDS)];
+  for (const el of cards) {
+    for (const a of el.getAnimations()) if (a.id === MOVE) a.cancel();
+    if (b.cards.has(el.dataset.id!) || kind === 'restore' || kind === 'add') noFadeIn(el); // (its 4 px would be measured)
+  }
+  const box = area.getBoundingClientRect();
+  const now = new Map(cards.map((el) => [el.dataset.id!, el]));
+  const tops = new Map(cards.map((el) => [el, el.getBoundingClientRect().top])); // all measured first, then moved
+  const ticked = b.change.kind === 'tick' ? b.change.id : null;
+
+  for (const [id, el] of now) {
+    const old = b.cards.get(id);
+    if (!old) {
+      // New here: Undo brought it back (it comes from the right, where it went), or it was just added.
+      if (kind !== 'restore' && kind !== 'add') continue;
+      el.animate(
+        [
+          { opacity: 0, transform: kind === 'restore' ? 'translateX(40px) scale(0.97)' : 'translateY(-6px) scale(0.97)' },
+          { opacity: 1, transform: 'none' },
+        ],
+        { id: MOVE, duration: 320, delay: t.enter, easing: GLIDE, fill: 'backwards' },
+      );
+      continue;
+    }
+    if (id === ticked) markDone(el);
+    const dy = old.box.top - b.area.top - (tops.get(el)! - box.top);
+    if (Math.abs(dy) < 1) continue;
+    el.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], {
+      id: MOVE,
+      duration: t.moveFor,
+      delay: t.move,
+      easing: GLIDE,
+      fill: 'backwards',
+    });
+  }
+
+  // Gone from the list: a copy slides away where it was (only the ones in sight: a long list can't show the rest).
+  const room = ghosts.getBoundingClientRect();
+  for (const [id, old] of b.cards) {
+    if (now.has(id) || old.box.bottom < 0 || old.box.top > window.innerHeight) continue;
+    const at = { top: old.box.top - b.area.top - (room.top - box.top), left: old.box.left - b.area.left - (room.left - box.left) };
+    leave(old, id === ticked, at, ghosts, t.leave);
+  }
+
+  // Shorter now: the space it took closes with the cards, so what's under the list doesn't jump up.
+  if (b.area.height - box.height > 1) {
+    area.animate([{ minHeight: `${b.area.height}px` }, { minHeight: `${box.height}px` }], {
+      id: MOVE,
+      duration: t.moveFor,
+      delay: t.move,
+      easing: GLIDE,
+      fill: 'backwards',
+    });
+  }
+  // The last card gone: "Nothing due today…" comes in once it has slid away.
+  const empty = area.querySelector<HTMLElement>(':scope > .empty');
+  if (empty && b.cards.size) {
+    empty.animate(
+      [
+        { opacity: 0, transform: 'scale(0.97)' },
+        { opacity: 1, transform: 'none' },
+      ],
+      { id: MOVE, duration: 320, delay: t.leave + 160, easing: GLIDE, fill: 'backwards' },
+    );
+  }
+}
+
+/**
+ * Cards that move instead of jumping (the "FLIP" way): `prepare(change)` is called just before the list changes,
+ * and measures where each card is; once the page shows the change, each card is put back where it was and glides
+ * to its new place. Cards that left are copied, where they were, into `ghosts` (an empty box over the list, that
+ * React never fills), and slide away from there. Changes from elsewhere (another device) aren't prepared: they just
+ * show. With "reduce motion" on, nothing moves.
+ */
+export function useListMotion(area: RefObject<HTMLElement | null>, ghosts: RefObject<HTMLElement | null>) {
+  const before = useRef<Before | null>(null);
+
+  const prepare = useCallback(
+    (change: ListChange | null) => {
+      const el = area.current;
+      before.current = null; // (null: what was prepared isn't coming after all)
+      if (!change || !el || reducedMotion()) return;
+      const cards = new Map<string, Card>();
+      for (const card of el.querySelectorAll<HTMLElement>(CARDS)) {
+        const style = getComputedStyle(card);
+        cards.set(card.dataset.id!, { el: card, box: card.getBoundingClientRect(), background: style.backgroundColor, border: style.borderColor });
+      }
+      before.current = {
+        change,
+        area: el.getBoundingClientRect(),
+        cards,
+        order: [...cards.keys()].join(),
+        until: performance.now() + (change.kind === 'add' ? 10_000 : 1500),
+      };
+    },
+    [area],
+  );
+
+  // After each change the page shows (before it's painted): has the prepared one come? Then the cards move.
+  useLayoutEffect(() => {
+    const b = before.current;
+    if (!b) return;
+    const el = area.current;
+    const room = ghosts.current;
+    if (!el || !room || performance.now() > b.until) {
+      before.current = null;
+      return;
+    }
+    const cards = [...el.querySelectorAll<HTMLElement>(CARDS)];
+    const c = b.change;
+    const came =
+      cards.map((x) => x.dataset.id).join() !== b.order ||
+      ((c.kind === 'tick' || c.kind === 'untick') &&
+        cards.find((x) => x.dataset.id === c.id)?.classList.contains('is-done') === (c.kind === 'tick'));
+    if (!came) return;
+    before.current = null;
+    play(el, room, b);
+  });
+
+  return prepare;
+}

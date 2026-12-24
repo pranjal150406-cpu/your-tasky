@@ -1,5 +1,5 @@
 import { ArrowUpDown, Check, ChevronsRight, ClipboardList, Flag, Inbox, ListChecks, ListFilter, Menu, Plus, Search, Send, ShieldCheck, Trash2, UserRound, UsersRound, X } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useMatch, useNavigate, useSearchParams } from 'react-router-dom';
 import ChatPage from '../components/ChatPage';
 import { modeOf, type Mode } from '../components/ModeSwitch';
@@ -31,6 +31,7 @@ import { useReminders } from '../hooks/useReminders';
 import { useScrollLock } from '../hooks/useScrollLock';
 import { useAnnounceOnline } from '../hooks/usePresence';
 import { useBackCloses } from '../hooks/useBackCloses';
+import { useListMotion } from '../hooks/useListMotion';
 import { useTasks } from '../hooks/useTasks';
 import { useTeamTasks } from '../hooks/useTeamTasks';
 import { useTeams } from '../hooks/useTeams';
@@ -148,9 +149,15 @@ export default function TasksPage({ user }: { user: User }) {
   const [newTeamOpen, setNewTeamOpen] = useState(false);
   // Shows a failed toggle/delete (e.g. offline) in the banner instead of failing silently.
   const report = (p: Promise<unknown>) => p.catch(showError);
+  // The cards move to their new places instead of jumping there (ticked, deleted, brought back, sorted, saved):
+  // `moveCards` is called just before the list changes (useListMotion).
+  const listArea = useRef<HTMLDivElement>(null);
+  const listGhosts = useRef<HTMLDivElement>(null);
+  const moveCards = useListMotion(listArea, listGhosts);
   // The tick on a card (and Done on a reminder): unticking puts back what it was (In progress stays In progress).
   const setDone = (task: Task, done: boolean) => {
     if (done) noteBeforeDone(task.id, task.status);
+    moveCards({ kind: done ? 'tick' : 'untick', id: task.id });
     void report(updateTask(task.id, { status: done ? 'done' : statusBeforeDone(task.id) }));
   };
 
@@ -649,18 +656,27 @@ export default function TasksPage({ user }: { user: User }) {
 
   // Delete: gone at once, with "Deleted … · Undo" at the bottom for a few seconds, instead of asking "Are you sure?"
   // first (asked by the user 24 Dec 2026). The card's bin, the window's Delete button, and the Completed list's bin.
-  const handleDelete = (task: Task) => deleting.remove([task], `Deleted “${shortName(task.title)}”`);
+  const handleDelete = (task: Task) => {
+    moveCards({ kind: 'delete' });
+    deleting.remove([task], `Deleted “${shortName(task.title)}”`);
+  };
   const handleDeleteCompleted = () => {
     const done = tasks.filter((task) => task.status === 'done');
     if (!done.length) return;
+    moveCards({ kind: 'delete' });
     deleting.remove(done, done.length === 1 ? 'Deleted 1 completed task' : `Deleted ${done.length} completed tasks`);
   };
+  const { undo, commit } = deleting;
+  const undoDelete = useCallback(() => {
+    moveCards({ kind: 'restore' });
+    undo();
+  }, [moveCards, undo]);
   // The note at the bottom.
   const note = useMemo<ToastNote | null>(() => {
     const p = deleting.pending;
     if (!p) return null;
-    return { key: `deleted-${p.n}`, text: p.text, action: 'Undo', onAction: deleting.undo, time: UNDO_MS, onTimeUp: deleting.commit, bar: true, undoKey: true };
-  }, [deleting.pending, deleting.undo, deleting.commit]);
+    return { key: `deleted-${p.n}`, text: p.text, action: 'Undo', onAction: undoDelete, time: UNDO_MS, onTimeUp: commit, bar: true, undoKey: true };
+  }, [deleting.pending, undoDelete, commit]);
 
   const currentView = VIEWS.find((v) => v.id === view)!;
   const activeCount = tasks.filter((t) => t.status !== 'done').length;
@@ -880,7 +896,15 @@ export default function TasksPage({ user }: { user: User }) {
               </label>
               <label className={`filter ${sort !== 'due' ? 'active' : ''}`} title="Sort tasks">
                 <ArrowUpDown size={18} className="filter-icon" />
-                <select className="select" aria-label="Sort tasks" value={sort} onChange={(e) => setSort(e.target.value as SortKey)}>
+                <select
+                  className="select"
+                  aria-label="Sort tasks"
+                  value={sort}
+                  onChange={(e) => {
+                    moveCards({ kind: 'reorder' });
+                    setSort(e.target.value as SortKey);
+                  }}
+                >
                   <option value="due">Sort: Due date</option>
                   <option value="priority">Sort: Priority</option>
                   <option value="created">Sort: Newest</option>
@@ -1043,64 +1067,68 @@ export default function TasksPage({ user }: { user: User }) {
               </div>
             )}
 
-            {loading ? (
-              <div className="center"><div className="spinner" /></div>
-            ) : visibleTasks.length === 0 ? (
-              <div className="empty">
-                <ClipboardList size={40} strokeWidth={1.5} />
-                <p>{filtersActive ? 'No tasks match your filters.' : EMPTY_MESSAGES[view]}</p>
-                {filtersActive && (
-                  <button className="btn btn-ghost" onClick={clearFilters}>
-                    <X size={16} /> {searching && filtering ? 'Clear search and filters' : searching ? 'Clear search' : 'Clear filters'}
-                  </button>
-                )}
-                {!filtersActive && view !== 'completed' && (
-                  <button className="btn btn-ghost" onClick={() => setModalTask('new')}>
-                    <Plus size={16} /> Add a task
-                  </button>
-                )}
-              </div>
-            ) : (
-              <ul className="task-list">
-                {visibleTasks.map((task) => (
-                  <TaskItem
-                    key={task.id}
-                    now={now}
-                    task={task}
-                    onToggle={() => setDone(task, task.status !== 'done')}
-                    onEdit={() => setModalTask(task)}
-                    onDelete={() => handleDelete(task)}
-                    flash={flash?.id === task.id ? flash.n : 0}
-                    reminders={reminderService ? (reminders.byTask.get(task.id) ?? []) : undefined}
-                    onReminders={() => setReminderFor((open) => (open === task.id ? null : task.id))}
-                    remindersPanel={
-                      reminderFor === task.id
-                        ? (button) => (
-                            <ReminderPopover
-                              task={task}
-                              reminders={reminders.byTask.get(task.id) ?? []}
-                              missing={reminders.missing}
-                              onAdd={async (when) => {
-                                await reminderService!.add(task.id, when);
-                                await reminders.reload();
-                              }}
-                              onRemove={async (id) => {
-                                await reminderService!.remove(id);
-                                await reminders.reload();
-                              }}
-                              onAddToAll={addToAll}
-                              onClose={(byKey) => {
-                                setReminderFor(null);
-                                if (byKey) button?.focus();
-                              }}
-                            />
-                          )
-                        : undefined
-                    }
-                  />
-                ))}
-              </ul>
-            )}
+            <div className="task-area" ref={listArea}>
+              {loading ? (
+                <div className="center"><div className="spinner" /></div>
+              ) : visibleTasks.length === 0 ? (
+                <div className="empty">
+                  <ClipboardList size={40} strokeWidth={1.5} />
+                  <p>{filtersActive ? 'No tasks match your filters.' : EMPTY_MESSAGES[view]}</p>
+                  {filtersActive && (
+                    <button className="btn btn-ghost" onClick={clearFilters}>
+                      <X size={16} /> {searching && filtering ? 'Clear search and filters' : searching ? 'Clear search' : 'Clear filters'}
+                    </button>
+                  )}
+                  {!filtersActive && view !== 'completed' && (
+                    <button className="btn btn-ghost" onClick={() => setModalTask('new')}>
+                      <Plus size={16} /> Add a task
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <ul className="task-list">
+                  {visibleTasks.map((task) => (
+                    <TaskItem
+                      key={task.id}
+                      now={now}
+                      task={task}
+                      onToggle={() => setDone(task, task.status !== 'done')}
+                      onEdit={() => setModalTask(task)}
+                      onDelete={() => handleDelete(task)}
+                      flash={flash?.id === task.id ? flash.n : 0}
+                      reminders={reminderService ? (reminders.byTask.get(task.id) ?? []) : undefined}
+                      onReminders={() => setReminderFor((open) => (open === task.id ? null : task.id))}
+                      remindersPanel={
+                        reminderFor === task.id
+                          ? (button) => (
+                              <ReminderPopover
+                                task={task}
+                                reminders={reminders.byTask.get(task.id) ?? []}
+                                missing={reminders.missing}
+                                onAdd={async (when) => {
+                                  await reminderService!.add(task.id, when);
+                                  await reminders.reload();
+                                }}
+                                onRemove={async (id) => {
+                                  await reminderService!.remove(id);
+                                  await reminders.reload();
+                                }}
+                                onAddToAll={addToAll}
+                                onClose={(byKey) => {
+                                  setReminderFor(null);
+                                  if (byKey) button?.focus();
+                                }}
+                              />
+                            )
+                          : undefined
+                      }
+                    />
+                  ))}
+                </ul>
+              )}
+              {/* Copies of cards leaving the list slide away in here (useListMotion). React leaves it empty. */}
+              <div className="task-ghosts" ref={listGhosts} aria-hidden="true" />
+            </div>
 
             {/* Computers only: phones have no key to press (see .key-hint in styles.css). */}
             <p className="hint key-hint">Tip: press <kbd>N</kbd> to add a task</p>
@@ -1126,9 +1154,11 @@ export default function TasksPage({ user }: { user: User }) {
           closeRef={closeTaskWindow}
           onSave={async (input, _give, reminderChanges) => {
             if (modalTask === 'new') {
+              moveCards({ kind: 'add' });
               const made = await createTask(input);
               await saveReminders(made.id, reminderChanges);
             } else {
+              moveCards({ kind: 'reorder' }); // new dates or priority: it moves to its new place
               await updateTask(modalTask.id, input);
               await saveReminders(modalTask.id, reminderChanges);
             }
