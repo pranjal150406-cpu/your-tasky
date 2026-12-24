@@ -1,5 +1,5 @@
 import { Clock, X } from 'lucide-react';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { PRIORITIES, PRIORITY_LABELS, STATUSES, STATUS_LABELS } from '../constants';
 import { useNow } from '../hooks/useNow';
 import { teamService } from '../services/teams';
@@ -57,6 +57,11 @@ interface Props {
   onDelete?: () => void;
   /** Editing a team task: its files (the Files section), under the details. */
   files?: ReactNode;
+  /**
+   * Gets the window's "close, but ask first if something was typed" (true: it closed), for Back (see useBackCloses:
+   * the page closes the window when Back is pressed).
+   */
+  closeRef?: RefObject<(() => boolean) | null>;
 }
 
 /** A team's members (the owner can't give tasks to themselves). Loaded when the window opens or the team changes. */
@@ -106,7 +111,7 @@ function quickRange(option: Quick): { start: string; due: string } {
   return { start: toInputValue(now.toISOString()), due: toInputValue(due.toISOString()) };
 }
 
-export default function TaskModal({ task, giveTo, reminders, onClose, onSave, onDelete, files }: Props) {
+export default function TaskModal({ task, giveTo, reminders, onClose, onSave, onDelete, files, closeRef }: Props) {
   useScrollLock(); // the page behind the window doesn't scroll
   const [title, setTitle] = useState(task?.title ?? '');
   const [description, setDescription] = useState(task?.description ?? '');
@@ -147,6 +152,40 @@ export default function TaskModal({ task, giveTo, reminders, onClose, onSave, on
   // Reminders added and removed here: saved with the task.
   const [reminderChanges, setReminderChanges] = useState<ReminderChanges>(NO_CHANGES);
 
+  // Something typed or picked that isn't saved yet: closing the window asks first (Esc, a tap outside it, ✕, Cancel,
+  // Back), so it isn't lost by accident (asked by the user 24 Dec 2026). Saving doesn't ask.
+  const [opened] = useState(() => ({ title, description, status, priority, start, due, teamId, assigneeId }));
+  const changed =
+    title !== opened.title ||
+    description !== opened.description ||
+    status !== opened.status ||
+    priority !== opened.priority ||
+    start !== opened.start ||
+    due !== opened.due ||
+    teamId !== opened.teamId ||
+    assigneeId !== opened.assigneeId ||
+    shareChat ||
+    staged.length > 0 ||
+    reminderChanges.add.length > 0 ||
+    reminderChanges.remove.length > 0;
+  function requestClose(): boolean {
+    const question = task
+      ? 'Discard your changes?\n\nThe task stays as it was.'
+      : 'Discard this task?\n\nWhat you’ve typed in it will be lost.';
+    if (changed && !window.confirm(question)) return false;
+    onClose();
+    return true;
+  }
+  useEffect(() => {
+    if (closeRef) closeRef.current = requestClose;
+  });
+  useEffect(
+    () => () => {
+      if (closeRef) closeRef.current = null; // closed: nothing to ask any more
+    },
+    [closeRef],
+  );
+
   // A task is marked done with the tick on its card, so "Done" only shows here for a task that's
   // already done (to see it, or to undo it). A new task can't be done yet.
   // Team tasks: only the member submits; once they have, the owner can mark it Done (or send it back) here too.
@@ -163,11 +202,15 @@ export default function TaskModal({ task, giveTo, reminders, onClose, onSave, on
   // A task someone has just been given always starts at To do, so a new team task has no Status field.
   const showStatus = !(giveTo && !task);
 
+  const requestCloseRef = useRef(requestClose);
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    requestCloseRef.current = requestClose;
+  });
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && requestCloseRef.current();
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  }, []);
 
   async function submit() {
     setError('');
@@ -208,7 +251,7 @@ export default function TaskModal({ task, giveTo, reminders, onClose, onSave, on
   }
 
   return (
-    <div className="modal-overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="modal-overlay" onMouseDown={(e) => e.target === e.currentTarget && requestClose()}>
       <form
         className="modal"
         role="dialog"
@@ -231,7 +274,7 @@ export default function TaskModal({ task, giveTo, reminders, onClose, onSave, on
               </span>
             </h2>
           )}
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close">
+          <button type="button" className="icon-btn" onClick={requestClose} aria-label="Close">
             <X size={18} />
           </button>
         </header>
@@ -464,7 +507,7 @@ export default function TaskModal({ task, giveTo, reminders, onClose, onSave, on
             </button>
           )}
           <div className="spacer" />
-          <button type="button" className="btn btn-ghost" onClick={onClose}>
+          <button type="button" className="btn btn-ghost" onClick={requestClose}>
             Cancel
           </button>
           <button type="submit" className="btn btn-primary" disabled={saving}>

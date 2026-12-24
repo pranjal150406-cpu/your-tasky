@@ -273,7 +273,10 @@ export default function TasksPage({ user }: { user: User }) {
   const isMobile = useMediaQuery(MOBILE_QUERY);
   useScrollLock(isMobile && sidebarOpen); // the page behind the phone menu doesn't scroll either
   // Back (the phone's back button or gesture) closes the task's window or the phone menu, not the page under it.
+  // (The window asks first if something typed in it isn't saved: then it may stay open.)
+  const closeTaskWindow = useRef<(() => boolean) | null>(null);
   useBackCloses('taskWindow', modalTask !== null, () => {
+    if (closeTaskWindow.current) return closeTaskWindow.current();
     setModalTask(null);
     return true;
   });
@@ -1061,6 +1064,7 @@ export default function TasksPage({ user }: { user: User }) {
               : undefined
           }
           onClose={() => setModalTask(null)}
+          closeRef={closeTaskWindow}
           onSave={async (input, _give, reminderChanges) => {
             if (modalTask === 'new') {
               const made = await createTask(input);
