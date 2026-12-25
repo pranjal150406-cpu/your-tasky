@@ -110,24 +110,31 @@ export function useTeamTasks(userId: string, enabled: boolean) {
   /**
    * Owner only. Its files go first: the database can't remove stored files by itself, and if they can't be
    * removed (no connection), the task stays, so nothing is left behind taking up space.
+   * It goes from the list at once (it was hidden while its Undo showed: it mustn't flash back while this is on its
+   * way); if the database says no, it comes back with the load after it (waited for: its message shows after it).
    */
   const remove = useCallback(
     async (id: string) => {
-      dropUploads([id]);
-      await taskFileService?.removeStored({ taskIds: [id] });
-      await teamTaskService!.remove(id);
       setTasks((prev) => prev?.filter((t) => t.id !== id) ?? prev);
-      void reload();
+      try {
+        dropUploads([id]);
+        await taskFileService?.removeStored({ taskIds: [id] });
+        await teamTaskService!.remove(id);
+      } finally {
+        await reload();
+      }
     },
     [reload],
   );
 
   /**
    * The owner deletes done tasks they gave. The ones the member still has go off your list only; the others are
-   * deleted for real, their stored files first. They go from the list once the database has said which is which.
+   * deleted for real, their stored files first. They go from the list at once (like `remove`).
    */
   const dropDone = useCallback(
     async (ids: string[]) => {
+      const gone = new Set(ids);
+      setTasks((prev) => prev?.filter((t) => !gone.has(t.id)) ?? prev);
       try {
         const rest = await teamTaskService!.dropDone(ids);
         if (rest.length) {
@@ -135,8 +142,6 @@ export function useTeamTasks(userId: string, enabled: boolean) {
           await taskFileService?.removeStored({ taskIds: rest });
           await teamTaskService!.removeMany(rest);
         }
-        const gone = new Set(ids);
-        setTasks((prev) => prev?.filter((t) => !gone.has(t.id)) ?? prev);
       } finally {
         // Waited for, so if the database said no, its message shows after this load (which clears old errors).
         await reload();

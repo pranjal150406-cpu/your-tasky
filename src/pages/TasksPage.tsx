@@ -138,7 +138,7 @@ export default function TasksPage({ user }: { user: User }) {
   const showError = (err: unknown) => setError(err instanceof Error ? err.message : 'Something went wrong.');
   // Deleted tasks go at once, with "Deleted … · Undo" at the bottom (see handleDelete); for those few seconds they're
   // only hidden here, so `tasks` is the list without them.
-  const deleting = useUndoDelete(deleteTasks, showError);
+  const deleting = useUndoDelete<Task>((list) => deleteTasks(list.map((t) => t.id)), showError);
   const tasks = useMemo(
     () => (deleting.hidden.size ? allTasks.filter((t) => !deleting.hidden.has(t.id)) : allTasks),
     [allTasks, deleting.hidden],
@@ -171,7 +171,7 @@ export default function TasksPage({ user }: { user: User }) {
 
   // Team tasks: the ones you gave and the ones given to you, from all your teams (kept up to date live).
   const {
-    tasks: teamTasks,
+    tasks: allTeamTasks,
     error: teamTasksError,
     setError: setTeamTasksError,
     give,
@@ -181,10 +181,30 @@ export default function TasksPage({ user }: { user: User }) {
     hideDone: hideDoneTeamTasks,
     reload: reloadTeamTasks,
   } = useTeamTasks(user.id, inTeams);
+  const teamError = (err: unknown) => setTeamTasksError(err instanceof Error ? err.message : 'Something went wrong.');
+  const reportTeam = (p: Promise<unknown>) => p.catch(teamError);
+  // Team tasks deleted here go at once too, with "Deleted … · Undo" (Team pages review #5), instead of asking first.
+  // Until the note's time is up they're only hidden; then the ones you gave that aren't done are deleted, the done
+  // ones go from your list (the member who did it keeps it, asked by the user 22 Dec 2026), and done ones given to you
+  // go from your own list (the owner keeps them).
+  const teamDeleting = useUndoDelete<TeamTask>(async (list) => {
+    const mine = list.filter((t) => t.ownerId === user.id);
+    const open = mine.filter((t) => t.status !== 'done').map((t) => t.id);
+    const done = mine.filter((t) => t.status === 'done').map((t) => t.id);
+    const given = list.filter((t) => t.ownerId !== user.id).map((t) => t.id);
+    await Promise.all([
+      ...open.map((id) => removeTeamTask(id)),
+      done.length ? dropDoneTeamTasks(done) : null,
+      given.length ? hideDoneTeamTasks(given).then(() => void notes.reload()) : null, // their notifications were marked read
+    ]);
+  }, teamError);
+  const teamTasks = useMemo(
+    () => (allTeamTasks && teamDeleting.hidden.size ? allTeamTasks.filter((t) => !teamDeleting.hidden.has(t.id)) : allTeamTasks),
+    [allTeamTasks, teamDeleting.hidden],
+  );
   const [teamWindow, setTeamWindow] = useState<TeamWindow | null>(null);
-  const windowTask = teamWindow?.kind === 'task' ? (teamTasks?.find((t) => t.id === teamWindow.id) ?? null) : null;
-  const reportTeam = (p: Promise<unknown>) =>
-    p.catch((err: unknown) => setTeamTasksError(err instanceof Error ? err.message : 'Something went wrong.'));
+  // (From all of them: the edit window's Delete hides its task, and the window still has it while it closes.)
+  const windowTask = teamWindow?.kind === 'task' ? (allTeamTasks?.find((t) => t.id === teamWindow.id) ?? null) : null;
   // After a change to a team on its page (someone removed, renamed, left, handed over), its tasks load again too:
   // the database tells the person removed, not your list, so their cards would still not say "left the team"
   // (Team pages review #4), and a renamed team's cards would keep the old name.
@@ -566,52 +586,24 @@ export default function TasksPage({ user }: { user: User }) {
     currentTeam?.role === 'owner' && !membersPageMatch ? currentTeam.id : listPage === 'by-me' ? (ownedTeams[0]?.id ?? null) : null;
   const openGive = () => giveTeamId && setTeamWindow({ kind: 'give', teamId: giveTeamId });
 
-  async function deleteTeamTask(task: TeamTask) {
-    // A done task: the member who did it keeps it until they take it off their list too (asked by the user 22 Dec 2026).
-    const done = task.status === 'done';
-    const keeps = done && task.assigneeInTeam && task.assigneeName && task.assigneeId !== user.id;
-    const who = task.assigneeName && task.assigneeInTeam ? `${task.assigneeName} won’t see it any more. ` : '';
-    const question = keeps
-      ? `Delete “${task.title}”?\n\nIt goes from your list. ${task.assigneeName} did it, so it stays on their list, with its chat and files, until they remove it too.`
-      : `Delete “${task.title}”?\n\n${who}This can’t be undone.`;
-    if (!window.confirm(question)) return;
-    setTeamWindow(null); // first, so the window doesn't see its task vanish and say it was deleted elsewhere
-    deletedHere.current.add(task.id); // the same for its chat, if it's open (it closes once the task has gone)
-    await (done ? dropDoneTeamTasks([task.id]) : removeTeamTask(task.id));
-  }
-
-  // "Delete all" at the end of a list's Done row (the owner): the done tasks you gave there, after asking once.
-  // The people who did them keep theirs until they take them off their lists too.
-  async function deleteDoneTeamTasks(done: TeamTask[]) {
-    const n = done.length;
-    const question =
-      n === 1
-        ? `Delete all 1 done task?\n\nIt goes from your list. The person who did it keeps it, with its chat and files, until they remove it too.`
-        : `Delete all ${n} done tasks?\n\nThey go from your list. The people who did them keep them, with their chats and files, until they remove them too.`;
-    if (!window.confirm(question)) return;
-    const ids = done.map((t) => t.id);
-    if (teamWindow?.kind === 'task' && ids.includes(teamWindow.id)) setTeamWindow(null); // first, like a single delete
-    ids.forEach((id) => deletedHere.current.add(id)); // its chat, if open, closes without "isn't there any more"
-    await dropDoneTeamTasks(ids);
-  }
-  const onDeleteDone = (done: TeamTask[]) => void reportTeam(deleteDoneTeamTasks(done));
-
-  // The member: done tasks given to you off your own list (the ✕ list button on a card, or "Clear all"), after
-  // asking once. The owner keeps them; one comes back if it's opened again or someone writes in its chat.
-  async function hideDone(done: TeamTask[]) {
-    const n = done.length;
-    const question =
-      n === 1
-        ? `Remove “${done[0].title}” from your list?\n\n${done[0].ownerName} keeps it, with its chat and files. It comes back if they open it again or write in its chat.`
-        : `Remove all ${n} done tasks from your list?\n\nThe people who gave them keep them, with their chats and files. A task comes back if it’s opened again or someone writes in its chat.`;
-    if (!window.confirm(question)) return;
-    const ids = done.map((t) => t.id);
-    if (teamWindow?.kind === 'task' && ids.includes(teamWindow.id)) setTeamWindow(null);
-    ids.forEach((id) => deletedHere.current.add(id)); // its chat, if open, closes without "isn't there any more"
-    await hideDoneTeamTasks(ids);
-    void notes.reload(); // their notifications were marked read
-  }
-  const onHideDone = (done: TeamTask[]) => void reportTeam(hideDone(done));
+  // Delete, "Delete all" (the owner) and "Remove from my list" / "Clear all" (the member): gone at once, with Undo.
+  const removeTeamTasks = (list: TeamTask[], text: string) => {
+    void deleting.commit(); // a personal task still waiting for its Undo: one note at a time, so it goes now
+    setAdded(null);
+    list.forEach((t) => deletedHere.current.add(t.id)); // its chat, if it's open, closes without "isn't there any more"
+    teamDeleting.remove(list, text);
+  };
+  const deleteTeamTask = (task: TeamTask) => {
+    const keeps = task.status === 'done' && task.assigneeInTeam && task.assigneeId !== null && task.assigneeId !== user.id;
+    removeTeamTasks([task], `Deleted “${shortName(task.title)}”${keeps ? ' from your list' : ''}`);
+  };
+  const onDeleteDone = (done: TeamTask[]) =>
+    removeTeamTasks(done, `Deleted ${done.length} done task${done.length === 1 ? '' : 's'} from your list`);
+  const onHideDone = (done: TeamTask[]) =>
+    removeTeamTasks(
+      done,
+      done.length === 1 ? `Removed “${shortName(done[0].title)}” from your list` : `Removed ${done.length} done tasks from your list`,
+    );
 
   /** The same handlers for every team task list. */
   const teamListProps = {
@@ -621,7 +613,7 @@ export default function TasksPage({ user }: { user: User }) {
     onChat: openChat,
     chatTaskId,
     onStatus: (task: TeamTask, status: TaskStatus) => void reportTeam(updateTeamTask(task.id, { status })),
-    onDelete: (task: TeamTask) => void reportTeam(deleteTeamTask(task)),
+    onDelete: deleteTeamTask,
     onHideDone,
     flash,
   };
@@ -685,13 +677,14 @@ export default function TasksPage({ user }: { user: User }) {
       return;
     }
     // A task just deleted (its Undo still showing) is deleted first, while you're still logged in.
-    void deleting.commit().finally(() => void signOut());
+    void Promise.all([deleting.commit(), teamDeleting.commit()]).finally(() => void signOut());
   };
 
   // Delete: gone at once, with "Deleted … · Undo" at the bottom for a few seconds, instead of asking "Are you sure?"
   // first (asked by the user 24 Dec 2026). The card's bin, the window's Delete button, and the Completed list's bin.
   const handleDelete = (task: Task) => {
     setAdded(null); // the new note takes its place
+    void teamDeleting.commit(); // (and a team task waiting for its Undo goes now)
     moveCards({ kind: 'delete' });
     deleting.remove([task], `Deleted “${shortName(task.title)}”`);
   };
@@ -699,6 +692,7 @@ export default function TasksPage({ user }: { user: User }) {
     const done = tasks.filter((task) => task.status === 'done');
     if (!done.length) return;
     setAdded(null);
+    void teamDeleting.commit();
     moveCards({ kind: 'delete' });
     deleting.remove(done, done.length === 1 ? 'Deleted 1 completed task' : `Deleted ${done.length} completed tasks`);
   };
@@ -725,6 +719,7 @@ export default function TasksPage({ user }: { user: User }) {
         ? 'Added to All tasks (it has no due date)'
         : `Added to ${label} (${home === 'overdue' ? 'it was due' : 'due'} ${dueWhen(task.dueDate!)})`;
     void commit(); // a delete still waiting for Undo: its note goes, so it's deleted now
+    void teamDeleting.commit();
     setAdded({ task, home, text, n: ++addedCount.current });
   };
   const showAdded = () => {
@@ -738,11 +733,18 @@ export default function TasksPage({ user }: { user: User }) {
     moveCards({ kind: 'restore' });
     undo();
   }, [moveCards, undo]);
+  const { undo: undoTeam, commit: commitTeam, pending: teamPending } = teamDeleting;
+  const undoTeamDelete = useCallback(() => {
+    teamPending?.tasks.forEach((t) => deletedHere.current.delete(t.id));
+    undoTeam();
+  }, [teamPending, undoTeam]);
   // The note at the bottom: Undo for a delete, or where a new task went (the Toast keeps its time by `key`).
   const pending = deleting.pending;
   const note: ToastNote | null = pending
     ? { key: `deleted-${pending.n}`, text: pending.text, action: 'Undo', onAction: undoDelete, time: UNDO_MS, onTimeUp: commit, bar: true, undoKey: true }
-    : added
+    : teamPending
+      ? { key: `team-deleted-${teamPending.n}`, text: teamPending.text, action: 'Undo', onAction: undoTeamDelete, time: UNDO_MS, onTimeUp: commitTeam, bar: true, undoKey: true }
+      : added
       ? { key: `added-${added.n}`, text: added.text, action: 'Show', onAction: showAdded, time: ADDED_MS, onTimeUp: () => setAdded(null) }
       : null;
 
@@ -1280,7 +1282,10 @@ export default function TasksPage({ user }: { user: User }) {
           closeRef={closeTeamWindow}
           onClose={() => setTeamWindow(null)}
           onSave={(input, choice) => updateTeamTask(windowTask.id, teamChanges(teamWindow.opened, input, choice))}
-          onDelete={() => void reportTeam(deleteTeamTask(windowTask))}
+          onDelete={() => {
+            deleteTeamTask(windowTask);
+            return true; // the window closes (smoothly)
+          }}
         />
       )}
       {teamWindow?.kind === 'task' && windowTask && windowTask.ownerId !== user.id && (
