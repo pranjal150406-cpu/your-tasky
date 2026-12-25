@@ -475,6 +475,9 @@ export default function ChatView<M extends ChatLine>({
       );
     });
 
+  // Names over messages only when it isn't clear who wrote them: with just the two of you, the header says who it is.
+  // (A task's chat can have messages from someone who did the task, or owned the team, before.)
+  const showNames = messages.some((m) => m.senderId !== user.id && m.senderName !== otherName);
   const items: ReactNode[] = [];
   messages.forEach((m, i) => {
     const prev = messages[i - 1];
@@ -503,7 +506,7 @@ export default function ChatView<M extends ChatLine>({
             editing?.id === m.id ? 'editing' : ''
           }`}
         >
-          {!mine && !sameRun && <span className="chat-name">{m.senderName}</span>}
+          {!mine && !sameRun && <span className={showNames ? 'chat-name' : 'sr-only'}>{m.senderName}</span>}
           <div
             className={`chat-bubble ${m.file ? 'chat-file-bubble' : ''} ${m.deleted ? 'chat-deleted' : ''}`}
             {...(hasTools ? holdProps(m.id) : {})}
@@ -763,9 +766,11 @@ export default function ChatView<M extends ChatLine>({
               {/* "typing…": three dots on their side while they write (they go when they stop, or send it). */}
               {chat.typing && writable && (
                 <div className="chat-msg theirs chat-typing" role="status">
-                  <span className="chat-name" aria-hidden="true">
-                    {otherName}
-                  </span>
+                  {showNames && (
+                    <span className="chat-name" aria-hidden="true">
+                      {otherName}
+                    </span>
+                  )}
                   <div className="chat-bubble chat-typing-dots" aria-hidden="true">
                     <i />
                     <i />
