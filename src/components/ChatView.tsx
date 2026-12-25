@@ -54,6 +54,8 @@ const GROUP_GAP_MS = 5 * 60 * 1000;
 const COUNTER_FROM = CHAT_MAX - 200;
 /** Phones: press and hold a message this long for its menu. */
 const HOLD_MS = 450;
+/** Scrolled this near the top: the earlier messages load by themselves. */
+const OLDER_NEAR_PX = 240;
 /** How long "Copied" stays. */
 const SAID_MS = 2000;
 
@@ -179,6 +181,7 @@ export default function ChatView<M extends ChatLine>({
   const atBottom = useRef(true);
   const lastSeen = useRef<string | null>(null); // the last message (or "sending" bubble) on screen
   const keepFromBottom = useRef<number | null>(null); // set while older messages load in above
+  const firstShown = useRef<string | null>(null); // the oldest message on screen
   const touch = useMediaQuery('(hover: none) and (pointer: coarse)');
   const drop = useFileDrop(canAttach, onAttach);
   // A message's ⋯ menu (or its emoji bar, kind 'react'): which message, and where it opens (up: the menu above the
@@ -265,7 +268,10 @@ export default function ChatView<M extends ChatLine>({
   useLayoutEffect(() => {
     const el = bodyRef.current;
     if (!el || loading) return;
-    if (keepFromBottom.current !== null) {
+    const oldest = messages[0]?.id ?? null;
+    const olderCame = oldest !== firstShown.current;
+    firstShown.current = oldest;
+    if (keepFromBottom.current !== null && olderCame) {
       el.scrollTop = el.scrollHeight - keepFromBottom.current;
       keepFromBottom.current = null;
       return;
@@ -288,6 +294,11 @@ export default function ChatView<M extends ChatLine>({
     }
   }, [messages, pending, uploads, loading, user.id]);
 
+  // They're in (or couldn't be loaded): nothing to hold in place any more.
+  useEffect(() => {
+    if (!loadingOlder) keepFromBottom.current = null;
+  }, [loadingOlder]);
+
   // Their dots showed up while you're at the bottom: keep them in sight.
   useLayoutEffect(() => {
     const el = bodyRef.current;
@@ -303,6 +314,9 @@ export default function ChatView<M extends ChatLine>({
     const el = bodyRef.current!;
     atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
     if (atBottom.current) setNewBelow(false);
+    if (keepFromBottom.current !== null) keepFromBottom.current = el.scrollHeight - el.scrollTop; // still scrolling while they load
+    // Near the top: the earlier messages come by themselves. (After an error, only with the button.)
+    else if (more && !loadingOlder && !error && el.scrollTop < OLDER_NEAR_PX) showOlder();
   }
 
   function toBottom() {
