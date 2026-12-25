@@ -5491,11 +5491,20 @@ button.notif-item:hover .notif-check {
   background: color-mix(in srgb, var(--surface) 85%, transparent);
   color: var(--text-muted);
 }
-/* A task chat's unread number sits next to its name; its priority tag under the time. */
-.chat-row-title .chat-row-count {
+/* A task chat's row, line by line: its name and the time; the newest message, the unread number and the priority tag. */
+.chat-row-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.chat-row-line > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+.chat-row-line > .chat-row-count,
+.chat-row-line > .badge {
   flex-shrink: 0;
-  margin-left: auto;
-  overflow: visible;
 }
 .chat-row-prio {
   gap: 3px;

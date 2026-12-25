@@ -323,23 +323,31 @@ export default function ChatPage(props: Props) {
                               title={`${t.title} · ${other} · ${PRIORITY_LABELS[t.priority]} priority`}
                             >
                               <Avatar name={other} />
+                              {/* The time is on the name's line, the number and the priority tag on the message's: the name
+                                  gets the whole width (next to the name, the number cut it short). */}
                               <span className="chat-row-text">
-                                <span className="chat-row-title">
-                                  {t.status === 'done' && <CircleCheck size={14} className="chat-row-done" aria-label="Done" />}
-                                  <span>{t.title}</span>
-                                  <Count n={unread} />
-                                </span>
-                                <span className="chat-row-last">{preview}</span>
-                              </span>
-                              <span className="chat-row-meta">
-                                {last && <time dateTime={last.at}>{whenLabel(last.at)}</time>}
-                                {/* With a filter on, the filter already says which priority. */}
-                                {prio === 'all' && (
-                                  <span className={`badge priority-${t.priority} chat-row-prio`}>
-                                    <Flag size={11} strokeWidth={2.4} />
-                                    {PRIORITY_LABELS[t.priority]}
+                                <span className="chat-row-line">
+                                  <span className="chat-row-title">
+                                    {t.status === 'done' && <CircleCheck size={14} className="chat-row-done" aria-label="Done" />}
+                                    <span>{t.title}</span>
                                   </span>
-                                )}
+                                  {last && (
+                                    <span className="chat-row-meta">
+                                      <time dateTime={last.at}>{whenLabel(last.at)}</time>
+                                    </span>
+                                  )}
+                                </span>
+                                <span className="chat-row-line">
+                                  <span className="chat-row-last">{preview}</span>
+                                  <Count n={unread} />
+                                  {/* With a filter on, the filter already says which priority. */}
+                                  {prio === 'all' && (
+                                    <span className={`badge priority-${t.priority} chat-row-prio`}>
+                                      <Flag size={11} strokeWidth={2.4} />
+                                      {PRIORITY_LABELS[t.priority]}
+                                    </span>
+                                  )}
+                                </span>
                               </span>
                             </button>
                           </li>
