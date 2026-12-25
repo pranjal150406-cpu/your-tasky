@@ -1,3 +1,4 @@
+import { STATUS_LABELS } from '../constants';
 import type { TeamTask } from '../types';
 import { dayFromToday } from './dates';
 
@@ -22,6 +23,26 @@ export function teamTaskState(task: TeamTask, now: Date = new Date()): TeamTaskS
 
 /** Is it waiting for the owner to check it? */
 export const isWaiting = (state: TeamTaskState) => state === 'submitted' || state === 'submitted_late';
+
+const firstName = (name: string) => name.trim().split(/\s+/)[0] || name;
+
+/** The status badge: what both people need to know at a glance. */
+export function stateLabel(state: TeamTaskState, task: TeamTask, viewer: 'owner' | 'member'): { text: string; className: string } {
+  switch (state) {
+    case 'submitted':
+      return {
+        text: viewer === 'owner' ? 'Submitted · waiting for your check' : `Submitted · waiting for ${firstName(task.ownerName)}`,
+        className: 'status-submitted',
+      };
+    case 'submitted_late':
+      return {
+        text: viewer === 'owner' ? 'Submitted late · waiting for your check' : 'Submitted late',
+        className: 'status-late',
+      };
+    default: // overdue shows its status here, and "Overdue · <date>" in red next to it
+      return { text: STATUS_LABELS[task.status], className: `status-${task.status}` };
+  }
+}
 
 /**
  * Who's on the other side of a task's chat: for the owner, the person doing it ("Nobody" once their account was

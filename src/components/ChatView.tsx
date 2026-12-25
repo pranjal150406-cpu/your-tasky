@@ -130,6 +130,8 @@ interface Props<M extends ChatLine> {
   online: boolean;
   /** Under their name, after "Online · ": the task's name, or the teams you share. */
   sub: ReactNode;
+  /** Task chats: a line under the header, with the task's status and its next step. */
+  bar?: ReactNode;
   /** The Files button in the header and its panel. */
   files: { count: number; label: string; title: string; panel: (close: () => void) => ReactNode };
   /** Why you can't write here (then the box to write in is replaced by this). */
@@ -161,6 +163,7 @@ export default function ChatView<M extends ChatLine>({
   otherName,
   online,
   sub,
+  bar,
   files,
   closedNote,
   canAttach,
@@ -752,6 +755,7 @@ export default function ChatView<M extends ChatLine>({
         </button>
         <ThemeToggle className="chat-theme" />
       </header>
+      {bar}
 
       {/* Messages and the box to write in; the Files panel opens over them, on the right. */}
       <div className={`chat-main ${editing ? 'editing' : ''}`}>

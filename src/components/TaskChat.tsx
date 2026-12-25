@@ -1,9 +1,13 @@
+import { CalendarClock, Check, Play, Send, Undo2 } from 'lucide-react';
+import { useState } from 'react';
+import { useNow } from '../hooks/useNow';
 import { useOnline } from '../hooks/usePresence';
 import { useTaskChat } from '../hooks/useTaskChat';
 import { useUploads } from '../hooks/useTaskFiles';
 import { addFiles } from '../services/fileUploads';
-import type { ChatMessage, TeamTask, User } from '../types';
-import { chatPartner } from '../utils/teamTasks';
+import type { ChatMessage, TaskStatus, TeamTask, User } from '../types';
+import { formatDateTime } from '../utils/dates';
+import { chatPartner, isWaiting, stateLabel, teamTaskState } from '../utils/teamTasks';
 import ChatView, { firstName } from './ChatView';
 import TaskFiles from './TaskFiles';
 
@@ -18,6 +22,8 @@ interface Props {
   onRead?: () => void;
   /** Opens the task's window (pressing the task's name under the person's). */
   onOpenTask?: () => void;
+  /** The next step, from the chat: Start and Submit (the member), Mark done, Send back and Open again (the owner). */
+  onStatus: (status: TaskStatus) => Promise<void>;
 }
 
 /**
@@ -25,7 +31,7 @@ interface Props {
  * chat page (ChatPage.tsx: the list of chats on its left on computers, the whole screen on phones).
  * New messages show up live. The Files button in the header shows every file on the task.
  */
-export default function TaskChat({ task, user, onClose, backLabel = 'Back to the tasks', onRead, onOpenTask }: Props) {
+export default function TaskChat({ task, user, onClose, backLabel = 'Back to the tasks', onRead, onOpenTask, onStatus }: Props) {
   const chat = useTaskChat(task, user, onRead);
   const uploads = useUploads(task.id);
 
@@ -57,6 +63,60 @@ export default function TaskChat({ task, user, onClose, backLabel = 'Back to the
     return `Chat with ${m.memberName}${seen}`;
   }
 
+  // Where the task stands, and its next step, under the header (Chats page review #8): the same as on its card.
+  const now = useNow();
+  const state = teamTaskState(task, now);
+  const badge = stateLabel(state, task, isOwner ? 'owner' : 'member');
+  const [stepError, setStepError] = useState('');
+  const step = (status: TaskStatus) => {
+    setStepError('');
+    onStatus(status).catch((err: unknown) => setStepError(err instanceof Error ? err.message : 'That didn’t work. Try again.'));
+  };
+  const bar = (
+    <div className="chat-status">
+      <span className={`badge ${badge.className}`}>{badge.text}</span>
+      {task.dueDate && state !== 'done' && !isWaiting(state) && (
+        <span className={`meta ${state === 'overdue' ? 'overdue' : ''}`}>
+          <CalendarClock size={12} />
+          {state === 'overdue' ? 'Overdue · ' : 'Due '}
+          {formatDateTime(task.dueDate)}
+        </span>
+      )}
+      <span className="chat-steps">
+        {isOwner && isWaiting(state) && (
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => step('in_progress')} title="Not finished yet: back to In progress">
+            <Undo2 size={14} />
+            <span>Send back</span>
+          </button>
+        )}
+        {isOwner && state !== 'done' && (
+          <button type="button" className={`btn btn-sm ${isWaiting(state) ? 'btn-primary' : 'btn-ghost'}`} onClick={() => step('done')} title="It’s finished: mark it Done">
+            <Check size={14} />
+            <span>Mark done</span>
+          </button>
+        )}
+        {isOwner && state === 'done' && (
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => step('in_progress')} title="Back to In progress">
+            <Undo2 size={14} />
+            <span>Open again</span>
+          </button>
+        )}
+        {!isOwner && task.status === 'todo' && (
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => step('in_progress')} title="Move it to In progress">
+            <Play size={14} />
+            <span>Start</span>
+          </button>
+        )}
+        {!isOwner && task.status === 'in_progress' && (
+          <button type="button" className="btn btn-primary btn-sm" onClick={() => step('submitted')} title={`Tell ${task.ownerName} it’s finished`}>
+            <Send size={14} />
+            <span>Submit</span>
+          </button>
+        )}
+      </span>
+    </div>
+  );
+
   return (
     <ChatView
       chat={chat}
@@ -81,6 +141,8 @@ export default function TaskChat({ task, user, onClose, backLabel = 'Back to the
         title: 'Every file in this task',
         panel: (close) => <TaskFiles task={task} user={user} onClose={close} />,
       }}
+      bar={bar}
+      notice={stepError}
       closedNote={closedNote}
       canAttach={canAttach}
       onAttach={(files) => addFiles(task.id, files)}

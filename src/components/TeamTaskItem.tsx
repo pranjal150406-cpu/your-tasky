@@ -1,10 +1,10 @@
 import { CalendarClock, Check, CircleCheckBig, Flag, ListX, MessageCircle, Paperclip, Pencil, Play, Send, Trash2, Undo2, UsersRound } from 'lucide-react';
-import { PRIORITY_LABELS, STATUS_LABELS } from '../constants';
+import { PRIORITY_LABELS } from '../constants';
 import { useFlashCard } from '../hooks/useFlashCard';
 import { useUploads } from '../hooks/useTaskFiles';
 import type { TaskStatus, TeamTask } from '../types';
 import { formatDateTime } from '../utils/dates';
-import { dueSoon, isWaiting, teamTaskState, type TeamTaskState } from '../utils/teamTasks';
+import { dueSoon, isWaiting, stateLabel, teamTaskState } from '../utils/teamTasks';
 import { initials } from './Avatar';
 
 interface Props {
@@ -31,24 +31,6 @@ interface Props {
 
 /** The first name, for short labels: "Bea Boss" → "Bea". */
 const firstName = (name: string) => name.trim().split(/\s+/)[0] || name;
-
-/** The status badge: what both people need to know at a glance. */
-function stateLabel(state: TeamTaskState, task: TeamTask, viewer: 'owner' | 'member'): { text: string; className: string } {
-  switch (state) {
-    case 'submitted':
-      return {
-        text: viewer === 'owner' ? 'Submitted · waiting for your check' : `Submitted · waiting for ${firstName(task.ownerName)}`,
-        className: 'status-submitted',
-      };
-    case 'submitted_late':
-      return {
-        text: viewer === 'owner' ? 'Submitted late · waiting for your check' : 'Submitted late',
-        className: 'status-late',
-      };
-    default: // overdue shows its status here, and "Overdue · <date>" in red next to it
-      return { text: STATUS_LABELS[task.status], className: `status-${task.status}` };
-  }
-}
 
 /** Who does the task, as the owner sees it on the card. */
 function Person({ task }: { task: TeamTask }) {

@@ -1366,6 +1366,10 @@ export default function TasksPage({ user }: { user: User }) {
           onTaskRead={onChatRead}
           onDmRead={onDmRead}
           onDeleteDm={deleteDm}
+          onTaskStatus={(task, status) => {
+            moveTeamCards(statusMove(task.id, task.status, status)); // (its card, on the page behind the chat)
+            return updateTeamTask(task.id, { status });
+          }}
           onOpenTask={chatTask ? () => setTeamWindow({ kind: 'task', id: chatTask.id, opened: chatTask }) : undefined}
         />
       )}

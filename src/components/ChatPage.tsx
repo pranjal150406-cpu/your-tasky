@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { useOnline } from '../hooks/usePresence';
 import { PRIORITY_LABELS } from '../constants';
 import { dmService } from '../services/dmChat';
-import type { DmChat as DmChatInfo, DmPerson, Priority, TeamTask, User } from '../types';
+import type { DmChat as DmChatInfo, DmPerson, Priority, TaskStatus, TeamTask, User } from '../types';
 import { startOfDay } from '../utils/dates';
 import { chatPartner } from '../utils/teamTasks';
 import Avatar from './Avatar';
@@ -50,6 +50,8 @@ interface Props {
   /** The 🗑 in a personal chat: deletes it, only for you. */
   onDeleteDm?: (chat: DmChatInfo) => Promise<void>;
   onOpenTask?: () => void;
+  /** The open task's next step, pressed in its chat. */
+  onTaskStatus: (task: TeamTask, status: TaskStatus) => Promise<void>;
 }
 
 /** When the newest message came: the time today, then "Yesterday", the weekday this past week, else "15 Dec". */
@@ -436,6 +438,7 @@ export default function ChatPage(props: Props) {
           backLabel={closeChatLabel}
           onRead={props.onTaskRead}
           onOpenTask={props.onOpenTask}
+          onStatus={(status) => props.onTaskStatus(open.task, status)}
         />
       ) : open?.kind === 'dm' ? (
         <DmChat
