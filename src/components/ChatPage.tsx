@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { useOnline } from '../hooks/usePresence';
 import { PRIORITY_LABELS } from '../constants';
 import { dmService } from '../services/dmChat';
-import type { DmChat as DmChatInfo, DmPerson, Priority, TaskStatus, TeamTask, User } from '../types';
+import type { DmChat as DmChatInfo, DmMessage, DmPerson, Priority, TaskStatus, TeamTask, User } from '../types';
 import { startOfDay } from '../utils/dates';
 import { chatPartner } from '../utils/teamTasks';
 import Avatar from './Avatar';
@@ -47,8 +47,12 @@ interface Props {
   leaveLabel: string;
   onTaskRead?: () => void;
   onDmRead?: () => void;
+  /** Deletes in personal chats, with Undo (useChatDeletes): what's deleted, and why one didn't work. */
+  deletedMessages: ReadonlyMap<string, boolean>;
+  onDeleteMessage: (m: DmMessage, forEveryone: boolean) => void;
   /** The 🗑 in a personal chat: deletes it, only for you. */
-  onDeleteDm?: (chat: DmChatInfo) => Promise<void>;
+  onDeleteDm: (chat: DmChatInfo) => void;
+  deleteError: string;
   onOpenTask?: () => void;
   /** The open task's next step, pressed in its chat. */
   onTaskStatus: (task: TeamTask, status: TaskStatus) => Promise<void>;
@@ -448,7 +452,10 @@ export default function ChatPage(props: Props) {
           onClose={onCloseChat}
           backLabel={closeChatLabel}
           onRead={props.onDmRead}
-          onDelete={props.onDeleteDm ? () => props.onDeleteDm!(open.chat) : undefined}
+          deleted={props.deletedMessages}
+          onDeleteMessage={props.onDeleteMessage}
+          onDelete={() => props.onDeleteDm(open.chat)}
+          deleteError={props.deleteError}
         />
       ) : (
         <section className="chat-none" aria-label="No chat open">

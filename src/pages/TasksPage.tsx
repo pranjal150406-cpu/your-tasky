@@ -31,6 +31,7 @@ import { useReminders } from '../hooks/useReminders';
 import { useScrollLock } from '../hooks/useScrollLock';
 import { useAnnounceOnline } from '../hooks/usePresence';
 import { useBackCloses } from '../hooks/useBackCloses';
+import { useChatDeletes } from '../hooks/useChatDeletes';
 import { useListMotion, type ListChange, type PrepareMove } from '../hooks/useListMotion';
 import { useTasks } from '../hooks/useTasks';
 import { useTeamTasks } from '../hooks/useTeamTasks';
@@ -232,6 +233,8 @@ export default function TasksPage({ user }: { user: User }) {
     markDeleted: markDmDeleted,
   } = useDmChats(user.id, inTeams);
   const [dmNotice, setDmNotice] = useState('');
+  // Deletes in them, with Undo. `dmChats` still has a chat that's waiting to be deleted; `chatDeletes.chats` doesn't.
+  const chatDeletes = useChatDeletes(dmChats, reloadDms, markDmDeleted);
 
   // The chat page: open while the web address has ?chat=<task id> or ?dm=<chat id> (Team mode), so the browser's
   // Back button (and Android's back gesture) closes it, and a refresh keeps it open; and on the Chats page.
@@ -264,6 +267,7 @@ export default function TasksPage({ user }: { user: User }) {
   };
   // Your chat with someone (a new one if you have none): from "New chat", or 💬 next to them on a team's page.
   const chatWith = async (personId: string) => {
+    await chatDeletes.commit(); // your old chat with them, just deleted: gone before the new one starts
     const id = await dmService!.start(personId);
     await reloadDms(); // so it's in the list when it opens
     openDm(id);
@@ -271,11 +275,16 @@ export default function TasksPage({ user }: { user: User }) {
   // Tasks you delete yourself close their chat without the "isn't there any more" note.
   const deletedHere = useRef(new Set<string>());
   // The 🗑 in a personal chat: deleted only for you (the other person keeps theirs), so it closes and leaves your list.
-  const deleteDm = async (chat: DmChat) => {
-    await dmService!.deleteChat(chat.id);
-    markDmDeleted(chat.id);
+  const deleteDm = (chat: DmChat) => {
+    oneNote();
+    chatDeletes.deleteChat(chat);
     closeChat();
-    void reloadDms();
+  };
+  /** Before a delete in a chat: the note at the bottom is for one thing at a time, so what's waiting there goes now. */
+  const oneNote = () => {
+    setAdded(null);
+    void deleting.commit();
+    void teamDeleting.commit();
   };
 
   // The open task was deleted (by the owner, on another device) or you left the team: close its window or chat.
@@ -578,7 +587,7 @@ export default function TasksPage({ user }: { user: User }) {
     const unread = (list: TeamTask[] | null) => (list ?? []).reduce((n, t) => n + (t.id === chatTaskId ? 0 : t.chatUnread), 0);
     const unreadToMe = unread(toMeTasks);
     const unreadByMe = unread(byMeTasks);
-    const unreadDms = (dmChats ?? []).reduce((n, c) => n + (c.id === dmId ? 0 : c.unread), 0);
+    const unreadDms = (chatDeletes.chats ?? []).reduce((n, c) => n + (c.id === dmId ? 0 : c.unread), 0);
     return {
       toDo: toDo.length,
       overdue: toDo.some((t) => teamTaskState(t, now) === 'overdue'),
@@ -590,7 +599,7 @@ export default function TasksPage({ user }: { user: User }) {
       // "Chats" in the sidebar: every new message, in personal chats and on tasks.
       unreadChats: unreadDms + unread(teamTasks),
     };
-  }, [toMeTasks, byMeTasks, teamTasks, dmChats, ownedTeams.length, now, chatTaskId, dmId]);
+  }, [toMeTasks, byMeTasks, teamTasks, chatDeletes.chats, ownedTeams.length, now, chatTaskId, dmId]);
 
   // Where "Give a task" (and the N key) gives one: the team page you own, or your first team on "Tasks I gave".
   const giveTeamId =
@@ -600,6 +609,7 @@ export default function TasksPage({ user }: { user: User }) {
   // Delete, "Delete all" (the owner) and "Remove from my list" / "Clear all" (the member): gone at once, with Undo.
   const removeTeamTasks = (list: TeamTask[], text: string) => {
     void deleting.commit(); // a personal task still waiting for its Undo: one note at a time, so it goes now
+    void chatDeletes.commit();
     setAdded(null);
     list.forEach((t) => deletedHere.current.add(t.id)); // its chat, if it's open, closes without "isn't there any more"
     moveTeamCards({ kind: 'delete' });
@@ -693,7 +703,7 @@ export default function TasksPage({ user }: { user: User }) {
       return;
     }
     // A task just deleted (its Undo still showing) is deleted first, while you're still logged in.
-    void Promise.all([deleting.commit(), teamDeleting.commit()]).finally(() => void signOut());
+    void Promise.all([deleting.commit(), teamDeleting.commit(), chatDeletes.commit()]).finally(() => void signOut());
   };
 
   // Delete: gone at once, with "Deleted … · Undo" at the bottom for a few seconds, instead of asking "Are you sure?"
@@ -701,6 +711,7 @@ export default function TasksPage({ user }: { user: User }) {
   const handleDelete = (task: Task) => {
     setAdded(null); // the new note takes its place
     void teamDeleting.commit(); // (and a team task waiting for its Undo goes now)
+    void chatDeletes.commit();
     moveCards({ kind: 'delete' });
     deleting.remove([task], `Deleted “${shortName(task.title)}”`);
   };
@@ -709,6 +720,7 @@ export default function TasksPage({ user }: { user: User }) {
     if (!done.length) return;
     setAdded(null);
     void teamDeleting.commit();
+    void chatDeletes.commit();
     moveCards({ kind: 'delete' });
     deleting.remove(done, done.length === 1 ? 'Deleted 1 completed task' : `Deleted ${done.length} completed tasks`);
   };
@@ -736,6 +748,7 @@ export default function TasksPage({ user }: { user: User }) {
         : `Added to ${label} (${home === 'overdue' ? 'it was due' : 'due'} ${dueWhen(task.dueDate!)})`;
     void commit(); // a delete still waiting for Undo: its note goes, so it's deleted now
     void teamDeleting.commit();
+    void chatDeletes.commit();
     setAdded({ task, home, text, n: ++addedCount.current });
   };
   const showAdded = () => {
@@ -761,6 +774,8 @@ export default function TasksPage({ user }: { user: User }) {
     ? { key: `deleted-${pending.n}`, text: pending.text, action: 'Undo', onAction: undoDelete, time: UNDO_MS, onTimeUp: commit, bar: true, undoKey: true }
     : teamPending
       ? { key: `team-deleted-${teamPending.n}`, text: teamPending.text, action: 'Undo', onAction: undoTeamDelete, time: UNDO_MS, onTimeUp: commitTeam, bar: true, undoKey: true }
+      : chatDeletes.pending
+      ? { key: `chat-deleted-${chatDeletes.pending.n}`, text: chatDeletes.pending.text, action: 'Undo', onAction: chatDeletes.undo, time: UNDO_MS, onTimeUp: chatDeletes.commit, bar: true, undoKey: true }
       : added
       ? { key: `added-${added.n}`, text: added.text, action: 'Show', onAction: showAdded, time: ADDED_MS, onTimeUp: () => setAdded(null) }
       : null;
@@ -1353,8 +1368,8 @@ export default function TasksPage({ user }: { user: User }) {
                   : 'Tasks in all your teams'
           }
           showTeam={!teamId}
-          dms={dmChats}
-          dmError={dmNotice || dmError}
+          dms={chatDeletes.chats}
+          dmError={dmNotice || dmError || (dmChat ? '' : chatDeletes.error)}
           user={user}
           onPickTask={openChat}
           onPickDm={(c) => openDm(c.id)}
@@ -1365,7 +1380,13 @@ export default function TasksPage({ user }: { user: User }) {
           leaveLabel={chatsPage ? 'Close the chats' : 'Back to the tasks'}
           onTaskRead={onChatRead}
           onDmRead={onDmRead}
+          deletedMessages={chatDeletes.messages}
+          onDeleteMessage={(m, forEveryone) => {
+            oneNote();
+            chatDeletes.deleteMessage(m, forEveryone);
+          }}
           onDeleteDm={deleteDm}
+          deleteError={chatDeletes.error}
           onTaskStatus={(task, status) => {
             moveTeamCards(statusMove(task.id, task.status, status)); // (its card, on the page behind the chat)
             return updateTeamTask(task.id, { status });

@@ -39,8 +39,6 @@ interface ChatSource<M extends ChatLine> {
   watch: (onMessage: (m: M) => void, onResync: () => void) => () => void;
   /** Its files changed (a file's line added, or marked removed), or one of your uploads finished. */
   watchFiles: (changed: () => void) => () => void;
-  /** Personal chats: deleting a message (just for you, or one of yours for everyone). */
-  remove?: (m: M, forEveryone: boolean) => Promise<void>;
   /** Messages deleted, live: for everyone (by their sender), or just for you (on another of your devices). */
   watchDeleted?: (onDeleted: (id: string, justMe: boolean) => void) => () => void;
   /** Chat extras: which kind of chat this is, in the live events (with `chatKey`: which one). */
@@ -56,7 +54,7 @@ interface ChatSource<M extends ChatLine> {
 }
 
 /** How a message deleted for everyone shows: no text, no file, no reactions. */
-const asDeleted = <M extends ChatLine>(m: M): M => ({ ...m, body: '', file: null, deleted: true, reactions: [], editedAt: null });
+export const asDeleted = <M extends ChatLine>(m: M): M => ({ ...m, body: '', file: null, deleted: true, reactions: [], editedAt: null });
 
 /**
  * One chat, while it's open: the messages (oldest first), live; sending, with a "sending…" bubble that turns into
@@ -287,24 +285,6 @@ export function useChat<M extends ChatLine>(chatKey: string, source: ChatSource<
   const discard = useCallback((key: string) => setPending((prev) => prev.filter((p) => p.key !== key)), []);
 
   /**
-   * Deletes a message (personal chats): just for you, or one of yours for everyone. It changes on screen once the
-   * database has done it; if it couldn't, the reason shows under the messages.
-   */
-  const deleteMessage = useCallback(
-    async (m: M, forEveryone: boolean) => {
-      if (!sourceRef.current.remove) return;
-      try {
-        await sourceRef.current.remove(m, forEveryone);
-        applyDeleted(m.id, !forEveryone);
-        setError('');
-      } catch (err) {
-        setError(err instanceof Error ? err.message : 'The message couldn’t be deleted. Try again.');
-      }
-    },
-    [applyDeleted],
-  );
-
-  /**
    * Your reaction on a message: added, or taken off if it's there already. It shows straight away, then as the
    * database has it; if it couldn't be saved, it goes back and the reason shows under the messages.
    */
@@ -366,8 +346,6 @@ export function useChat<M extends ChatLine>(chatKey: string, source: ChatSource<
     send,
     retry,
     discard,
-    canDelete: Boolean(source.remove),
-    deleteMessage,
     /** The other person is writing (show their dots). */
     typing,
     react,
@@ -450,7 +428,6 @@ export function useDmChat(chat: DmChat, user: User, onRead?: () => void) {
         stopUploads();
       };
     },
-    remove: (m, forEveryone) => dmService!.deleteMessage(m, forEveryone),
     watchDeleted: (onDeleted) =>
       watchDms(user.id, {
         onDmDeleted: (payload) => {

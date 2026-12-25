@@ -6296,6 +6296,10 @@ button.notif-item:hover .notif-check {
     bottom: calc(12px + env(safe-area-inset-bottom, 0px));
   }
 }
+/* In a chat: above the box you write in. */
+.app-shell:has(.chat-pane) .toast-area {
+  bottom: calc(84px + env(safe-area-inset-bottom, 0px));
+}
 @media (prefers-reduced-motion: reduce) {
   .toast,
   .toast.leaving {

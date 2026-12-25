@@ -144,6 +144,8 @@ interface Props<M extends ChatLine> {
   /** What an empty chat says under "No messages yet." */
   emptyText: string;
   threads?: ChatThreads<M>;
+  /** Personal chats: deletes a message, just for you or (one of yours) for everyone. */
+  onDeleteMessage?: (m: M, forEveryone: boolean) => void;
   /** Personal chats: the 🗑 in the header (deletes the whole chat, only for you). */
   onDeleteChat?: () => void;
   /** Something that went wrong outside the messages (deleting the chat): shown under them. */
@@ -172,11 +174,13 @@ export default function ChatView<M extends ChatLine>({
   backLabel,
   emptyText,
   threads,
+  onDeleteMessage,
   onDeleteChat,
   notice,
 }: Props<M>) {
   useScrollLock(); // the page under the chat doesn't scroll
-  const { messages, pending, loading, loadingOlder, more, error, loadOlder, send, retry, discard, canDelete, deleteMessage } = chat;
+  const { messages, pending, loading, loadingOlder, more, error, loadOlder, send, retry, discard } = chat;
+  const canDelete = Boolean(onDeleteMessage);
   const opener = useFileOpener();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [draft, setDraft] = useState(() => loadDraft(user.id, draftKey));
@@ -186,6 +190,7 @@ export default function ChatView<M extends ChatLine>({
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const atBottom = useRef(true);
   const lastSeen = useRef<string | null>(null); // the last message (or "sending" bubble) on screen
+  const newestSeen = useRef(''); // when the newest message so far was sent
   const keepFromBottom = useRef<number | null>(null); // set while older messages load in above
   // "2 new messages": over the first one you hadn't read when the chat opened. It stays while the chat is open (so you
   // can read on from it), until you write something. undefined: the messages aren't here yet.
@@ -299,6 +304,11 @@ export default function ChatView<M extends ChatLine>({
     if (last === lastSeen.current) return;
     const first = lastSeen.current === null;
     lastSeen.current = last;
+    // The last one was deleted (or came back with Undo): that's not a new message.
+    const newest = messages[messages.length - 1]?.createdAt ?? '';
+    const older = !first && !uploads.length && !pending.length && newest <= newestSeen.current;
+    if (newest > newestSeen.current) newestSeen.current = newest;
+    if (older) return;
     const lastMine = uploads.length > 0 || pending.length > 0 || messages[messages.length - 1]?.senderId === user.id;
     const line = newLineRef.current;
     if (first && line) {
@@ -496,17 +506,10 @@ export default function ChatView<M extends ChatLine>({
     onContextMenu: (e: ReactMouseEvent) => touch && e.preventDefault(),
   });
 
-  /** "Delete for me" or (your own) "Delete for everyone", once you say yes. */
+  /** "Delete for me" or (your own) "Delete for everyone": at once, with Undo at the bottom (useChatDeletes). */
   function remove(m: M, forEveryone: boolean) {
     setMenu(null);
-    const first = firstName(otherName);
-    const question = forEveryone
-      ? `Delete this message for everyone?\n\n${m.file ? 'The file is removed too. ' : ''}${first} won’t see it any more: “This message was deleted” shows instead.`
-      : m.deleted
-        ? 'Remove “This message was deleted” from your chat?'
-        : `Delete this message for you?\n\nIt goes from your chat. ${first} still has it. It can’t be brought back.`;
-    if (!window.confirm(question)) return;
-    void deleteMessage(m, forEveryone);
+    onDeleteMessage?.(m, forEveryone);
   }
 
   async function copy(m: M) {
