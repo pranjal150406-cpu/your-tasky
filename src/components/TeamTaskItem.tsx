@@ -4,7 +4,7 @@ import { useFlashCard } from '../hooks/useFlashCard';
 import { useUploads } from '../hooks/useTaskFiles';
 import type { TaskStatus, TeamTask } from '../types';
 import { formatDateTime } from '../utils/dates';
-import { isWaiting, teamTaskState, type TeamTaskState } from '../utils/teamTasks';
+import { dueSoon, isWaiting, teamTaskState, type TeamTaskState } from '../utils/teamTasks';
 import { initials } from './Avatar';
 
 interface Props {
@@ -106,13 +106,14 @@ export default function TeamTaskItem({ task, now, viewer, showTeam = false, onOp
   const overdue = state === 'overdue';
   const waiting = isWaiting(state);
   const badge = stateLabel(state, task, viewer);
+  const soon = dueSoon(task, now); // due today: the card glows warm; tomorrow: softer (styles.css)
   const ref = useFlashCard<HTMLLIElement>(flash);
 
   return (
     <li
       ref={ref}
       data-id={task.id} // (for moving the cards: useListMotion)
-      className={`task team-task ${done ? 'is-done' : ''} ${overdue ? 'is-overdue' : ''} ${waiting && viewer === 'owner' ? 'is-waiting' : ''} ${flash ? 'flash' : ''} priority-edge-${task.priority}`}
+      className={`task team-task ${done ? 'is-done' : ''} ${overdue ? 'is-overdue' : ''} ${waiting && viewer === 'owner' ? 'is-waiting' : ''} ${soon ? `due-${soon}` : ''} ${flash ? 'flash' : ''} priority-edge-${task.priority}`}
     >
       {viewer === 'owner' ? (
         <button
@@ -175,7 +176,7 @@ export default function TeamTaskItem({ task, now, viewer, showTeam = false, onOp
             </span>
           )}
           {task.dueDate && (
-            <span className={`meta ${overdue ? 'overdue' : ''}`}>
+            <span className={`meta ${overdue ? 'overdue' : ''} ${soon ? 'due-chip' : ''}`}>
               <CalendarClock size={12} />
               {overdue ? 'Overdue · ' : 'Due '}
               {formatDateTime(task.dueDate)}

@@ -1,4 +1,5 @@
 import type { TeamTask } from '../types';
+import { startOfDay } from './dates';
 
 /**
  * Where a team task stands, as both people see it:
@@ -21,6 +22,19 @@ export function teamTaskState(task: TeamTask, now: Date = new Date()): TeamTaskS
 
 /** Is it waiting for the owner to check it? */
 export const isWaiting = (state: TeamTaskState) => state === 'submitted' || state === 'submitted_late';
+
+/**
+ * How soon an open task is due, for its card's look (picked by the user 25 Dec 2026, look C: due today glows warm,
+ * due tomorrow softer): 'today', 'tomorrow', or null: due later, no due date, or it's late, handed in or done
+ * (those cards have their own looks).
+ */
+export function dueSoon(task: TeamTask, now: Date = new Date()): 'today' | 'tomorrow' | null {
+  const state = teamTaskState(task, now);
+  if (!task.dueDate || (state !== 'todo' && state !== 'in_progress')) return null;
+  // Whole days between the two dates (rounded: a day with a clock change is 23 or 25 hours long).
+  const days = Math.round((startOfDay(new Date(task.dueDate)).getTime() - startOfDay(now).getTime()) / 86_400_000);
+  return days === 0 ? 'today' : days === 1 ? 'tomorrow' : null;
+}
 
 /**
  * The order of a list. The owner sees first what needs them (handed in, waiting for a check), then what's
