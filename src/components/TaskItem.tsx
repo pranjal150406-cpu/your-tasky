@@ -3,7 +3,7 @@ import { useRef, type ReactNode } from 'react';
 import { PRIORITY_LABELS, STATUS_LABELS } from '../constants';
 import { useFlashCard } from '../hooks/useFlashCard';
 import type { Reminder, Task } from '../types';
-import { formatDate, formatDateTime } from '../utils/dates';
+import { dayFromToday, formatDate, formatDateTime } from '../utils/dates';
 import { everyText, nextReminder } from '../utils/reminders';
 import { isOverdue } from '../utils/taskFilters';
 
@@ -27,6 +27,8 @@ interface Props {
 export default function TaskItem({ task, now, onToggle, onEdit, onDelete, flash = 0, reminders, onReminders, remindersPanel }: Props) {
   const done = task.status === 'done';
   const overdue = isOverdue(task, now);
+  // Due today: the card glows warm; tomorrow: softer (like Team cards; late and done cards have their own looks).
+  const soon = done || overdue || !task.dueDate ? null : dayFromToday(task.dueDate, now);
   const ref = useFlashCard<HTMLLIElement>(flash);
   const bell = useRef<HTMLButtonElement>(null);
   const next = done ? null : nextReminder(reminders, (now ?? new Date()).getTime());
@@ -36,7 +38,7 @@ export default function TaskItem({ task, now, onToggle, onEdit, onDelete, flash 
     <li
       ref={ref}
       data-id={task.id} // (for moving the cards: useListMotion)
-      className={`task ${done ? 'is-done' : ''} ${overdue ? 'is-overdue' : ''} ${flash ? 'flash' : ''} ${panel ? 'reminders-open' : ''} priority-edge-${task.priority}`}
+      className={`task ${done ? 'is-done' : ''} ${overdue ? 'is-overdue' : ''} ${soon ? `due-${soon}` : ''} ${flash ? 'flash' : ''} ${panel ? 'reminders-open' : ''} priority-edge-${task.priority}`}
     >
       <button
         className={`check ${done ? 'checked' : ''}`}
@@ -76,7 +78,7 @@ export default function TaskItem({ task, now, onToggle, onEdit, onDelete, flash 
             </span>
           )}
           {task.dueDate && (
-            <span className={`meta ${overdue ? 'overdue' : ''}`}>
+            <span className={`meta ${overdue ? 'overdue' : ''} ${soon ? 'due-chip' : ''}`}>
               <CalendarClock size={12} />
               {overdue ? 'Overdue · ' : 'Due '}
               {formatDateTime(task.dueDate)}

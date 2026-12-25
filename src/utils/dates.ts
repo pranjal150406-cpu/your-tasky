@@ -7,6 +7,13 @@ export function startOfDay(date: Date = new Date()): Date {
   return d;
 }
 
+/** Which day a date is on, counted from today: 'today', 'tomorrow', or null (any other day). */
+export function dayFromToday(iso: string, now: Date = new Date()): 'today' | 'tomorrow' | null {
+  // Whole days between the two dates (rounded: a day with a clock change is 23 or 25 hours long).
+  const days = Math.round((startOfDay(new Date(iso)).getTime() - startOfDay(now).getTime()) / DAY_MS);
+  return days === 0 ? 'today' : days === 1 ? 'tomorrow' : null;
+}
+
 /** ISO string -> value for <input type="datetime-local"> (local time). */
 export function toInputValue(iso: string | null): string {
   if (!iso) return '';

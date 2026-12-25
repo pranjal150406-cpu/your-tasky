@@ -3017,22 +3017,23 @@ kbd {
 
 /* How soon it's due (picked by the user 25 Dec 2026, look C), so the cards don't all look the same: due today
    glows warm orange, due tomorrow a softer gold, later ones stay plain (late, handed-in and done cards have their
-   own looks: dueSoon() in utils/teamTasks.ts). The glow fades out to the right (the card's own colour shows
-   through, also when it flashes), and its due date becomes a pill. */
-.team-task.due-today {
+   own looks: dueSoon() in utils/teamTasks.ts, and TaskItem). Team and Personal cards, also on the Today list.
+   The glow fades out to the right (the card's own colour shows through, also when it flashes), and its due date
+   becomes a pill. */
+.task.due-today {
   background-image: linear-gradient(100deg, rgba(255, 138, 61, 0.2), transparent 60%);
   border-color: rgba(255, 138, 61, 0.7);
   box-shadow: 0 8px 22px -10px rgba(255, 138, 61, 0.6);
 }
-.team-task.due-today:hover {
+.task.due-today:hover {
   border-color: #ff8a3d;
   box-shadow: 0 10px 26px -10px rgba(255, 138, 61, 0.7);
 }
-.team-task.due-tomorrow {
+.task.due-tomorrow {
   background-image: linear-gradient(100deg, rgba(245, 197, 66, 0.12), transparent 50%);
   border-color: color-mix(in srgb, #f5c542 40%, var(--border));
 }
-.team-task.due-tomorrow:hover {
+.task.due-tomorrow:hover {
   border-color: color-mix(in srgb, #f5c542 65%, var(--border));
   box-shadow: var(--shadow);
 }

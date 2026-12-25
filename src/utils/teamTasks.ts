@@ -1,5 +1,5 @@
 import type { TeamTask } from '../types';
-import { startOfDay } from './dates';
+import { dayFromToday } from './dates';
 
 /**
  * Where a team task stands, as both people see it:
@@ -31,9 +31,7 @@ export const isWaiting = (state: TeamTaskState) => state === 'submitted' || stat
 export function dueSoon(task: TeamTask, now: Date = new Date()): 'today' | 'tomorrow' | null {
   const state = teamTaskState(task, now);
   if (!task.dueDate || (state !== 'todo' && state !== 'in_progress')) return null;
-  // Whole days between the two dates (rounded: a day with a clock change is 23 or 25 hours long).
-  const days = Math.round((startOfDay(new Date(task.dueDate)).getTime() - startOfDay(now).getTime()) / 86_400_000);
-  return days === 0 ? 'today' : days === 1 ? 'tomorrow' : null;
+  return dayFromToday(task.dueDate, now);
 }
 
 /**
