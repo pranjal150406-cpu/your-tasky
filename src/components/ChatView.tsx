@@ -25,6 +25,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type ClipboardEvent as ReactClipboardEvent,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
@@ -38,7 +39,7 @@ import { CHAT_MAX } from '../services/taskChat';
 import type { ChatFile, ChatLine, User } from '../types';
 import { canEditLine, REACTION_NAMES, REACTIONS, reactedWith, reactorsText } from '../utils/chat';
 import { startOfDay } from '../utils/dates';
-import { FILE_ACCEPT, FILE_TYPES_TEXT, formatSize, previewOf } from '../utils/files';
+import { FILE_ACCEPT, FILE_TYPES_TEXT, formatSize, nameForPasted, previewOf } from '../utils/files';
 import Avatar from './Avatar';
 import { FileIcon, useFileOpener } from './FileViewer';
 import { percentOf, useFileDrop } from './TaskFiles';
@@ -308,6 +309,17 @@ export default function ChatView<M extends ChatLine>({
     const el = bodyRef.current!;
     el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
     setNewBelow(false);
+  }
+
+  /** A picture (or a file) pasted into the box: sent like one picked with 📎. */
+  function onPaste(e: ReactClipboardEvent) {
+    const pasted = Array.from(e.clipboardData.files);
+    // Text copied from Word or Excel comes with a picture of itself: it's the text that's wanted.
+    if (!pasted.length || e.clipboardData.types.includes('text/plain')) return;
+    e.preventDefault();
+    if (editing) say('Finish editing first, then paste the file.');
+    else if (!canAttach) say('Files can’t be added here any more.');
+    else onAttach(pasted.map(nameForPasted));
   }
 
   function submit() {
@@ -890,6 +902,7 @@ export default function ChatView<M extends ChatLine>({
                   placeholder={editing ? 'Edit your message…' : 'Write a message…'}
                   aria-label={editing ? 'Edit your message' : `Message to ${otherName}`}
                   value={draft}
+                  onPaste={onPaste}
                   onChange={(e) => {
                     setDraft(e.target.value);
                     if (!editing) chat.noteTyping(e.target.value); // "typing…" for the other person

@@ -64,6 +64,16 @@ export function formatSize(bytes: number): string {
   return `${mb < 10 ? mb.toFixed(1) : Math.round(mb)} MB`;
 }
 
+/** A pasted screenshot is always called "image.png": give it a name that says what it is and when. Real files keep theirs. */
+export function nameForPasted(file: File): File {
+  const ending = /^image\.(\w+)$/i.exec(file.name)?.[1];
+  if (!ending) return file;
+  const d = new Date();
+  const two = (n: number) => String(n).padStart(2, '0');
+  const when = `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}.${two(d.getMinutes())}.${two(d.getSeconds())}`;
+  return new File([file], `Picture ${when}.${ending}`, { type: file.type });
+}
+
 /** Why this file can't go on a task ('' when it can). */
 export function fileProblem(file: File): string {
   if (!TYPES[endingOf(file.name)]) return `Only ${FILE_TYPES_TEXT} can be added.`;
