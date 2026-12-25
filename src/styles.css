@@ -1352,13 +1352,123 @@ html:not(.reveal-shrink)::view-transition-new(root) {
   padding: 0;
   justify-content: center;
 }
+/* A filter (FilterMenu): a button with the current choice, and its menu. */
 .filter {
   position: relative;
   display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 40px;
+  padding: 0 10px 0 12px;
+  font: inherit;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  cursor: pointer;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+.filter:hover {
+  border-color: var(--border-strong);
+}
+.filter:focus-visible,
+.filter.open {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
 }
 .filter-icon {
   display: none;
 }
+/* All its labels lie on top of each other and only the picked one shows: the button never changes width. */
+.filter-text {
+  display: grid;
+  text-align: left;
+  white-space: nowrap;
+}
+.filter-text > span {
+  grid-area: 1 / 1;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.filter-text > [aria-hidden='true'] {
+  visibility: hidden;
+}
+.filter-arrow {
+  flex-shrink: 0;
+  color: var(--text-muted);
+  transition: transform 0.15s;
+}
+.filter.open .filter-arrow {
+  transform: rotate(180deg);
+}
+/* The clear sheet over the page while a menu is open: a press on it closes the menu. */
+.filter-sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 48;
+}
+/* Frosted glass: what's under the menu shows through, blurred (picked by the user 25 Dec 2026, "Menu 1"). */
+.filter-menu {
+  position: fixed;
+  width: max-content;
+  max-width: min(300px, calc(100vw - 16px));
+  padding: 6px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 14px;
+  box-shadow: var(--shadow-lg);
+  animation: filter-menu-in 0.14s ease;
+}
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .filter-menu {
+    background: color-mix(in srgb, var(--surface) 55%, transparent);
+    -webkit-backdrop-filter: blur(10px) saturate(1.4);
+    backdrop-filter: blur(10px) saturate(1.4);
+  }
+}
+@keyframes filter-menu-in {
+  from { opacity: 0; transform: translateY(-4px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .filter-menu { animation: none; }
+}
+.filter-option {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 38px;
+  padding: 6px 10px;
+  border-radius: 9px;
+  cursor: pointer;
+}
+.filter-option > svg {
+  flex-shrink: 0;
+}
+.filter-option-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.filter-option.at {
+  background: color-mix(in srgb, var(--text) 9%, transparent);
+}
+.filter-option.picked {
+  color: var(--accent);
+  font-weight: 600;
+}
+.filter-option.picked.at {
+  background: var(--accent-soft);
+}
+.flag-high { color: var(--red); }
+.flag-medium { color: var(--amber); }
+.flag-low { color: var(--teal); }
 
 /* Narrow space: search + 3 icon filters on one line; filters slide away while searching. */
 @container (max-width: 660px) {
@@ -1387,34 +1497,23 @@ html:not(.reveal-shrink)::view-transition-new(root) {
     place-items: center;
     flex-shrink: 0;
     width: 40px;
-    height: 40px;
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
+    padding: 0;
     color: var(--text-muted);
-    cursor: pointer;
-    transition: border-color 0.15s, color 0.15s, background-color 0.15s;
   }
   .filter:hover {
-    border-color: var(--border-strong);
     color: var(--text);
   }
-  .filter:focus-within {
-    border-color: var(--accent);
+  .filter:focus-visible,
+  .filter.open {
     color: var(--accent);
+    box-shadow: none; /* (the row cuts it off here) */
   }
   .filter-icon {
-    display: block;
+    display: grid;
   }
-  /* The real dropdown sits invisibly on top of the icon, so tapping opens it. */
-  .filter .select {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    padding: 0;
-    opacity: 0;
-    cursor: pointer;
+  .filter-text,
+  .filter-arrow {
+    display: none;
   }
   .filter.active {
     color: var(--accent);
@@ -3015,26 +3114,26 @@ kbd {
   box-shadow: 0 0 0 3px var(--accent-soft), var(--shadow-sm);
 }
 
-/* How soon it's due (picked by the user 25 Dec 2026, look C), so the cards don't all look the same: due today
-   glows warm orange, due tomorrow a softer gold, later ones stay plain (late, handed-in and done cards have their
-   own looks: dueSoon() in utils/teamTasks.ts, and TaskItem). Team and Personal cards, also on the Today list.
-   The glow fades out to the right (the card's own colour shows through, also when it flashes), and its due date
-   becomes a pill. */
+/* The glow says the priority, like the card's edge and lines (--task-line: red, amber or teal; asked by the user
+   25 Dec 2026), and how soon it's due sets how strong it is: due today strong, due tomorrow softer, later ones stay
+   plain (late, handed-in and done cards have their own looks: dueSoon() in utils/teamTasks.ts, and TaskItem). Team
+   and Personal cards, also on the Today list. The glow fades out to the right (the card's own colour shows through,
+   also when it flashes). The due date becomes a pill: orange today, gold tomorrow, whatever the priority. */
 .task.due-today {
-  background-image: linear-gradient(100deg, rgba(255, 138, 61, 0.2), transparent 60%);
-  border-color: rgba(255, 138, 61, 0.7);
-  box-shadow: 0 8px 22px -10px rgba(255, 138, 61, 0.6);
+  background-image: linear-gradient(100deg, color-mix(in srgb, var(--task-line) 20%, transparent), transparent 60%);
+  border-color: color-mix(in srgb, var(--task-line) 70%, transparent);
+  box-shadow: 0 8px 22px -10px color-mix(in srgb, var(--task-line) 60%, transparent);
 }
 .task.due-today:hover {
-  border-color: #ff8a3d;
-  box-shadow: 0 10px 26px -10px rgba(255, 138, 61, 0.7);
+  border-color: var(--task-line);
+  box-shadow: 0 10px 26px -10px color-mix(in srgb, var(--task-line) 70%, transparent);
 }
 .task.due-tomorrow {
-  background-image: linear-gradient(100deg, rgba(245, 197, 66, 0.12), transparent 50%);
-  border-color: color-mix(in srgb, #f5c542 40%, var(--border));
+  background-image: linear-gradient(100deg, color-mix(in srgb, var(--task-line) 12%, transparent), transparent 50%);
+  border-color: color-mix(in srgb, var(--task-line) 40%, var(--border));
 }
 .task.due-tomorrow:hover {
-  border-color: color-mix(in srgb, #f5c542 65%, var(--border));
+  border-color: color-mix(in srgb, var(--task-line) 65%, var(--border));
   box-shadow: var(--shadow);
 }
 .meta.due-chip {

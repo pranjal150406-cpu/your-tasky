@@ -88,7 +88,7 @@ export default function TeamTaskItem({ task, now, viewer, showTeam = false, onOp
   const overdue = state === 'overdue';
   const waiting = isWaiting(state);
   const badge = stateLabel(state, task, viewer);
-  const soon = dueSoon(task, now); // due today: the card glows warm; tomorrow: softer (styles.css)
+  const soon = dueSoon(task, now); // due today: the card glows in its priority's colour; tomorrow: softer (styles.css)
   const ref = useFlashCard<HTMLLIElement>(flash);
 
   return (

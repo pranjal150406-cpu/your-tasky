@@ -1,9 +1,11 @@
-import { ArrowUpDown, Check, ChevronsRight, ClipboardList, Flag, Inbox, ListChecks, ListFilter, Menu, PartyPopper, Plus, Search, Send, ShieldCheck, Trash2, UserRound, UsersRound, X } from 'lucide-react';
+import { ArrowUpDown, Check, ChevronsRight, ClipboardList, Inbox, ListChecks, ListFilter, Menu, PartyPopper, Plus, Search, Send, ShieldCheck, Trash2, UserRound, UsersRound, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useMatch, useNavigate, useSearchParams } from 'react-router-dom';
 import ChatPage from '../components/ChatPage';
+import FilterMenu from '../components/FilterMenu';
 import { modeOf, type Mode } from '../components/ModeSwitch';
 import NotificationBell from '../components/NotificationBell';
+import PriorityFilter from '../components/PriorityFilter';
 import ReminderAlerts from '../components/ReminderAlerts';
 import { AddToAllDialog, ReminderPopover, type AddToAll, type ReminderChanges } from '../components/Reminders';
 import SaveAccountModal from '../components/SaveAccountModal';
@@ -20,7 +22,7 @@ import TeamNameModal from '../components/TeamNameModal';
 import TeamPage from '../components/TeamPage';
 import ThemeToggle from '../components/ThemeToggle';
 import Toast, { type ToastNote } from '../components/Toast';
-import { PRIORITIES, PRIORITY_LABELS, STATUSES, STATUS_LABELS } from '../constants';
+import { STATUSES, STATUS_LABELS } from '../constants';
 import { useAuth } from '../context/AuthContext';
 import { useDmChats } from '../hooks/useDmChats';
 import type { CardFlash } from '../hooks/useFlashCard';
@@ -975,47 +977,31 @@ export default function TasksPage({ user }: { user: User }) {
             </div>
             <div className="toolbar-group">
               {showStatusFilter && (
-                <label className={`filter ${statusFilter !== 'any' ? 'active' : ''}`} title="Filter by status">
-                  <ListFilter size={18} className="filter-icon" />
-                  <select
-                    className="select"
-                    aria-label="Filter by status"
-                    value={statusFilter}
-                    onChange={(e) => setStatusFilter(e.target.value as TaskStatus | 'any')}
-                  >
-                    <option value="any">Any status</option>
-                    {STATUSES.map((s) => <option key={s} value={s}>{STATUS_LABELS[s]}</option>)}
-                  </select>
-                </label>
+                <FilterMenu<TaskStatus | 'any'>
+                  label="Filter by status"
+                  icon={<ListFilter size={18} />}
+                  value={statusFilter}
+                  active={statusFilter !== 'any'}
+                  onChange={setStatusFilter}
+                  options={[{ value: 'any', label: 'Any status' }, ...STATUSES.map((s) => ({ value: s, label: STATUS_LABELS[s] }))]}
+                />
               )}
-              <label className={`filter ${priorityFilter !== 'any' ? 'active' : ''}`} title="Filter by priority">
-                <Flag size={18} className="filter-icon" />
-                <select
-                  className="select"
-                  aria-label="Filter by priority"
-                  value={priorityFilter}
-                  onChange={(e) => setPriorityFilter(e.target.value as Priority | 'any')}
-                >
-                  <option value="any">Any priority</option>
-                  {PRIORITIES.map((p) => <option key={p} value={p}>{PRIORITY_LABELS[p]}</option>)}
-                </select>
-              </label>
-              <label className={`filter ${sort !== 'due' ? 'active' : ''}`} title="Sort tasks">
-                <ArrowUpDown size={18} className="filter-icon" />
-                <select
-                  className="select"
-                  aria-label="Sort tasks"
-                  value={sort}
-                  onChange={(e) => {
-                    moveCards({ kind: 'reorder' });
-                    setSort(e.target.value as SortKey);
-                  }}
-                >
-                  <option value="due">Sort: Due date</option>
-                  <option value="priority">Sort: Priority</option>
-                  <option value="created">Sort: Newest</option>
-                </select>
-              </label>
+              <PriorityFilter value={priorityFilter} onChange={setPriorityFilter} />
+              <FilterMenu<SortKey>
+                label="Sort tasks"
+                icon={<ArrowUpDown size={18} />}
+                value={sort}
+                active={sort !== 'due'}
+                onChange={(key) => {
+                  moveCards({ kind: 'reorder' });
+                  setSort(key);
+                }}
+                options={[
+                  { value: 'due', label: 'Sort: Due date' },
+                  { value: 'priority', label: 'Sort: Priority' },
+                  { value: 'created', label: 'Sort: Newest' },
+                ]}
+              />
             </div>
             {view === 'completed' && (
               <button

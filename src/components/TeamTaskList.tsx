@@ -1,10 +1,11 @@
-import { ChevronDown, ChevronUp, ClipboardList, Flag, ListFilter, ListX, Search, Trash2, UserRound, X } from 'lucide-react';
+import { ChevronDown, ChevronUp, ClipboardList, ListFilter, ListX, Search, Trash2, UserRound, X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { PRIORITIES, PRIORITY_LABELS } from '../constants';
 import type { CardFlash } from '../hooks/useFlashCard';
 import { useListMotion, type PrepareMove } from '../hooks/useListMotion';
 import type { Priority, TaskStatus, TeamTask } from '../types';
 import { isWaiting, sortTeamTasks, teamTaskState } from '../utils/teamTasks';
+import FilterMenu from './FilterMenu';
+import PriorityFilter from './PriorityFilter';
 import TeamTaskItem from './TeamTaskItem';
 
 /** How many open tasks show before "Show all N tasks". */
@@ -208,44 +209,34 @@ export default function TeamTaskList({ tasks, userId, now, title, empty, showTea
             </div>
             <div className="toolbar-group">
               {people.length > 1 && (
-                <label className={`filter ${person !== 'any' ? 'active' : ''}`} title={viewer === 'owner' ? 'Filter by person' : 'Filter by who gave it'}>
-                  <UserRound size={18} className="filter-icon" />
-                  <select
-                    className="select"
-                    aria-label={viewer === 'owner' ? 'Filter by person' : 'Filter by who gave it'}
-                    value={person}
-                    onChange={(e) => setPerson(e.target.value)}
-                  >
-                    <option value="any">{viewer === 'owner' ? 'Everyone' : 'From anyone'}</option>
-                    {people.map(([id, name]) => (
-                      <option key={id} value={id}>{viewer === 'owner' ? name : `From ${name}`}</option>
-                    ))}
-                  </select>
-                </label>
+                <FilterMenu
+                  label={viewer === 'owner' ? 'Filter by person' : 'Filter by who gave it'}
+                  icon={<UserRound size={18} />}
+                  value={person}
+                  active={person !== 'any'}
+                  onChange={setPerson}
+                  options={[
+                    { value: 'any', label: viewer === 'owner' ? 'Everyone' : 'From anyone' },
+                    ...people.map(([id, name]) => ({ value: id, label: viewer === 'owner' ? name : `From ${name}` })),
+                  ]}
+                />
               )}
-              <label className={`filter ${status !== 'any' ? 'active' : ''}`} title="Filter by status">
-                <ListFilter size={18} className="filter-icon" />
-                <select className="select" aria-label="Filter by status" value={status} onChange={(e) => setStatus(e.target.value as StatusPick)}>
-                  <option value="any">Any status</option>
-                  <option value="todo">To do</option>
-                  <option value="in_progress">In progress</option>
-                  <option value="waiting">{viewer === 'owner' ? 'Waiting for your check' : 'Handed in'}</option>
-                  <option value="overdue">Overdue</option>
-                  <option value="done">Done</option>
-                </select>
-              </label>
-              <label className={`filter ${priority !== 'any' ? 'active' : ''}`} title="Filter by priority">
-                <Flag size={18} className="filter-icon" />
-                <select
-                  className="select"
-                  aria-label="Filter by priority"
-                  value={priority}
-                  onChange={(e) => setPriority(e.target.value as Priority | 'any')}
-                >
-                  <option value="any">Any priority</option>
-                  {[...PRIORITIES].reverse().map((p) => <option key={p} value={p}>{PRIORITY_LABELS[p]}</option>)}
-                </select>
-              </label>
+              <FilterMenu<StatusPick>
+                label="Filter by status"
+                icon={<ListFilter size={18} />}
+                value={status}
+                active={status !== 'any'}
+                onChange={setStatus}
+                options={[
+                  { value: 'any', label: 'Any status' },
+                  { value: 'todo', label: 'To do' },
+                  { value: 'in_progress', label: 'In progress' },
+                  { value: 'waiting', label: viewer === 'owner' ? 'Waiting for your check' : 'Handed in' },
+                  { value: 'overdue', label: 'Overdue' },
+                  { value: 'done', label: 'Done' },
+                ]}
+              />
+              <PriorityFilter value={priority} onChange={setPriority} />
             </div>
           </div>
 

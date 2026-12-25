@@ -27,7 +27,7 @@ interface Props {
 export default function TaskItem({ task, now, onToggle, onEdit, onDelete, flash = 0, reminders, onReminders, remindersPanel }: Props) {
   const done = task.status === 'done';
   const overdue = isOverdue(task, now);
-  // Due today: the card glows warm; tomorrow: softer (like Team cards; late and done cards have their own looks).
+  // Due today: the card glows in its priority's colour; tomorrow: softer (like Team cards; late and done cards have their own looks).
   const soon = done || overdue || !task.dueDate ? null : dayFromToday(task.dueDate, now);
   const ref = useFlashCard<HTMLLIElement>(flash);
   const bell = useRef<HTMLButtonElement>(null);

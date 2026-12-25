@@ -54,7 +54,7 @@ export function chatPartner(task: TeamTask, userId: string): { id: string | null
 }
 
 /**
- * How soon an open task is due, for its card's look (picked by the user 25 Dec 2026, look C: due today glows warm,
+ * How soon an open task is due, for its card's look (asked by the user 25 Dec 2026: due today glows in its priority's colour,
  * due tomorrow softer): 'today', 'tomorrow', or null: due later, no due date, or it's late, handed in or done
  * (those cards have their own looks).
  */
