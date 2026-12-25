@@ -1,7 +1,8 @@
 import { ChevronDown, ChevronUp, ClipboardList, Flag, ListFilter, ListX, Search, Trash2, UserRound, X } from 'lucide-react';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { PRIORITIES, PRIORITY_LABELS } from '../constants';
 import type { CardFlash } from '../hooks/useFlashCard';
+import { useListMotion, type PrepareMove } from '../hooks/useListMotion';
 import type { Priority, TaskStatus, TeamTask } from '../types';
 import { isWaiting, sortTeamTasks, teamTaskState } from '../utils/teamTasks';
 import TeamTaskItem from './TeamTaskItem';
@@ -39,8 +40,13 @@ interface Props {
    * or all of them ("Clear all" at the end of the "Done" row).
    */
   onHideDone?: (tasks: TeamTask[]) => void;
-  /** The task to point at (after pressing a notification): its card scrolls into view and glows. */
+  /** The task to point at (after pressing a notification, or giving it): its card scrolls into view and glows. */
   flash?: CardFlash | null;
+  /**
+   * The lists on the page that move their cards (Team pages review #6): this one puts itself in while it's there, so
+   * the page can tell it just before a change it makes (a tick, a delete…), and the cards glide instead of jumping.
+   */
+  motion?: Set<PrepareMove>;
 }
 
 /**
@@ -48,7 +54,7 @@ interface Props {
  * tasks", then "Done" folded away. Above them, always: search, and filters for the person, status and priority
  * (like your own tasks page). "Delete all" / "Clear all" next to Done act on the done tasks shown.
  */
-export default function TeamTaskList({ tasks, userId, now, title, empty, showTeam, action, onOpen, onChat, chatTaskId, onStatus, onDelete, onDeleteDone, onHideDone, flash }: Props) {
+export default function TeamTaskList({ tasks, userId, now, title, empty, showTeam, action, onOpen, onChat, chatTaskId, onStatus, onDelete, onDeleteDone, onHideDone, flash, motion }: Props) {
   const [showDone, setShowDone] = useState(false);
   const [showAll, setShowAll] = useState(false);
   const [search, setSearch] = useState('');
@@ -92,20 +98,26 @@ export default function TeamTaskList({ tasks, userId, now, title, empty, showTea
   const open = shown.filter((t) => t.status !== 'done');
   const done = shown.filter((t) => t.status === 'done');
   const openCount = sorted.filter((t) => t.status !== 'done').length;
-  const visibleOpen = showAll ? open : open.slice(0, SHOW_FIRST);
+  // A task pointed at that's under "Show all" (a notification, or one just given) unfolds the list in the same moment
+  // it comes (so it comes in with the others making room); the effect below keeps it unfolded after the glow.
+  const flashId = flash && sorted.some((t) => t.id === flash.id) ? flash.id : null;
+  const flashFolded = Boolean(flashId) && open.findIndex((t) => t.id === flashId) >= SHOW_FIRST;
+  const allShown = showAll || flashFolded;
+  const visibleOpen = allShown ? open : open.slice(0, SHOW_FIRST);
 
   // Picking "Done" as the status: unfold the done tasks (that's all there is to see).
   useEffect(() => {
     if (status === 'done') setShowDone(true);
   }, [status]);
 
-  // A task pointed at from a notification: make sure its card shows (filters off if they hide it; all shown).
-  const flashId = flash && sorted.some((t) => t.id === flash.id) ? flash.id : null;
+  // A task pointed at: make sure its card shows (filters off if they hide it; "Show all" if it's under it).
   useEffect(() => {
     if (!flashId) return;
     const task = sorted.find((t) => t.id === flashId)!;
-    if (!passes(task)) clearFilters();
-    if (task.status !== 'done') setShowAll(true);
+    const hidden = !passes(task);
+    if (hidden) clearFilters();
+    const openNow = hidden ? sorted.filter((t) => t.status !== 'done') : open;
+    if (task.status !== 'done' && openNow.indexOf(task) >= SHOW_FIRST) setShowAll(true);
     // Only when a new notification is pressed (flash.n), not on every change of the list.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [flashId, flash?.n]);
@@ -117,6 +129,22 @@ export default function TeamTaskList({ tasks, userId, now, title, empty, showTea
   useEffect(() => {
     if (flashDone) setShowDone(true);
   }, [flashDone, flash?.n]);
+
+  // The cards move instead of jumping (like your own tasks page): this list's part of the page, the box the copies
+  // of leaving cards slide away in, and the cards still on the list that don't show (under "Show all", folded "Done").
+  const area = useRef<HTMLDivElement>(null);
+  const ghosts = useRef<HTMLDivElement>(null);
+  const folded = useRef<ReadonlySet<string>>(new Set());
+  useLayoutEffect(() => {
+    // (Before useListMotion's own, which runs after it: the cards move once the page shows the change.)
+    folded.current = new Set([...open.slice(visibleOpen.length), ...(showDone ? [] : done)].map((t) => t.id));
+  });
+  const prepare = useListMotion(area, ghosts, folded);
+  useEffect(() => {
+    if (!motion) return;
+    motion.add(prepare);
+    return () => void motion.delete(prepare);
+  }, [motion, prepare]);
 
   const item = (t: TeamTask) => (
     <TeamTaskItem
@@ -221,68 +249,72 @@ export default function TeamTaskList({ tasks, userId, now, title, empty, showTea
             </div>
           </div>
 
-          {open.length > 0 ? (
-            <>
-              <ul className="task-list">{visibleOpen.map(item)}</ul>
-              {open.length > SHOW_FIRST && (
-                <div className="show-all-row">
-                  <button type="button" className="btn btn-ghost btn-sm show-all" onClick={() => setShowAll((v) => !v)} aria-expanded={showAll}>
-                    {showAll ? (
-                      <>Show fewer <ChevronUp size={15} /></>
-                    ) : (
-                      <>Show all {open.length} tasks <ChevronDown size={15} /></>
-                    )}
+          {/* The cards (and the rows between them) move here; copies of leaving ones slide away in .task-ghosts. */}
+          <div className="task-area" ref={area}>
+            {open.length > 0 ? (
+              <>
+                <ul className="task-list">{visibleOpen.map(item)}</ul>
+                {open.length > SHOW_FIRST && (
+                  <div className="show-all-row" data-move="show-all">
+                    <button type="button" className="btn btn-ghost btn-sm show-all" onClick={() => setShowAll(!allShown)} aria-expanded={allShown}>
+                      {allShown ? (
+                        <>Show fewer <ChevronUp size={15} /></>
+                      ) : (
+                        <>Show all {open.length} tasks <ChevronDown size={15} /></>
+                      )}
+                    </button>
+                  </div>
+                )}
+              </>
+            ) : filtersOn ? (
+              <p className="team-empty-note" data-move="none-match">
+                {done.length ? 'No open tasks match.' : 'No tasks match.'}{' '}
+                <button type="button" className="link-btn" onClick={clearFilters}>Clear the filters</button>
+              </p>
+            ) : (
+              <p className="team-empty-note" data-move="all-done">All done. Nothing open right now.</p>
+            )}
+            {done.length > 0 && (
+              <>
+                <div className="done-head" data-move="done-head">
+                  <button
+                    type="button"
+                    className={`done-toggle ${showDone ? 'open' : ''}`}
+                    onClick={() => setShowDone((v) => !v)}
+                    aria-expanded={showDone}
+                  >
+                    <ChevronDown size={16} />
+                    <span>Done</span>
+                    <span className="team-count">{done.length}</span>
                   </button>
+                  {onDeleteDone && doneByYou.length > 0 && (
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-danger-ghost btn-sm done-delete"
+                      onClick={() => onDeleteDone(doneByYou)}
+                      title={`Delete all ${doneByYou.length} done task${doneByYou.length === 1 ? '' : 's'}`}
+                    >
+                      <Trash2 size={14} />
+                      <span>Delete all</span>
+                    </button>
+                  )}
+                  {onHideDone && doneForYou.length > 0 && (
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm done-clear"
+                      onClick={() => onHideDone(doneForYou)}
+                      title={`Take all ${doneForYou.length} done task${doneForYou.length === 1 ? '' : 's'} off your list (the people who gave them keep them)`}
+                    >
+                      <ListX size={14} />
+                      <span>Clear all</span>
+                    </button>
+                  )}
                 </div>
-              )}
-            </>
-          ) : filtersOn ? (
-            <p className="team-empty-note">
-              {done.length ? 'No open tasks match.' : 'No tasks match.'}{' '}
-              <button type="button" className="link-btn" onClick={clearFilters}>Clear the filters</button>
-            </p>
-          ) : (
-            <p className="team-empty-note">All done. Nothing open right now.</p>
-          )}
-          {done.length > 0 && (
-            <>
-              <div className="done-head">
-                <button
-                  type="button"
-                  className={`done-toggle ${showDone ? 'open' : ''}`}
-                  onClick={() => setShowDone((v) => !v)}
-                  aria-expanded={showDone}
-                >
-                  <ChevronDown size={16} />
-                  <span>Done</span>
-                  <span className="team-count">{done.length}</span>
-                </button>
-                {onDeleteDone && doneByYou.length > 0 && (
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-danger-ghost btn-sm done-delete"
-                    onClick={() => onDeleteDone(doneByYou)}
-                    title={`Delete all ${doneByYou.length} done task${doneByYou.length === 1 ? '' : 's'}`}
-                  >
-                    <Trash2 size={14} />
-                    <span>Delete all</span>
-                  </button>
-                )}
-                {onHideDone && doneForYou.length > 0 && (
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-sm done-clear"
-                    onClick={() => onHideDone(doneForYou)}
-                    title={`Take all ${doneForYou.length} done task${doneForYou.length === 1 ? '' : 's'} off your list (the people who gave them keep them)`}
-                  >
-                    <ListX size={14} />
-                    <span>Clear all</span>
-                  </button>
-                )}
-              </div>
-              {showDone && <ul className="task-list">{done.map(item)}</ul>}
-            </>
-          )}
+                {showDone && <ul className="task-list">{done.map(item)}</ul>}
+              </>
+            )}
+            <div className="task-ghosts" ref={ghosts} aria-hidden="true" />
+          </div>
         </>
       )}
     </section>

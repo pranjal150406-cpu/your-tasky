@@ -11,6 +11,9 @@ import { reducedMotion } from '../utils/motion';
  */
 export type ListChange = { kind: 'tick' | 'untick'; id: string } | { kind: 'delete' | 'restore' | 'add' | 'reorder' };
 
+/** Called just before a list changes (what `useListMotion` gives back). */
+export type PrepareMove = (change: ListChange | null) => void;
+
 interface Card {
   el: HTMLElement;
   box: DOMRect;
@@ -24,6 +27,8 @@ interface Before {
   change: ListChange;
   area: DOMRect;
   cards: Map<string, Card>;
+  /** The rows between the cards ("Show all 5 tasks", "Done 3"), where they were. */
+  rows: Map<string, Card>;
   order: string;
   /** Given up after this: the change never came (a new task that went to another list, say). */
   until: number;
@@ -31,6 +36,12 @@ interface Before {
 
 /** The task cards (each has its task's id in data-id). */
 const CARDS = '.task-list > li.task[data-id]';
+/**
+ * Rows in the list that aren't cards ("Show all 5 tasks", the "Done" row, on the team lists): they move with the cards
+ * (or they'd jump to their new place at once, over the cards still gliding), and fade in when they're new. Each has
+ * its own name in data-move.
+ */
+const ROWS = '[data-move]';
 /** Our own animations (the cards' CSS ones, like the overdue "breathing", are left alone). */
 const MOVE = 'list-move';
 const GLIDE = 'cubic-bezier(0.2, 0.8, 0.2, 1)';
@@ -76,10 +87,20 @@ function markDone(card: HTMLElement) {
   card.querySelector('.task-body')?.animate([{ opacity: 1 }, { opacity: 0.6 }], { duration: 360, delay: 160, fill: 'backwards' });
 }
 
+/** How a copy goes: a card that's gone slides away; one only folded away sinks; a row that went fades where it was. */
+const WAYS_OUT = {
+  slide: { to: 'translateX(40px) scale(0.97)', duration: 260 },
+  // Still on the list, only out of sight now (under "Show all", on the team lists: a card given or brought back above
+  // it pushed it down): it sinks a little and fades, unlike a card that's gone.
+  sink: { to: 'translateY(14px) scale(0.98)', duration: 240 },
+  fade: { to: 'none', duration: 200 },
+};
+
 /** Leaving the list: a copy of the card, where it was, slides away to the right and fades (then it's removed). */
-function leave(card: Card, ticked: boolean, at: { top: number; left: number }, into: HTMLElement, delay: number) {
+function leave(card: Card, ticked: boolean, at: { top: number; left: number }, into: HTMLElement, delay: number, way: keyof typeof WAYS_OUT = 'slide') {
   const ghost = card.el.cloneNode(true) as HTMLElement;
-  ghost.removeAttribute('data-id');
+  ghost.removeAttribute('data-id'); // (a copy isn't a card or a row of the list any more)
+  ghost.removeAttribute('data-move');
   ghost.classList.remove('flash', 'reminders-open');
   ghost.querySelector('.reminder-popover')?.remove();
   ghost.setAttribute('aria-hidden', 'true');
@@ -109,9 +130,9 @@ function leave(card: Card, ticked: boolean, at: { top: number; left: number }, i
   const out = ghost.animate(
     [
       { opacity: 1, transform: 'none' },
-      { opacity: 0, transform: 'translateX(40px) scale(0.97)' },
+      { opacity: 0, transform: WAYS_OUT[way].to },
     ],
-    { duration: 260, delay, easing: 'ease-in', fill: 'both' },
+    { duration: WAYS_OUT[way].duration, delay, easing: 'ease-in', fill: 'both' },
   );
   out.finished.then(
     () => ghost.remove(),
@@ -119,34 +140,36 @@ function leave(card: Card, ticked: boolean, at: { top: number; left: number }, i
   );
 }
 
-/** Moves the cards from where they were (`b`) to where they are now. */
-function play(area: HTMLElement, ghosts: HTMLElement, b: Before) {
+/** Moves the cards from where they were (`b`) to where they are now. `folded`: cards still on the list, out of sight. */
+function play(area: HTMLElement, ghosts: HTMLElement, b: Before, folded: ReadonlySet<string>) {
   const kind = b.change.kind;
   const t = TIMES[kind];
   // Earlier moves still going: stopped, so the new places are measured without them (`b` was measured where the
   // cards showed, mid-move, so they carry on smoothly from there).
   for (const a of area.getAnimations()) if (a.id === MOVE) a.cancel();
   const cards = [...area.querySelectorAll<HTMLElement>(CARDS)];
-  for (const el of cards) {
+  const rows = [...area.querySelectorAll<HTMLElement>(ROWS)];
+  for (const el of [...cards, ...rows]) {
     for (const a of el.getAnimations()) if (a.id === MOVE) a.cancel();
-    if (b.cards.has(el.dataset.id!) || kind === 'restore' || kind === 'add') noFadeIn(el); // (its 4 px would be measured)
+    noFadeIn(el); // (its 4 px would be measured; a card new here gets its own way in, below)
   }
   const box = area.getBoundingClientRect();
   const now = new Map(cards.map((el) => [el.dataset.id!, el]));
-  const tops = new Map(cards.map((el) => [el, el.getBoundingClientRect().top])); // all measured first, then moved
+  const tops = new Map([...cards, ...rows].map((el) => [el, el.getBoundingClientRect().top])); // all measured first, then moved
   const ticked = b.change.kind === 'tick' ? b.change.id : null;
 
   for (const [id, el] of now) {
     const old = b.cards.get(id);
     if (!old) {
-      // New here: Undo brought it back (it comes from the right, where it went), or it was just added.
-      if (kind !== 'restore' && kind !== 'add') continue;
+      // New here: Undo brought it back (it comes from the right, where it went), or it was just added; or it comes
+      // into sight (on the team lists, the 4th card, when one of the 3 above "Show all" goes): it fades in.
+      const coming = kind === 'restore' || kind === 'add';
       el.animate(
         [
-          { opacity: 0, transform: kind === 'restore' ? 'translateX(40px) scale(0.97)' : 'translateY(-6px) scale(0.97)' },
+          { opacity: 0, transform: kind === 'restore' ? 'translateX(40px) scale(0.97)' : coming ? 'translateY(-6px) scale(0.97)' : 'scale(0.97)' },
           { opacity: 1, transform: 'none' },
         ],
-        { id: MOVE, duration: 320, delay: t.enter, easing: GLIDE, fill: 'backwards' },
+        { id: MOVE, duration: 320, delay: coming ? t.enter : t.move + 100, easing: GLIDE, fill: 'backwards' },
       );
       continue;
     }
@@ -162,12 +185,42 @@ function play(area: HTMLElement, ghosts: HTMLElement, b: Before) {
     });
   }
 
-  // Gone from the list: a copy slides away where it was (only the ones in sight: a long list can't show the rest).
+  // The rows glide with the cards; a new one fades in once the cards have made room.
   const room = ghosts.getBoundingClientRect();
+  const atOld = (old: DOMRect) => ({ top: old.top - b.area.top - (room.top - box.top), left: old.left - b.area.left - (room.left - box.left) });
+  const rowsNow = new Set(rows.map((el) => el.dataset.move));
+  for (const el of rows) {
+    const old = b.rows.get(el.dataset.move!)?.box;
+    if (!old) {
+      el.animate(
+        [
+          { opacity: 0, transform: 'scale(0.97)' },
+          { opacity: 1, transform: 'none' },
+        ],
+        { id: MOVE, duration: 320, delay: t.leave + 160, easing: GLIDE, fill: 'backwards' },
+      );
+      continue;
+    }
+    const dy = old.top - b.area.top - (tops.get(el)! - box.top);
+    if (Math.abs(dy) < 1) continue;
+    el.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], {
+      id: MOVE,
+      duration: t.moveFor,
+      delay: t.move,
+      easing: GLIDE,
+      fill: 'backwards',
+    });
+  }
+
+  // A row that went (the "Done" row, its last task deleted): a copy fades where it was, with the cards going.
+  for (const [name, old] of b.rows) if (!rowsNow.has(name)) leave(old, false, atOld(old.box), ghosts, t.leave, 'fade');
+
+  // Gone from the list: a copy slides away where it was (only the ones in sight: a long list can't show the rest).
+  // Folded away (still on the list): it sinks and fades. A ticked one going to the folded "Done" slides away, ticked.
   for (const [id, old] of b.cards) {
     if (now.has(id) || old.box.bottom < 0 || old.box.top > window.innerHeight) continue;
-    const at = { top: old.box.top - b.area.top - (room.top - box.top), left: old.box.left - b.area.left - (room.left - box.left) };
-    leave(old, id === ticked, at, ghosts, t.leave);
+    if (folded.has(id) && id !== ticked) leave(old, false, atOld(old.box), ghosts, t.move, 'sink');
+    else leave(old, id === ticked, atOld(old.box), ghosts, t.leave);
   }
 
   // Shorter now: the space it took closes with the cards, so what's under the list doesn't jump up.
@@ -199,8 +252,14 @@ function play(area: HTMLElement, ghosts: HTMLElement, b: Before) {
  * to its new place. Cards that left are copied, where they were, into `ghosts` (an empty box over the list, that
  * React never fills), and slide away from there. Changes from elsewhere (another device) aren't prepared: they just
  * show. With "reduce motion" on, nothing moves.
+ * `folded` (the team lists): the cards that are still on the list but don't show now (under "Show all", or a folded
+ * "Done"), as they are after the change.
  */
-export function useListMotion(area: RefObject<HTMLElement | null>, ghosts: RefObject<HTMLElement | null>) {
+export function useListMotion(
+  area: RefObject<HTMLElement | null>,
+  ghosts: RefObject<HTMLElement | null>,
+  folded?: RefObject<ReadonlySet<string>>,
+): PrepareMove {
   const before = useRef<Before | null>(null);
 
   const prepare = useCallback(
@@ -208,15 +267,19 @@ export function useListMotion(area: RefObject<HTMLElement | null>, ghosts: RefOb
       const el = area.current;
       before.current = null; // (null: what was prepared isn't coming after all)
       if (!change || !el || reducedMotion()) return;
-      const cards = new Map<string, Card>();
-      for (const card of el.querySelectorAll<HTMLElement>(CARDS)) {
+      const measure = (card: HTMLElement): Card => {
         const style = getComputedStyle(card);
-        cards.set(card.dataset.id!, { el: card, box: card.getBoundingClientRect(), background: style.backgroundColor, border: style.borderColor });
-      }
+        return { el: card, box: card.getBoundingClientRect(), background: style.backgroundColor, border: style.borderColor };
+      };
+      const cards = new Map<string, Card>();
+      for (const card of el.querySelectorAll<HTMLElement>(CARDS)) cards.set(card.dataset.id!, measure(card));
+      const rows = new Map<string, Card>();
+      for (const row of el.querySelectorAll<HTMLElement>(ROWS)) rows.set(row.dataset.move!, measure(row));
       before.current = {
         change,
         area: el.getBoundingClientRect(),
         cards,
+        rows,
         order: [...cards.keys()].join(),
         until: performance.now() + (change.kind === 'add' ? 10_000 : 1500),
       };
@@ -242,7 +305,7 @@ export function useListMotion(area: RefObject<HTMLElement | null>, ghosts: RefOb
         cards.find((x) => x.dataset.id === c.id)?.classList.contains('is-done') === (c.kind === 'tick'));
     if (!came) return;
     before.current = null;
-    play(el, room, b);
+    play(el, room, b, folded?.current ?? new Set());
   });
 
   return prepare;

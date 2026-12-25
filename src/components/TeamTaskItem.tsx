@@ -111,6 +111,7 @@ export default function TeamTaskItem({ task, now, viewer, showTeam = false, onOp
   return (
     <li
       ref={ref}
+      data-id={task.id} // (for moving the cards: useListMotion)
       className={`task team-task ${done ? 'is-done' : ''} ${overdue ? 'is-overdue' : ''} ${waiting && viewer === 'owner' ? 'is-waiting' : ''} ${flash ? 'flash' : ''} priority-edge-${task.priority}`}
     >
       {viewer === 'owner' ? (

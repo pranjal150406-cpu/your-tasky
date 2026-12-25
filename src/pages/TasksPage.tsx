@@ -31,7 +31,7 @@ import { useReminders } from '../hooks/useReminders';
 import { useScrollLock } from '../hooks/useScrollLock';
 import { useAnnounceOnline } from '../hooks/usePresence';
 import { useBackCloses } from '../hooks/useBackCloses';
-import { useListMotion } from '../hooks/useListMotion';
+import { useListMotion, type ListChange, type PrepareMove } from '../hooks/useListMotion';
 import { useTasks } from '../hooks/useTasks';
 import { useTeamTasks } from '../hooks/useTeamTasks';
 import { useTeams } from '../hooks/useTeams';
@@ -98,6 +98,13 @@ function teamChanges(opened: TeamTask, input: TaskInput, give?: GiveChoice): Tea
   }
   return changes;
 }
+
+/**
+ * How a team task's card moves when its status changes here: marked done, it's ticked and goes down to "Done"; opened
+ * again, it comes back up; Start, Submit, Send back (or new dates in its window): it moves to its new place.
+ */
+const statusMove = (id: string, from: TaskStatus, to?: TaskStatus): ListChange =>
+  to === 'done' ? { kind: 'tick', id } : to && from === 'done' ? { kind: 'untick', id } : { kind: 'reorder' };
 
 /** How long "Deleted … · Undo" stays (and the task waits on the server, for Undo). */
 const UNDO_MS = 6000;
@@ -202,6 +209,10 @@ export default function TasksPage({ user }: { user: User }) {
     () => (allTeamTasks && teamDeleting.hidden.size ? allTeamTasks.filter((t) => !teamDeleting.hidden.has(t.id)) : allTeamTasks),
     [allTeamTasks, teamDeleting.hidden],
   );
+  // The team lists on the page, whose cards move instead of jumping (Team pages review #6, like your own tasks):
+  // each list puts itself in here, and `moveTeamCards` tells them all just before a change made here.
+  const [teamMotion] = useState(() => new Set<PrepareMove>());
+  const moveTeamCards = (change: ListChange | null) => teamMotion.forEach((prepare) => prepare(change));
   const [teamWindow, setTeamWindow] = useState<TeamWindow | null>(null);
   // (From all of them: the edit window's Delete hides its task, and the window still has it while it closes.)
   const windowTask = teamWindow?.kind === 'task' ? (allTeamTasks?.find((t) => t.id === teamWindow.id) ?? null) : null;
@@ -591,6 +602,7 @@ export default function TasksPage({ user }: { user: User }) {
     void deleting.commit(); // a personal task still waiting for its Undo: one note at a time, so it goes now
     setAdded(null);
     list.forEach((t) => deletedHere.current.add(t.id)); // its chat, if it's open, closes without "isn't there any more"
+    moveTeamCards({ kind: 'delete' });
     teamDeleting.remove(list, text);
   };
   const deleteTeamTask = (task: TeamTask) => {
@@ -612,10 +624,14 @@ export default function TasksPage({ user }: { user: User }) {
     onOpen: (task: TeamTask) => setTeamWindow({ kind: 'task', id: task.id, opened: task }),
     onChat: openChat,
     chatTaskId,
-    onStatus: (task: TeamTask, status: TaskStatus) => void reportTeam(updateTeamTask(task.id, { status })),
+    onStatus: (task: TeamTask, status: TaskStatus) => {
+      moveTeamCards(statusMove(task.id, task.status, status)); // (the status shows at once)
+      void reportTeam(updateTeamTask(task.id, { status }));
+    },
     onDelete: deleteTeamTask,
     onHideDone,
     flash,
+    motion: teamMotion,
   };
 
   const counts = useMemo(() => {
@@ -736,8 +752,9 @@ export default function TasksPage({ user }: { user: User }) {
   const { undo: undoTeam, commit: commitTeam, pending: teamPending } = teamDeleting;
   const undoTeamDelete = useCallback(() => {
     teamPending?.tasks.forEach((t) => deletedHere.current.delete(t.id));
+    teamMotion.forEach((prepare) => prepare({ kind: 'restore' }));
     undoTeam();
-  }, [teamPending, undoTeam]);
+  }, [teamPending, undoTeam, teamMotion]);
   // The note at the bottom: Undo for a delete, or where a new task went (the Toast keeps its time by `key`).
   const pending = deleting.pending;
   const note: ToastNote | null = pending
@@ -1261,7 +1278,14 @@ export default function TasksPage({ user }: { user: User }) {
           closeRef={closeTeamWindow}
           onClose={() => setTeamWindow(null)}
           onSave={async (input, choice) => {
-            const id = await give(choice!.teamId, choice!.assigneeId, input);
+            // It comes in, with the cards under it making room, and glows where it landed: on a team page with more
+            // than 3 open tasks it could land under "Show all", where nobody saw it (Team pages review #3), so the
+            // list unfolds for it then, and the page scrolls to it.
+            moveTeamCards({ kind: 'add' });
+            const id = await give(choice!.teamId, choice!.assigneeId, input, pointAt).catch((err: unknown) => {
+              moveTeamCards(null); // it isn't coming
+              throw err;
+            });
             // The files picked in the window upload now (the task exists); they show on its card while they go.
             if (choice!.files?.length) addFiles(id, choice!.files);
           }}
@@ -1281,7 +1305,12 @@ export default function TasksPage({ user }: { user: User }) {
           files={<TaskFiles task={windowTask} user={user} />}
           closeRef={closeTeamWindow}
           onClose={() => setTeamWindow(null)}
-          onSave={(input, choice) => updateTeamTask(windowTask.id, teamChanges(teamWindow.opened, input, choice))}
+          onSave={(input, choice) => {
+            const changes = teamChanges(teamWindow.opened, input, choice);
+            // It moves to its new place once the database has it (a new status shows at once).
+            moveTeamCards(statusMove(windowTask.id, windowTask.status, changes.status));
+            return updateTeamTask(windowTask.id, changes);
+          }}
           onDelete={() => {
             deleteTeamTask(windowTask);
             return true; // the window closes (smoothly)
@@ -1295,7 +1324,10 @@ export default function TasksPage({ user }: { user: User }) {
           now={now}
           closeRef={closeTeamWindow}
           onClose={() => setTeamWindow(null)}
-          onStatus={(status) => updateTeamTask(windowTask.id, { status })}
+          onStatus={(status) => {
+            moveTeamCards(statusMove(windowTask.id, windowTask.status, status)); // Start, Submit
+            return updateTeamTask(windowTask.id, { status });
+          }}
         />
       )}
       {chatPageOpen && (

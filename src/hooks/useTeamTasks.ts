@@ -80,10 +80,14 @@ export function useTeamTasks(userId: string, enabled: boolean) {
     };
   }, [enabled, userId, reload]);
 
-  /** The owner gives a task to someone in the team. Resolves to its id. */
+  /**
+   * The owner gives a task to someone in the team. Resolves to its id. `given` hears the id before the load that
+   * brings the task, so the page can be ready to point at it when it comes.
+   */
   const give = useCallback(
-    async (teamId: string, assigneeId: string, input: TaskInput) => {
+    async (teamId: string, assigneeId: string, input: TaskInput, given?: (id: string) => void) => {
       const id = await teamTaskService!.give(teamId, assigneeId, input);
+      given?.(id);
       await reload();
       return id;
     },
