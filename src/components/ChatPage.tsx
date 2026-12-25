@@ -17,6 +17,9 @@ export type OpenChat = { kind: 'task'; task: TeamTask } | { kind: 'dm'; chat: Dm
 
 type Tab = 'people' | 'tasks';
 
+/** The search box shows once one of the lists is longer than this. */
+const SEARCH_FROM = 5;
+
 interface Props {
   /** The open chat (none: only the list, on the Chats page). */
   open: OpenChat;
@@ -106,17 +109,41 @@ export default function ChatPage(props: Props) {
     setPrioFor(openTask?.id);
     if (openTask && prio !== 'all' && openTask.priority !== prio) setPrio('all');
   }
-  const prioCounts = useMemo(() => {
-    const n = { all: taskRows.length, high: 0, medium: 0, low: 0 };
-    for (const t of taskRows) n[t.priority]++;
-    return n;
-  }, [taskRows]);
-  const shownTaskRows = prio === 'all' ? taskRows : taskRows.filter((t) => t.priority === prio);
+  // The search box over both lists (Chats page review #5): each word can be anywhere, in any order, in the task's
+  // name, the person's or the team's.
+  const [query, setQuery] = useState('');
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const found = (...texts: (string | null)[]) => {
+    const text = texts.join('\n').toLowerCase();
+    return words.every((w) => text.includes(w));
+  };
+  const foundTasks = words.length ? taskRows.filter((t) => found(t.title, chatPartner(t, user.id).name, t.teamName)) : taskRows;
+  const prioCounts = { all: foundTasks.length, high: 0, medium: 0, low: 0 };
+  for (const t of foundTasks) prioCounts[t.priority]++;
+  const shownTaskRows = prio === 'all' ? foundTasks : foundTasks.filter((t) => t.priority === prio);
   const openDm = open?.kind === 'dm' ? open.chat : null;
   const dmRows = useMemo(() => {
     const list = dms ?? [];
     return openDm && !list.some((c) => c.id === openDm.id) ? [openDm, ...list] : list;
   }, [dms, openDm]);
+  const shownDmRows = words.length ? dmRows.filter((c) => found(c.otherName, c.teams)) : dmRows;
+  // A chat the search hides was opened (from a notification…): the search goes, so its row is there.
+  const openRow = openTask?.id ?? openDm?.id;
+  const [searchFor, setSearchFor] = useState(openRow);
+  if (openRow !== searchFor) {
+    setSearchFor(openRow);
+    if (openRow && words.length && ![...foundTasks, ...shownDmRows].some((r) => r.id === openRow)) setQuery('');
+  }
+  const canSearch = words.length > 0 || query !== '' || dmRows.length > SEARCH_FROM || taskRows.length > SEARCH_FROM;
+  const nothingFound = (
+    <div className="chat-list-empty">
+      <Search size={28} strokeWidth={1.5} />
+      <p>No chats match “{query.trim()}”.</p>
+      <button type="button" className="btn btn-ghost btn-sm" onClick={() => setQuery('')}>
+        Clear search
+      </button>
+    </div>
+  );
 
   // The numbers on the tabs: new messages (not counting the open chat: you're reading it).
   const peopleNew = dmRows.reduce((n, c) => n + (c.id === openDm?.id ? 0 : c.unread), 0);
@@ -204,6 +231,28 @@ export default function ChatPage(props: Props) {
                 <Count n={tasksNew} className="chat-tab-count" />
               </button>
             </div>
+            {canSearch && (
+              <label className="search chat-search">
+                <Search size={16} />
+                <input
+                  placeholder={tab === 'people' ? 'Search people' : 'Search tasks, people or teams'}
+                  aria-label="Search chats"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    // Esc empties it (not the chat page's own Esc, which leaves the page).
+                    if (e.key !== 'Escape' || !query) return;
+                    e.stopPropagation();
+                    setQuery('');
+                  }}
+                />
+                {query && (
+                  <button type="button" className="search-clear" onClick={() => setQuery('')} aria-label="Clear search" title="Clear search (Esc)">
+                    <X size={13} strokeWidth={2.5} />
+                  </button>
+                )}
+              </label>
+            )}
             <div id="chat-tab-panel" role="tabpanel" aria-labelledby={`chat-tab-${tab}`} className="chat-tab-panel">
               {tab === 'people' ? (
                 dms === null && !dmError ? (
@@ -221,9 +270,11 @@ export default function ChatPage(props: Props) {
                           <span>New chat</span>
                         </button>
                       </div>
+                    ) : shownDmRows.length === 0 && words.length > 0 ? (
+                      nothingFound
                     ) : (
                       <ul className="chat-list-items">
-                        {dmRows.map((c) => {
+                        {shownDmRows.map((c) => {
                           const active = c.id === openDm?.id;
                           const unread = active ? 0 : c.unread;
                           const last = c.last;
@@ -293,7 +344,9 @@ export default function ChatPage(props: Props) {
                       </button>
                     ))}
                   </div>
-                  {shownTaskRows.length === 0 ? (
+                  {foundTasks.length === 0 && words.length > 0 ? (
+                    nothingFound
+                  ) : shownTaskRows.length === 0 ? (
                     <div className="chat-list-empty">
                       <Flag size={28} strokeWidth={1.5} />
                       <p>No {prio === 'all' ? '' : `${PRIORITY_LABELS[prio]} priority `}chats here.</p>

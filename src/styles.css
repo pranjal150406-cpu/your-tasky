@@ -5582,6 +5582,16 @@ button.notif-item:hover .notif-check {
   margin: 0;
   font-size: 14px;
 }
+.chat-search {
+  flex: 0 0 auto;
+  min-width: 0;
+  margin: 8px 10px 0;
+}
+.chat-search input {
+  min-width: 0;
+  height: 34px;
+  font-size: 13px;
+}
 .chat-new-search {
   flex-shrink: 0;
   margin: 6px 10px 0;
