@@ -52,6 +52,8 @@ const GROUP_GAP_MS = 5 * 60 * 1000;
 const COUNTER_FROM = CHAT_MAX - 200;
 /** Phones: press and hold a message this long for its menu. */
 const HOLD_MS = 450;
+/** Opened at the "new messages" line: a little of what came before shows over it. */
+const NEW_LINE_ROOM_PX = 60;
 /** Scrolled this near the top: the earlier messages load by themselves. */
 const OLDER_NEAR_PX = 240;
 /** How long "Copied" stays. */
@@ -119,6 +121,8 @@ interface Props<M extends ChatLine> {
   user: User;
   /** Which chat this is, for what you were typing: the task's id, or dmTarget(chat id). */
   draftKey: string;
+  /** How many messages you haven't read (as the chat opens: it's read from then on). */
+  unread: number;
   /** Your files on their way to this chat (or that failed). */
   uploads: Upload[];
   /** Who's on the other side. */
@@ -152,6 +156,7 @@ export default function ChatView<M extends ChatLine>({
   chat,
   user,
   draftKey,
+  unread,
   uploads,
   otherName,
   online,
@@ -179,6 +184,16 @@ export default function ChatView<M extends ChatLine>({
   const atBottom = useRef(true);
   const lastSeen = useRef<string | null>(null); // the last message (or "sending" bubble) on screen
   const keepFromBottom = useRef<number | null>(null); // set while older messages load in above
+  // "2 new messages": over the first one you hadn't read when the chat opened. It stays while the chat is open (so you
+  // can read on from it), until you write something. undefined: the messages aren't here yet.
+  const [unreadAtOpen] = useState(unread);
+  const [newLine, setNewLine] = useState<{ id: string; n: number } | null | undefined>(undefined);
+  const newLineRef = useRef<HTMLDivElement>(null);
+  if (!loading && newLine === undefined) {
+    const theirs = messages.filter((m) => m.senderId !== user.id && !m.deleted);
+    const from = theirs[Math.max(0, theirs.length - unreadAtOpen)];
+    setNewLine(unreadAtOpen > 0 && from ? { id: from.id, n: unreadAtOpen } : null);
+  }
   const firstShown = useRef<string | null>(null); // the oldest message on screen
   const touch = useMediaQuery('(hover: none) and (pointer: coarse)');
   const drop = useFileDrop(canAttach, onAttach);
@@ -282,7 +297,14 @@ export default function ChatView<M extends ChatLine>({
     const first = lastSeen.current === null;
     lastSeen.current = last;
     const lastMine = uploads.length > 0 || pending.length > 0 || messages[messages.length - 1]?.senderId === user.id;
-    if (first || atBottom.current || lastMine) {
+    const line = newLineRef.current;
+    if (first && line) {
+      // Opened with new messages: at their line if they don't all fit, else at the bottom.
+      el.scrollTop = el.scrollHeight;
+      const above = line.getBoundingClientRect().top - el.getBoundingClientRect().top;
+      if (above < NEW_LINE_ROOM_PX) el.scrollTop += above - NEW_LINE_ROOM_PX;
+      atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    } else if (first || atBottom.current || lastMine) {
       el.scrollTop = el.scrollHeight;
       atBottom.current = true;
       setNewBelow(false);
@@ -340,6 +362,7 @@ export default function ChatView<M extends ChatLine>({
     }
     if (!draft.trim() || draft.length > CHAT_MAX) return;
     send(draft);
+    setNewLine(null);
     setDraft('');
     inputRef.current?.focus();
   }
@@ -523,7 +546,7 @@ export default function ChatView<M extends ChatLine>({
     const newThread = Boolean(threads?.show) && (!prev || threads!.of(prev) !== threads!.of(m));
     const mine = m.senderId === user.id;
     const sameRun =
-      prev && !newDay && !newThread && prev.senderId === m.senderId &&
+      prev && !newDay && !newThread && newLine?.id !== m.id && prev.senderId === m.senderId &&
       new Date(m.createdAt).getTime() - new Date(prev.createdAt).getTime() < GROUP_GAP_MS;
     const tools = toolsOf(m);
     const hasTools = tools.react || tools.menu;
@@ -532,6 +555,13 @@ export default function ChatView<M extends ChatLine>({
         {newDay && (
           <div className="chat-day" role="separator">
             <span>{dayLabel(m.createdAt)}</span>
+          </div>
+        )}
+        {newLine?.id === m.id && (
+          <div className="chat-new-line" role="separator" ref={newLineRef}>
+            <span>
+              {newLine.n} new message{newLine.n === 1 ? '' : 's'}
+            </span>
           </div>
         )}
         {newThread && threads && (
