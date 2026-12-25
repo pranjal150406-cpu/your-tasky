@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { authService } from '../services/auth';
+import { forgetDrafts } from '../services/drafts';
 import { dropDeviceHere, forgetDeviceOnLogOut } from '../services/push';
 import type { User } from '../types';
 
@@ -91,6 +92,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       signOut: async () => {
         await forgetDeviceOnLogOut();
         await authService.signOut();
+        if (user) forgetDrafts(user.id);
         setUser(null);
       },
       sendPasswordReset: (email) => authService.sendPasswordReset(email),
@@ -102,10 +104,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       signOutEverywhere: async () => {
         await forgetDeviceOnLogOut(true);
         await authService.signOutEverywhere();
+        if (user) forgetDrafts(user.id);
         setUser(null);
       },
       deleteAccount: async () => {
         await authService.deleteAccount();
+        if (user) forgetDrafts(user.id);
         await dropDeviceHere(); // the database forgot its devices with the account
         setUser(null);
       },

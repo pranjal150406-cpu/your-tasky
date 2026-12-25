@@ -34,6 +34,7 @@ import {
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import { useScrollLock } from '../hooks/useScrollLock';
 import type { ChatState } from '../hooks/useTaskChat';
+import { loadDraft, saveDraft } from '../services/drafts';
 import { cancelUpload, retryUpload, type Upload } from '../services/fileUploads';
 import { CHAT_MAX } from '../services/taskChat';
 import type { ChatFile, ChatLine, User } from '../types';
@@ -44,9 +45,6 @@ import Avatar from './Avatar';
 import { FileIcon, useFileOpener } from './FileViewer';
 import { percentOf, useFileDrop } from './TaskFiles';
 import ThemeToggle from './ThemeToggle';
-
-/** What you were typing, per chat, so closing it by accident doesn't lose it (until the page reloads). */
-const drafts = new Map<string, string>();
 
 /** Messages from the same person this close together share one name label. */
 const GROUP_GAP_MS = 5 * 60 * 1000;
@@ -173,7 +171,7 @@ export default function ChatView<M extends ChatLine>({
   const { messages, pending, loading, loadingOlder, more, error, loadOlder, send, retry, discard, canDelete, deleteMessage } = chat;
   const opener = useFileOpener();
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const [draft, setDraft] = useState(() => drafts.get(draftKey) ?? '');
+  const [draft, setDraft] = useState(() => loadDraft(user.id, draftKey));
   const [newBelow, setNewBelow] = useState(false);
   const [filesOpen, setFilesOpen] = useState(false); // the Files panel
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -247,12 +245,11 @@ export default function ChatView<M extends ChatLine>({
     if (editing && (!writable || !messages.some((m) => m.id === editing.id && !m.deleted))) stopEdit();
   }, [editing, messages, writable, stopEdit]);
 
-  // What you were writing is kept for this chat (not the text of a message you're changing).
+  // What you were writing is kept for this chat, also after a refresh (not the text of a message you're changing).
   useEffect(() => {
     if (editing) return;
-    if (draft) drafts.set(draftKey, draft);
-    else drafts.delete(draftKey);
-  }, [draftKey, draft, editing]);
+    saveDraft(user.id, draftKey, draft);
+  }, [user.id, draftKey, draft, editing]);
 
   // The box grows with what you type, up to a few lines (then it scrolls).
   useLayoutEffect(() => {
