@@ -5502,6 +5502,22 @@ button.notif-item:hover .notif-check {
   flex: 1;
   min-width: 0;
 }
+/* Which team the task is in (where the list has several teams' tasks). */
+.chat-row-team {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-muted);
+  font-size: 11.5px;
+}
+.chat-row-team svg {
+  flex-shrink: 0;
+}
+.chat-row-team span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .chat-row-line > .chat-row-count,
 .chat-row-line > .badge {
   flex-shrink: 0;

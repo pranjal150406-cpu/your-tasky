@@ -1352,6 +1352,7 @@ export default function TasksPage({ user }: { user: User }) {
                   ? (currentTeam?.name ?? 'Team')
                   : 'Tasks in all your teams'
           }
+          showTeam={!teamId}
           dms={dmChats}
           dmError={dmNotice || dmError}
           user={user}

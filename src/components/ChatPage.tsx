@@ -1,4 +1,4 @@
-import { ArrowLeft, CircleCheck, Flag, MessageCircle, Plus, Search, X } from 'lucide-react';
+import { ArrowLeft, CircleCheck, Flag, MessageCircle, Plus, Search, UsersRound, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useOnline } from '../hooks/usePresence';
 import { PRIORITY_LABELS } from '../constants';
@@ -24,6 +24,8 @@ interface Props {
   tasks: TeamTask[];
   /** Where those tasks are from (under "Chats" on the Tasks tab). */
   where: string;
+  /** The tasks are from several teams: each row says which. */
+  showTeam: boolean;
   /** Your personal chats (null while loading). */
   dms: DmChatInfo[] | null;
   /** Why they couldn't load, or a chat couldn't be opened. */
@@ -75,7 +77,7 @@ function Count({ n, className = 'chat-row-count' }: { n: number; className?: str
  * or the open chat fills the screen.
  */
 export default function ChatPage(props: Props) {
-  const { open, tasks, where, dms, dmError, user, onPickTask, onPickDm, onStartDm, onCloseChat, closeChatLabel, onLeave, leaveLabel } = props;
+  const { open, tasks, where, showTeam, dms, dmError, user, onPickTask, onPickDm, onStartDm, onCloseChat, closeChatLabel, onLeave, leaveLabel } = props;
   const openKind: Tab | null = open?.kind === 'dm' ? 'people' : open?.kind === 'task' ? 'tasks' : null;
   const [tab, setTab] = useState<Tab>(openKind ?? 'people');
   // Another chat opened (from a notification, a card…): show its tab.
@@ -312,6 +314,13 @@ export default function ChatPage(props: Props) {
                             : !last
                               ? `${firstName(other)} · No messages yet`
                               : `${last.senderId === user.id ? 'You' : firstName(last.senderName)}: ${last.kind === 'file' ? `📎 ${last.body}` : last.body}`;
+                        // With a filter on, the filter already says which priority.
+                        const tag = prio === 'all' && (
+                          <span className={`badge priority-${t.priority} chat-row-prio`}>
+                            <Flag size={11} strokeWidth={2.4} />
+                            {PRIORITY_LABELS[t.priority]}
+                          </span>
+                        );
                         return (
                           <li key={t.id}>
                             <button
@@ -320,7 +329,7 @@ export default function ChatPage(props: Props) {
                               className={`chat-row prio-${t.priority} ${active ? 'active' : ''} ${unread ? 'unread' : ''}`}
                               onClick={() => !active && onPickTask(t)}
                               aria-current={active ? 'true' : undefined}
-                              title={`${t.title} · ${other} · ${PRIORITY_LABELS[t.priority]} priority`}
+                              title={`${t.title} · ${other}${showTeam ? ` · ${t.teamName}` : ''} · ${PRIORITY_LABELS[t.priority]} priority`}
                             >
                               <Avatar name={other} />
                               {/* The time is on the name's line, the number and the priority tag on the message's: the name
@@ -340,14 +349,17 @@ export default function ChatPage(props: Props) {
                                 <span className="chat-row-line">
                                   <span className="chat-row-last">{preview}</span>
                                   <Count n={unread} />
-                                  {/* With a filter on, the filter already says which priority. */}
-                                  {prio === 'all' && (
-                                    <span className={`badge priority-${t.priority} chat-row-prio`}>
-                                      <Flag size={11} strokeWidth={2.4} />
-                                      {PRIORITY_LABELS[t.priority]}
-                                    </span>
-                                  )}
+                                  {!showTeam && tag}
                                 </span>
+                                {showTeam && (
+                                  <span className="chat-row-line">
+                                    <span className="chat-row-team">
+                                      <UsersRound size={12} aria-hidden="true" />
+                                      <span>{t.teamName}</span>
+                                    </span>
+                                    {tag}
+                                  </span>
+                                )}
                               </span>
                             </button>
                           </li>
