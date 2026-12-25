@@ -24,6 +24,15 @@ export function teamTaskState(task: TeamTask, now: Date = new Date()): TeamTaskS
 export const isWaiting = (state: TeamTaskState) => state === 'submitted' || state === 'submitted_late';
 
 /**
+ * Who's on the other side of a task's chat: for the owner, the person doing it ("Nobody" once their account was
+ * deleted); for them, the owner. The same in the list of chats and in the chat.
+ */
+export function chatPartner(task: TeamTask, userId: string): { id: string | null; name: string } {
+  if (task.ownerId !== userId) return { id: task.ownerId, name: task.ownerName };
+  return { id: task.assigneeId, name: task.assigneeName ?? (task.assigneeId ? 'Someone' : 'Nobody') };
+}
+
+/**
  * How soon an open task is due, for its card's look (picked by the user 25 Dec 2026, look C: due today glows warm,
  * due tomorrow softer): 'today', 'tomorrow', or null: due later, no due date, or it's late, handed in or done
  * (those cards have their own looks).

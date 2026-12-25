@@ -5,6 +5,7 @@ import { PRIORITY_LABELS } from '../constants';
 import { dmService } from '../services/dmChat';
 import type { DmChat as DmChatInfo, DmPerson, Priority, TeamTask, User } from '../types';
 import { startOfDay } from '../utils/dates';
+import { chatPartner } from '../utils/teamTasks';
 import Avatar from './Avatar';
 import { firstName } from './ChatView';
 import DmChat from './DmChat';
@@ -302,7 +303,7 @@ export default function ChatPage(props: Props) {
                     <ul className="chat-list-items">
                       {shownTaskRows.map((t) => {
                         const active = t.id === openTask?.id;
-                        const other = t.ownerId === user.id ? (t.assigneeName ?? 'Someone') : t.ownerName;
+                        const other = chatPartner(t, user.id).name;
                         const last = t.chatLast;
                         const unread = active ? 0 : t.chatUnread;
                         const preview =

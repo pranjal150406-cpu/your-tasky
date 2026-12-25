@@ -3,6 +3,7 @@ import { useTaskChat } from '../hooks/useTaskChat';
 import { useUploads } from '../hooks/useTaskFiles';
 import { addFiles } from '../services/fileUploads';
 import type { ChatMessage, TeamTask, User } from '../types';
+import { chatPartner } from '../utils/teamTasks';
 import ChatView, { firstName } from './ChatView';
 import TaskFiles from './TaskFiles';
 
@@ -30,8 +31,7 @@ export default function TaskChat({ task, user, onClose, backLabel = 'Back to the
 
   // Who's on the other side.
   const isOwner = task.ownerId === user.id;
-  const otherId = isOwner ? task.assigneeId : task.ownerId;
-  const otherName = isOwner ? (task.assigneeName ?? (task.assigneeId ? 'Someone' : 'Nobody')) : task.ownerName;
+  const { id: otherId, name: otherName } = chatPartner(task, user.id);
   // The green dot (only for someone still in the team: Supabase won't tell you about anyone else).
   const watchId = isOwner && !task.assigneeInTeam ? null : otherId;
   const online = useOnline(watchId ? [watchId] : []).has(watchId ?? '');
