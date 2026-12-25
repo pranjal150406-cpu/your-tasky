@@ -4356,6 +4356,7 @@ kbd {
   outline-offset: 2px;
 }
 /* "New message" stays above the bar. */
+.chat-main.editing .chat-said-area,
 .chat-main.editing .chat-new-below {
   bottom: 140px;
 }
@@ -4399,6 +4400,32 @@ kbd {
   font-weight: 600;
   box-shadow: var(--shadow);
   transform: translateX(-50%);
+  animation: fade-in 0.2s ease;
+}
+/* "Copied": over the message box for a moment (above "New message" when that shows). */
+.chat-said-area {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 82px;
+  z-index: 2;
+  display: flex;
+  justify-content: center;
+  padding: 0 16px;
+  pointer-events: none;
+}
+.chat-said-area.higher {
+  bottom: 122px;
+}
+.chat-said {
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: var(--text);
+  color: var(--surface);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+  box-shadow: var(--shadow);
   animation: fade-in 0.2s ease;
 }
 .chat-compose {

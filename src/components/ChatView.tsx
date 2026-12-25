@@ -53,6 +53,8 @@ const GROUP_GAP_MS = 5 * 60 * 1000;
 const COUNTER_FROM = CHAT_MAX - 200;
 /** Phones: press and hold a message this long for its menu. */
 const HOLD_MS = 450;
+/** How long "Copied" stays. */
+const SAID_MS = 2000;
 
 export const firstName = (name: string) => name.trim().split(/\s+/)[0] || name;
 const timeOf = (iso: string) => new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
@@ -190,6 +192,14 @@ export default function ChatView<M extends ChatLine>({
   const [editError, setEditError] = useState('');
   const stash = useRef('');
   const writable = !closedNote;
+  // A word that goes by itself, over the message box: "Copied".
+  const [said, setSaid] = useState<{ text: string; n: number } | null>(null);
+  const say = (text: string) => setSaid((prev) => ({ text, n: (prev?.n ?? 0) + 1 }));
+  useEffect(() => {
+    if (!said) return;
+    const t = setTimeout(() => setSaid(null), SAID_MS);
+    return () => clearTimeout(t);
+  }, [said]);
 
   /** Back from changing a message: what you were writing before is in the box again. */
   const stopEdit = useCallback(() => {
@@ -450,9 +460,14 @@ export default function ChatView<M extends ChatLine>({
     void deleteMessage(m, forEveryone);
   }
 
-  function copy(m: M) {
+  async function copy(m: M) {
     setMenu(null);
-    void navigator.clipboard?.writeText(m.body).catch(() => {});
+    try {
+      await navigator.clipboard.writeText(m.body);
+      say('Copied');
+    } catch {
+      say('Couldn’t copy. Select the text instead.'); // the browser said no
+    }
   }
 
   /** The six reactions, for a message's emoji bar (or its menu on phones): the ones you used are marked. */
@@ -602,7 +617,7 @@ export default function ChatView<M extends ChatLine>({
                 </div>
               )}
               {tools.copy && (
-                <button type="button" role="menuitem" onClick={() => copy(m)}>
+                <button type="button" role="menuitem" onClick={() => void copy(m)}>
                   <Copy size={15} /> Copy text
                 </button>
               )}
@@ -793,6 +808,13 @@ export default function ChatView<M extends ChatLine>({
             <ArrowDown size={14} /> New message
           </button>
         )}
+        <div className={`chat-said-area ${newBelow ? 'higher' : ''}`} role="status">
+          {said && (
+            <span key={said.n} className="chat-said">
+              {said.text}
+            </span>
+          )}
+        </div>
 
         {closedNote ? (
           <p className="chat-closed">{closedNote}</p>
