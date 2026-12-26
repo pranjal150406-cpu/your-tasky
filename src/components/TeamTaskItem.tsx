@@ -143,7 +143,8 @@ export default function TeamTaskItem({ task, now, viewer, showTeam = false, onOp
             <Flag size={11} />
             {PRIORITY_LABELS[task.priority]}
           </span>
-          <span className={`badge ${badge.className}`}>{badge.text}</span>
+          {/* (Not "To do": nearly every card would say it.) */}
+          {badge.className !== 'status-todo' && <span className={`badge ${badge.className}`}>{badge.text}</span>}
           <FilesMeta task={task} onOpen={onDetails} />
           {viewer === 'owner' && <Person task={task} />}
           {/* On a team page every task is from its owner; lists from several teams say who gave it. */}

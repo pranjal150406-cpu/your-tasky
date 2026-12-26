@@ -14,6 +14,8 @@ interface Props {
   now?: Date;
   /** On the Today list: every task there is due today, so no glow and no date pill (asked by the user 26 Dec 2026). */
   onToday?: boolean;
+  /** Sorted by newest: when it was added shows on the card. */
+  showAdded?: boolean;
   onToggle: () => void;
   onEdit: () => void;
   onDelete: () => void;
@@ -27,7 +29,7 @@ interface Props {
   remindersPanel?: (button: HTMLButtonElement | null) => ReactNode;
 }
 
-export default function TaskItem({ task, now, onToday = false, onToggle, onEdit, onDelete, flash = 0, reminders, onReminders, remindersPanel }: Props) {
+export default function TaskItem({ task, now, onToday = false, showAdded = false, onToggle, onEdit, onDelete, flash = 0, reminders, onReminders, remindersPanel }: Props) {
   const done = task.status === 'done';
   const overdue = isOverdue(task, now);
   // Due today: the card glows in its priority's colour; tomorrow: softer (like Team cards; late and done cards have their own looks).
@@ -72,7 +74,8 @@ export default function TaskItem({ task, now, onToday = false, onToggle, onEdit,
             <Flag size={11} />
             {PRIORITY_LABELS[task.priority]}
           </span>
-          <span className={`badge status-${task.status}`}>{STATUS_LABELS[task.status]}</span>
+          {/* (Not "To do": nearly every card would say it.) */}
+          {task.status !== 'todo' && <span className={`badge status-${task.status}`}>{STATUS_LABELS[task.status]}</span>}
           {task.startDate && (
             <span className="meta">
               <Play size={12} />
@@ -101,7 +104,7 @@ export default function TaskItem({ task, now, onToday = false, onToggle, onEdit,
               Completed {formatDateTime(task.completedAt)}
             </span>
           )}
-          <span className="meta subtle">Added {formatDate(task.createdAt)}</span>
+          {showAdded && <span className="meta subtle">Added {formatDate(task.createdAt)}</span>}
         </div>
       </div>
 
