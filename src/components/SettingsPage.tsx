@@ -1,6 +1,6 @@
 import { ArrowRight, Bell, Check, KeyRound, Lock, LogOut, Mail, MonitorSmartphone, Moon, Palette, ShieldCheck, Sun, Trash2, UserRound, X } from 'lucide-react';
-import { Fragment, useEffect, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from 'react';
+import { Link, useLocation, useNavigationType } from 'react-router-dom';
 import { NAME_MAX } from '../constants';
 import { useAuth } from '../context/AuthContext';
 import { useTheme, type ThemeChoice } from '../context/ThemeContext';
@@ -36,6 +36,13 @@ interface Props {
  * the account.
  */
 export default function SettingsPage({ user, teams, onSaveAccount, beforeLogOut }: Props) {
+  // It opens at its top: the page you came from may have been scrolled down (Settings review #6). Not when you come
+  // back to it with Back or refresh it: then the browser puts it where it was.
+  const how = useNavigationType();
+  useLayoutEffect(() => {
+    if (how !== 'POP') window.scrollTo(0, 0);
+  }, []); // only as it opens
+
   // Opened from the bell's gear (…/settings#notifications): go to that part.
   const { hash } = useLocation();
   useEffect(() => {
