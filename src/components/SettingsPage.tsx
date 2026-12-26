@@ -213,7 +213,9 @@ function ProfileCard({ user, onNameDraft }: Pick<Props, 'user' | 'onNameDraft'>)
   const changed = trimmed !== user.name;
 
   const draft = changed && trimmed && !saving ? trimmed : null;
-  useEffect(() => onNameDraft(draft), [draft]);
+  useEffect(() => {
+    onNameDraft(draft); // (in braces: what it returns isn't a clean-up)
+  }, [draft]);
 
   async function submit(e: FormEvent) {
     e.preventDefault();

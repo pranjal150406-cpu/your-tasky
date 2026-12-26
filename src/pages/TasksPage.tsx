@@ -393,6 +393,9 @@ export default function TasksPage({ user }: { user: User }) {
   // Left Settings (any way: the sidebar, Back, a notification) with a new name typed but not saved: ask about it then,
   // over the page you went to, instead of losing it without a word (Settings review #8).
   const nameDraft = useRef<string | null>(null);
+  const keepNameDraft = (name: string | null) => {
+    nameDraft.current = name;
+  };
   const [unsavedName, setUnsavedName] = useState<string | null>(null);
   useEffect(() => {
     if (onSettings || !nameDraft.current) return;
@@ -1052,7 +1055,7 @@ export default function TasksPage({ user }: { user: User }) {
         )}
 
         {onSettings ? (
-          <SettingsPage user={user} teams={teams} onSaveAccount={() => setSavingAccount(true)} beforeLogOut={finishDeletes} onNameDraft={(name) => (nameDraft.current = name)} />
+          <SettingsPage user={user} teams={teams} onSaveAccount={() => setSavingAccount(true)} beforeLogOut={finishDeletes} onNameDraft={keepNameDraft} />
         ) : mode === 'team' ? (
           !teamService ? (
             <div className="empty">
