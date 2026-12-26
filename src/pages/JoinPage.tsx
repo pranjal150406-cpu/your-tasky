@@ -23,7 +23,8 @@ const errorText = (err: unknown) => (err instanceof Error ? err.message : 'Somet
  * so the owner knows who you are).
  */
 export default function JoinPage() {
-  const { code = '' } = useParams();
+  // Only letters and digits: a dot or bracket copied along with the link ("…/join/k7m2qx9d4p).") isn't part of it.
+  const code = (useParams().code ?? '').trim().replace(/[^a-z0-9].*$/i, '');
   const { user, signInWithGoogle, signInAsGuest, updateName, signOut } = useAuth();
   const navigate = useNavigate();
   /** undefined while loading, null when no team has this link. */
