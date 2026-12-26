@@ -93,6 +93,72 @@ function ErrorNote({ message, onClose }: { message: string; onClose: () => void 
   );
 }
 
+/**
+ * A choice the database keeps, changed with a switch and saved straight away. `value` is null until it has loaded.
+ * Couldn't it load, then `loadError` says why and the card shows no switches: a guess ("all on") would be wrong, and
+ * the next press would save that guess over what you had picked (Settings review #1).
+ */
+function useSavedChoice<V>(load: () => Promise<V>, save: (next: V) => Promise<V>, isMissing: (err: unknown) => boolean) {
+  const [value, setValue] = useState<V | null>(null);
+  const [loadError, setLoadError] = useState('');
+  const [error, setError] = useState('');
+  const [missing, setMissing] = useState(false);
+  const [tries, setTries] = useState(0);
+  const queue = useRef<Promise<unknown>>(Promise.resolve()); // saves go one after the other, in order
+  const latest = useRef(0);
+
+  useEffect(() => {
+    let gone = false;
+    load().then(
+      (v) => !gone && setValue(v),
+      (err: unknown) => {
+        if (gone) return;
+        if (isMissing(err)) setMissing(true);
+        else setLoadError(errorText(err));
+      },
+    );
+    return () => {
+      gone = true;
+    };
+  }, [tries]); // (load and isMissing never change what they do)
+
+  function retry() {
+    setLoadError('');
+    setTries((n) => n + 1);
+  }
+
+  function change(next: V) {
+    setValue(next); // shows straight away
+    setError('');
+    const id = ++latest.current;
+    queue.current = queue.current.then(() =>
+      save(next).then(
+        (saved) => id === latest.current && setValue(saved),
+        (err: unknown) => {
+          if (id !== latest.current) return;
+          setError(`Not saved: ${errorText(err)}`);
+          // Back to what the database has.
+          return load().then(setValue, () => undefined);
+        },
+      ),
+    );
+  }
+
+  return { value, loadError, retry, missing, change, error, dismiss: () => setError('') };
+}
+
+/** In place of switches that couldn't load: why, and "Try again". */
+function LoadFailed({ message, onRetry }: { message: string; onRetry: () => void }) {
+  return (
+    <div className="form-error page-error" role="alert">
+      <span>Couldn’t load your choices. {message}</span>
+      <button type="button" className="btn btn-ghost btn-sm" onClick={onRetry}>
+        Try again
+      </button>
+    </div>
+  );
+}
+
 // ─────────────────────────────────────────────────────────────── Profile ────
 
 function ProfileCard({ user }: { user: User }) {
@@ -256,46 +322,12 @@ function AppearanceCard() {
  * straight away. At the top: pop-ups on this device, also with the app closed.
  */
 function NotificationsCard({ userId }: { userId: string }) {
-  const [off, setOff] = useState<NotificationGroup[] | null>(null);
-  const [error, setError] = useState('');
-  const [missing, setMissing] = useState(false);
-  const queue = useRef<Promise<unknown>>(Promise.resolve()); // saves go one after the other, in order
-  const latest = useRef(0);
-
-  useEffect(() => {
-    let gone = false;
-    notificationService!.switchedOff().then(
-      (groups) => !gone && setOff(groups),
-      (err: unknown) => {
-        if (gone) return;
-        if (err instanceof NotificationsMissingError) setMissing(true);
-        else setError(errorText(err));
-        setOff([]);
-      },
-    );
-    return () => {
-      gone = true;
-    };
-  }, []);
-
-  function toggle(group: NotificationGroup, on: boolean) {
-    if (!off) return;
-    const next = on ? off.filter((g) => g !== group) : [...off, group];
-    setOff(next); // shows straight away
-    setError('');
-    const id = ++latest.current;
-    queue.current = queue.current.then(() =>
-      notificationService!.setSwitchedOff(next).then(
-        (saved) => id === latest.current && setOff(saved),
-        (err: unknown) => {
-          if (id !== latest.current) return;
-          setError(`Not saved: ${errorText(err)}`);
-          // Back to what the database has.
-          return notificationService!.switchedOff().then(setOff, () => undefined);
-        },
-      ),
-    );
-  }
+  const { value: off, loadError, retry, missing, change, error, dismiss } = useSavedChoice<NotificationGroup[]>(
+    () => notificationService!.switchedOff(),
+    (groups) => notificationService!.setSwitchedOff(groups),
+    (err) => err instanceof NotificationsMissingError,
+  );
+  const toggle = (group: NotificationGroup, on: boolean) => off && change(on ? off.filter((g) => g !== group) : [...off, group]);
 
   return (
     <Card id="settings-notifications" anchor="notifications" icon={<Bell size={17} />} title="Notifications">
@@ -306,6 +338,8 @@ function NotificationsCard({ userId }: { userId: string }) {
       {pushService && <PushSetting userId={userId} />}
       {missing ? (
         <p className="settings-text">Notifications aren’t set up in the database yet. Run supabase/schema.sql again in Supabase’s SQL Editor.</p>
+      ) : loadError ? (
+        <LoadFailed message={loadError} onRetry={retry} />
       ) : off === null ? (
         <div className="settings-loading">
           <span className="spinner" />
@@ -342,7 +376,7 @@ function NotificationsCard({ userId }: { userId: string }) {
       )}
       {/* The older pop-ups (only while the app is open): where pop-ups with the app closed can't be. */}
       {(!pushService || (!canPush() && popUpState() !== 'none')) && <PopUpsSetting />}
-      <ErrorNote message={error} onClose={() => setError('')} />
+      <ErrorNote message={error} onClose={dismiss} />
     </Card>
   );
 }
@@ -549,50 +583,19 @@ function PopUpsSetting() {
  * both ways, like WhatsApp: they don't see your reads, and you don't see theirs. Saved straight away.
  */
 function PrivacyCard() {
-  const [on, setOn] = useState<boolean | null>(null);
-  const [error, setError] = useState('');
-  const [missing, setMissing] = useState(false);
-  const queue = useRef<Promise<unknown>>(Promise.resolve()); // saves go one after the other, in order
-  const latest = useRef(0);
-
-  useEffect(() => {
-    let gone = false;
-    chatPrivacyService!.showsSeen().then(
-      (value) => !gone && setOn(value),
-      (err: unknown) => {
-        if (gone) return;
-        if (err instanceof ChatExtrasMissingError) setMissing(true);
-        else setError(errorText(err));
-        setOn(true);
-      },
-    );
-    return () => {
-      gone = true;
-    };
-  }, []);
-
-  function toggle(next: boolean) {
-    setOn(next); // shows straight away
-    setError('');
-    const id = ++latest.current;
-    queue.current = queue.current.then(() =>
-      chatPrivacyService!.setShowsSeen(next).then(
-        (saved) => id === latest.current && setOn(saved),
-        (err: unknown) => {
-          if (id !== latest.current) return;
-          setError(`Not saved: ${errorText(err)}`);
-          // Back to what the database has.
-          return chatPrivacyService!.showsSeen().then(setOn, () => undefined);
-        },
-      ),
-    );
-  }
+  const { value: on, loadError, retry, missing, change, error, dismiss } = useSavedChoice<boolean>(
+    () => chatPrivacyService!.showsSeen(),
+    (next) => chatPrivacyService!.setShowsSeen(next),
+    (err) => err instanceof ChatExtrasMissingError,
+  );
 
   return (
     <Card id="settings-privacy" anchor="privacy" icon={<Lock size={17} />} title="Privacy">
       <p className="settings-text">For your chats in Team mode: task chats and personal chats.</p>
       {missing ? (
         <p className="settings-text">Chat privacy isn’t set up in the database yet. Run supabase/schema.sql again in Supabase’s SQL Editor.</p>
+      ) : loadError ? (
+        <LoadFailed message={loadError} onRetry={retry} />
       ) : on === null ? (
         <div className="settings-loading">
           <span className="spinner" />
@@ -612,7 +615,7 @@ function PrivacyCard() {
                 type="checkbox"
                 role="switch"
                 checked={on}
-                onChange={(e) => toggle(e.target.checked)}
+                onChange={(e) => change(e.target.checked)}
                 aria-label="Show when I’ve read messages"
                 aria-describedby="privacy-hint-seen"
               />
@@ -621,7 +624,7 @@ function PrivacyCard() {
           </li>
         </ul>
       )}
-      <ErrorNote message={error} onClose={() => setError('')} />
+      <ErrorNote message={error} onClose={dismiss} />
     </Card>
   );
 }
