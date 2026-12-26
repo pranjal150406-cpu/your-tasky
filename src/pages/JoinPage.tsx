@@ -1,12 +1,14 @@
-import { ArrowRight, Link2Off, LogIn, RefreshCw, UserRound, UsersRound } from 'lucide-react';
+import { ArrowRight, Link2Off, LogIn, LogOut, RefreshCw, UserRound, UsersRound } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import AuthLayout from '../components/AuthLayout';
 import { initials } from '../components/Avatar';
+import ConfirmWindow from '../components/ConfirmWindow';
 import FieldMessage from '../components/FieldMessage';
 import GoogleIcon from '../components/GoogleIcon';
 import { NAME_MAX } from '../constants';
 import { useAuth } from '../context/AuthContext';
+import { useBackCloses } from '../hooks/useBackCloses';
 import { usePageRestored } from '../hooks/usePageRestored';
 import { TEAM_PEOPLE_MAX, teamService } from '../services/teams';
 import type { InvitePreview } from '../types';
@@ -22,7 +24,7 @@ const errorText = (err: unknown) => (err instanceof Error ? err.message : 'Somet
  */
 export default function JoinPage() {
   const { code = '' } = useParams();
-  const { user, signInWithGoogle, signInAsGuest, updateName } = useAuth();
+  const { user, signInWithGoogle, signInAsGuest, updateName, signOut } = useAuth();
   const navigate = useNavigate();
   /** undefined while loading, null when no team has this link. */
   const [preview, setPreview] = useState<InvitePreview | null | undefined>(undefined);
@@ -108,6 +110,21 @@ export default function JoinPage() {
       setError(errorText(err));
       setBusy('');
     }
+  }
+
+  // "Use another account": logs out and stays here, where you can then pick how to join. A guest is asked first:
+  // nobody can log back in to a guest account.
+  const [leaving, setLeaving] = useState(false);
+  const closeLeaving = useRef<(() => boolean) | null>(null);
+  useBackCloses('leaveGuest', leaving, () => {
+    if (closeLeaving.current) return closeLeaving.current();
+    setLeaving(false);
+    return true;
+  });
+  async function switchAccount() {
+    setError('');
+    setSubmitted(false);
+    await signOut();
   }
 
   const remember = () => savePendingInvite({ code, teamName });
@@ -222,6 +239,15 @@ export default function JoinPage() {
             </button>
             <p className="auth-hint">
               Logged in as {user.isGuest ? 'a guest' : <strong>{user.email}</strong>} · <Link to="/">Not now</Link>
+              <br />
+              <button
+                type="button"
+                className="link-btn"
+                disabled={Boolean(busy)}
+                onClick={() => (user.isGuest ? setLeaving(true) : void switchAccount().catch((err: unknown) => setError(errorText(err))))}
+              >
+                Use another account
+              </button>
             </p>
           </>
         ) : (
@@ -262,6 +288,19 @@ export default function JoinPage() {
   return (
     <AuthLayout>
       <div className="auth-card join-card">{body}</div>
+      {leaving && (
+        <ConfirmWindow
+          icon={<LogOut size={18} />}
+          title="Leave this guest account?"
+          confirmLabel="Log out"
+          confirmIcon={<LogOut size={16} />}
+          onConfirm={switchAccount}
+          onClose={() => setLeaving(false)}
+          closeRef={closeLeaving}
+        >
+          You can’t log back in to a guest account, so its tasks and teams would be lost. To keep them, press Cancel, then save the account with an email in Settings.
+        </ConfirmWindow>
+      )}
     </AuthLayout>
   );
 }
