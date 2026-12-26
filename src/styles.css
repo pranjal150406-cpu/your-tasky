@@ -2158,6 +2158,18 @@ kbd {
   color: var(--red-text);
 }
 
+/* Fingers: the small round buttons are taller, and a task's circle can be pressed a little outside it too. */
+@media (hover: none) {
+  .chip {
+    min-height: 36px;
+  }
+  button.check::after {
+    content: '';
+    position: absolute;
+    inset: -12px -10px;
+  }
+}
+
 .timeline-info {
   display: flex;
   flex-wrap: wrap;
@@ -3711,9 +3723,16 @@ kbd {
   .settings-actions .btn {
     width: 100%;
   }
+  /* "Match my device" gets more room than Light and Dark, so it stays on one line. */
+  .settings-theme button {
+    flex: 1 1 auto;
+    padding: 8px 6px;
+  }
+}
+
+@container (max-width: 270px) {
   .settings-theme button span {
     white-space: normal;
-    text-align: center;
   }
 }
 
@@ -6238,6 +6257,11 @@ button.notif-item:hover .notif-check {
   border: 1px dashed var(--border-strong);
   color: var(--text-muted);
   font-size: 13px;
+}
+@media (hover: none) {
+  .reminder-add-btn {
+    min-height: 36px;
+  }
 }
 .reminder-add-btn:hover:not(:disabled) {
   border-color: var(--accent);
