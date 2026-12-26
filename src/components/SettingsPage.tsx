@@ -447,7 +447,7 @@ const TEST_TEXT: Record<TestState, string> = {
   sending: 'Sending…',
   waiting: 'Sent: it should pop up in a few seconds…',
   came: '✓ It came: pop-ups work on this device.',
-  late: 'It hasn’t come. Check that your device lets this browser show notifications, and (if you run Your Tasky) that the sender is set up: see “Pop-ups with the app closed” in README.md.',
+  late: 'It hasn’t come. Check that your device lets this browser show notifications, and that Do Not Disturb (or Focus) is off. Then send another test.',
 };
 const TEST_WAIT_MS = 20_000;
 
@@ -564,8 +564,8 @@ function PushSetting({ userId }: { userId: string }) {
       </ul>
       {state === 'on' && !ready && (
         <p className="field-hint push-note">
-          Saved for this device, but the sender isn’t set up yet, so nothing pops up for now (see “Pop-ups with the app
-          closed” in README.md).
+          Saved for this device, but Your Tasky can’t send pop-ups yet, so nothing pops up for now. The bell still tells you
+          everything.
         </p>
       )}
       {state === 'on' && (
@@ -906,7 +906,8 @@ function DeleteCard({ user, teams, beforeLogOut }: Pick<Props, 'user' | 'teams' 
         {user.isGuest
           ? 'Deletes this guest account and its tasks, for good.'
           : 'Deletes your account for good: your personal tasks, your name, and your place in your teams.'}{' '}
-        Tasks a team owner gave you stay in their team. This can’t be undone.
+        Tasks a team owner gave you stay in their team, and the messages and files you sent in personal chats stay with the
+        people you sent them to. This can’t be undone.
       </p>
       <ErrorNote message={error} onClose={() => setError('')} />
 

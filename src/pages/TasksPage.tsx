@@ -884,7 +884,7 @@ export default function TasksPage({ user }: { user: User }) {
             {onSettings ? (
               <>
                 <h1>Settings</h1>
-                <p className="muted">Your profile, the look, your password and your account</p>
+                <p className="muted">Your profile, the look, notifications, privacy and your account</p>
               </>
             ) : mode === 'team' && listPage === 'to-me' ? (
               <>
