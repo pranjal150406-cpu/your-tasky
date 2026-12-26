@@ -1168,37 +1168,10 @@ begin
 end;
 $$;
 
--- How many messages the person doing a task can read (the owner's window offers to share them when giving
--- the task to someone else), and how many you haven't read yet (the number on the task's chat button).
-create or replace function public.task_chat_counts(task uuid)
-returns table (total int, unread int)
-language sql
-stable
-security definer
-set search_path = ''
-as $$
-  with me as (
-    select (select auth.uid()) as id, public.task_chat_role(task) as role,
-           (select t.assignee_id from public.tasks t where t.id = task) as doer,
-           coalesce((select r.last_read_at from public.task_chat_reads r
-                     where r.task_id = task and r.user_id = (select auth.uid())), '-infinity'::timestamptz) as read_at
-  )
-  select
-    count(*) filter (where public.task_chat_is_open_to(task, me.doer, m.member_id))::int,
-    count(*) filter (
-      where (me.role = 'owner' or public.task_chat_is_open_to(task, me.id, m.member_id))
-        and m.sender_id is distinct from me.id
-        and m.created_at > me.read_at
-    )::int
-  from me
-  join public.task_messages m on m.task_id = task
-  where me.role is not null;
-$$;
-
 revoke execute on function public.task_chat_role(uuid), public.task_chat(uuid, uuid, int), public.send_task_message(uuid, text),
-  public.read_task_chat(uuid), public.share_task_chat(uuid, uuid), public.task_chat_counts(uuid) from public, anon;
+  public.read_task_chat(uuid), public.share_task_chat(uuid, uuid) from public, anon;
 grant execute on function public.task_chat_role(uuid), public.task_chat(uuid, uuid, int), public.send_task_message(uuid, text),
-  public.read_task_chat(uuid), public.share_task_chat(uuid, uuid), public.task_chat_counts(uuid) to authenticated;
+  public.read_task_chat(uuid), public.share_task_chat(uuid, uuid) to authenticated;
 
 -- Live: a new message goes straight to the owner and to the member it's for, in their own private channel
 -- ('tasks:<id>', the one the task list already listens to), as a 'task_message' with the whole message.
@@ -2334,6 +2307,39 @@ revoke execute on function public.my_notifications(int), public.read_notificatio
 grant execute on function public.my_notifications(int), public.read_notifications(uuid[]),
   public.notification_prefs(), public.set_notification_prefs(text[]) to authenticated;
 
+-- How many messages the person doing a task can read (the owner's window offers to share them when giving
+-- the task to someone else), and how many you haven't read yet (the number on the task's chat button).
+-- A file that was deleted doesn't count: its line isn't shown any more (nor is it the newest message, below).
+-- (Down here, not with the chat, because it reads `kind` and `file_id`, which the files part adds to task_messages.)
+create or replace function public.task_chat_counts(task uuid)
+returns table (total int, unread int)
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  with me as (
+    select (select auth.uid()) as id, public.task_chat_role(task) as role,
+           (select t.assignee_id from public.tasks t where t.id = task) as doer,
+           coalesce((select r.last_read_at from public.task_chat_reads r
+                     where r.task_id = task and r.user_id = (select auth.uid())), '-infinity'::timestamptz) as read_at
+  )
+  select
+    count(*) filter (where public.task_chat_is_open_to(task, me.doer, m.member_id))::int,
+    count(*) filter (
+      where (me.role = 'owner' or public.task_chat_is_open_to(task, me.id, m.member_id))
+        and m.sender_id is distinct from me.id
+        and m.created_at > me.read_at
+    )::int
+  from me
+  join public.task_messages m on m.task_id = task
+  where me.role is not null
+    and (m.kind <> 'file' or m.file_id is not null);
+$$;
+
+revoke execute on function public.task_chat_counts(uuid) from public, anon;
+grant execute on function public.task_chat_counts(uuid) to authenticated;
+
 -- The newest message in a task's chat that you can read (the owner: any; the member: their own conversation and
 -- the ones shared with them), for the list of chats on the chat page: when, the start of it, and who wrote it.
 -- (Down here, not with the chat, because it reads `kind`, which the files part adds to task_messages.)
@@ -2353,6 +2359,7 @@ as $$
   left join public.profiles p on p.id = m.sender_id
   where me.role is not null
     and (me.role = 'owner' or coalesce(public.task_chat_is_open_to(task, me.id, m.member_id), false))
+    and (m.kind <> 'file' or m.file_id is not null)
   order by m.created_at desc, m.id desc
   limit 1;
 $$;

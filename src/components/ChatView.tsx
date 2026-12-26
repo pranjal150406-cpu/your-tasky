@@ -24,6 +24,7 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type ClipboardEvent as ReactClipboardEvent,
@@ -191,7 +192,12 @@ export default function ChatView<M extends ChatLine>({
   notice,
 }: Props<M>) {
   useScrollLock(); // the page under the chat doesn't scroll
-  const { messages, pending, loading, loadingOlder, more, error, loadOlder, send, retry, discard } = chat;
+  const { pending, loading, loadingOlder, more, error, loadOlder, send, retry, discard } = chat;
+  // A task's chat: a file that was deleted leaves nothing behind (asked by the user 26 Dec 2026).
+  const messages = useMemo(
+    () => (filesAsButton ? chat.messages.filter((m) => !m.file || (m.file.id && m.file.path)) : chat.messages),
+    [chat.messages, filesAsButton],
+  );
   const canDelete = Boolean(onDeleteMessage);
   const opener = useFileOpener();
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -647,7 +653,7 @@ export default function ChatView<M extends ChatLine>({
     bunch = [];
     const sameRun = bunchInRun;
     const tools = toolsOf(m);
-    // The bunch's files that are still there, if you may delete them.
+    // The bunch's files, if you may delete them.
     const deletable =
       asButton && onDeleteFile && canDeleteFile?.(m) ? together.flatMap(({ file: f }) => (f?.id && f.path ? [{ id: f.id, path: f.path, name: f.name }] : [])) : [];
     const deleteLabel = deletable.length > 1 ? `Delete ${deletable.length} files` : 'Delete file';
@@ -879,7 +885,7 @@ export default function ChatView<M extends ChatLine>({
                   Show earlier messages
                 </button>
               )}
-              {!messages.length && !pending.length && !uploads.length && !error && (
+              {!messages.length && !more && !pending.length && !uploads.length && !error && (
                 <div className="chat-empty">
                   <MessageCircle size={30} strokeWidth={1.5} />
                   <p>No messages yet.</p>
@@ -1140,28 +1146,17 @@ function Ticks({ seen }: { seen: boolean }) {
  * a bigger, filled button with their names, until you've looked at them.
  */
 function FilesButton({ files, fresh, time, onOpen }: { files: ChatFile[]; fresh: boolean; time: ReactNode; onOpen: () => void }) {
-  const there = files.filter((f) => f.id && f.path);
-  if (!there.length) {
-    return (
-      <span className="chat-files-line removed">
-        <Paperclip size={14} />
-        <span className="chat-files-what">{files.length === 1 ? files[0].name : `${files.length} files`}</span>
-        <span className="chat-files-go">Removed</span>
-        {time}
-      </span>
-    );
-  }
-  const names = there.map((f) => f.name).join(', ');
+  const names = files.map((f) => f.name).join(', ');
   return (
     <button type="button" className={`chat-files-line ${fresh ? 'fresh' : ''}`} onClick={onOpen} title={`${names}: open Files`}>
       <Paperclip size={fresh ? 18 : 14} />
       {fresh ? (
         <span className="chat-files-what">
-          <strong>{there.length === 1 ? 'New file' : `${there.length} new files`}</strong>
+          <strong>{files.length === 1 ? 'New file' : `${files.length} new files`}</strong>
           <span>{names}</span>
         </span>
       ) : (
-        <span className="chat-files-what">{there.length === 1 ? names : `${there.length} files`}</span>
+        <span className="chat-files-what">{files.length === 1 ? names : `${files.length} files`}</span>
       )}
       <span className="chat-files-go">{fresh ? 'View' : 'Open Files'}</span>
       {time}
