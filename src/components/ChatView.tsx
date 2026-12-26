@@ -871,7 +871,15 @@ export default function ChatView<M extends ChatLine>({
       {bar}
 
       {/* Messages and the box to write in; the Files panel opens over them, on the right. */}
-      <div className={`chat-main ${editing ? 'editing' : ''}`}>
+      <div
+        className={`chat-main ${editing ? 'editing' : ''}`}
+        // A press on the chat beside the open Files panel closes it (asked by the user 26 Dec 2026): it covers part of
+        // the box to write in. Not from a window over the page, nor a files button (that's to open it).
+        onPointerDown={(e) => {
+          const at = e.target as Element;
+          if (filesOpen && e.currentTarget.contains(at) && !at.closest('.chat-files-panel, .chat-files-line, .viewer-overlay')) setFilesOpen(false);
+        }}
+      >
         <div className="chat-body" ref={bodyRef} onScroll={onScroll} aria-live="polite" aria-busy={loading}>
           {loading ? (
             <div className="center"><div className="spinner" /></div>
@@ -1063,6 +1071,7 @@ export default function ChatView<M extends ChatLine>({
                   onPaste={onPaste}
                   onChange={(e) => {
                     setDraft(e.target.value);
+                    setFilesOpen(false); // (it would cover what you write)
                     if (!editing) chat.noteTyping(e.target.value); // "typing…" for the other person
                   }}
                   onKeyDown={(e) => {
