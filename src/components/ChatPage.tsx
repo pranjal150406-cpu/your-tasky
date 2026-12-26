@@ -79,12 +79,12 @@ function Count({ n, className = 'chat-row-count' }: { n: number; className?: str
   );
 }
 
-/** A task chat's newest message, in a small bubble (picked by the user 26 Dec 2026): who wrote it, then what. */
-function LastMessage({ who, text, file }: { who: string; text: string; file: boolean }) {
+/** A chat's newest message, in a small bubble (picked by the user 26 Dec 2026): who wrote it, then what. */
+function LastMessage({ who, text, file }: { who: string | null; text: string; file: boolean }) {
   return (
     <span className="chat-row-said">
       <span className="chat-row-last chat-row-bubble">
-        <span className="chat-row-who">{who}:</span>
+        {who && <span className="chat-row-who">{who}:</span>}
         {file && <Paperclip size={13} strokeWidth={2.2} aria-label="File" />}
         <span className="chat-row-words">{text}</span>
       </span>
@@ -297,16 +297,7 @@ export default function ChatPage(props: Props) {
                           const active = c.id === openDm?.id;
                           const unread = active ? 0 : c.unread;
                           const last = c.last;
-                          const said = last ? (last.kind === 'file' ? `📎 ${last.body}` : last.body) : '';
-                          const preview = !last
-                            ? 'No messages yet'
-                            : last.kind === 'deleted'
-                              ? last.senderId === user.id
-                                ? 'You deleted a message'
-                                : 'A message was deleted'
-                              : last.senderId === user.id
-                                ? `You: ${said}`
-                                : said;
+                          const mine = last?.senderId === user.id;
                           const isOnline = Boolean(c.otherId && online.has(c.otherId));
                           return (
                             <li key={c.id}>
@@ -326,7 +317,14 @@ export default function ChatPage(props: Props) {
                                   <span className="chat-row-title">
                                     <span>{c.otherName}</span>
                                   </span>
-                                  <span className="chat-row-last">{preview}</span>
+                                  {last && last.kind !== 'deleted' ? (
+                                    // (No name on theirs: it's the row's own.)
+                                    <LastMessage who={mine ? 'You' : null} text={last.body} file={last.kind === 'file'} />
+                                  ) : (
+                                    <span className="chat-row-last none">
+                                      {!last ? 'No messages yet' : mine ? 'You deleted a message' : 'A message was deleted'}
+                                    </span>
+                                  )}
                                 </span>
                                 <span className="chat-row-meta">
                                   {last && <time dateTime={last.at}>{whenLabel(last.at)}</time>}

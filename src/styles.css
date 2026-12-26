@@ -5793,11 +5793,12 @@ button.notif-item:hover .notif-check {
   min-width: 0;
 }
 /* The newest message, in a bubble as long as its text, so it stands out from the task's name and team. New ones are
-   filled with the team colour (their text is the page's own colour: white, or dark on dark mode's light cyan). */
+   filled with the team colour, or the people blue on the People tab (their text is the page's own colour: white, or dark on dark mode's light cyan). */
 .chat-row-said {
   display: flex;
 }
 .chat-row-bubble {
+  --bubble: var(--accent);
   display: flex;
   align-items: center;
   gap: 5px;
@@ -5805,7 +5806,7 @@ button.notif-item:hover .notif-check {
   margin: 2px 0;
   padding: 4px 10px;
   border-radius: 4px 12px 12px 12px;
-  background: color-mix(in srgb, var(--accent) 13%, var(--surface));
+  background: color-mix(in srgb, var(--bubble) 13%, var(--surface));
   color: var(--text);
   font-size: 13px;
 }
@@ -5815,7 +5816,7 @@ button.notif-item:hover .notif-check {
 }
 .chat-row-who {
   flex-shrink: 0;
-  color: var(--accent);
+  color: var(--bubble);
   font-weight: 650;
 }
 .chat-row-words {
@@ -5823,11 +5824,14 @@ button.notif-item:hover .notif-check {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.chat-row.person .chat-row-bubble {
+  --bubble: var(--people-blue);
+}
 .chat-row.active .chat-row-bubble {
   background: var(--surface); /* (the open chat's row is tinted already) */
 }
 .chat-row.unread .chat-row-bubble {
-  background: var(--accent);
+  background: var(--bubble);
 }
 .chat-row.unread .chat-row-bubble,
 .chat-row.unread .chat-row-bubble > * {
