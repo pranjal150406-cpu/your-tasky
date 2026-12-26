@@ -8,7 +8,7 @@ import { dropDeviceHere } from './push';
 import { newId, read, remove, write } from './storage';
 import { supabase } from './supabase';
 
-export type AuthErrorCode = 'no_account' | 'wrong_password' | 'email_taken' | 'email_not_confirmed';
+export type AuthErrorCode = 'no_account' | 'wrong_password' | 'email_taken' | 'email_not_confirmed' | 'logged_out';
 
 export class AuthError extends Error {
   constructor(
@@ -225,6 +225,9 @@ function fromSupabaseUser(u: SupabaseUser): User {
   };
 }
 
+/** The login has ended on the server (it ran out, "Log out everywhere", the account was deleted). */
+const LOGGED_OUT_CODES = ['session_not_found', 'session_expired', 'refresh_token_not_found', 'bad_jwt', 'no_authorization', 'user_not_found'];
+
 /** Turns Supabase's error codes into friendly messages. */
 function friendlyError(err: { code?: string; message: string; name?: string }): AuthError {
   switch (err.code) {
@@ -259,6 +262,9 @@ function friendlyError(err: { code?: string; message: string; name?: string }): 
       return new AuthError('Guest access is turned off right now. Please sign up or log in instead.');
     case 'reauthentication_needed':
       return new AuthError('For safety, please log out and in again, then change your password.');
+  }
+  if (err.name === 'AuthSessionMissingError' || LOGGED_OUT_CODES.includes(err.code ?? '')) {
+    return new AuthError('You’re not logged in any more. Please log in again.', 'logged_out');
   }
   if (err.name === 'AuthRetryableFetchError') {
     return new AuthError('Can’t reach the server. Check your internet connection and try again.');

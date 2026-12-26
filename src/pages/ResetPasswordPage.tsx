@@ -6,6 +6,7 @@ import FieldMessage from '../components/FieldMessage';
 import PasswordInput from '../components/PasswordInput';
 import PasswordStrength from '../components/PasswordStrength';
 import { useAuth } from '../context/AuthContext';
+import { AuthError } from '../services/auth';
 import { clearRedirectError, getRedirectError } from '../services/supabase';
 import { hasFinePointer, shake } from '../utils/dom';
 import { getPendingInvite } from '../utils/pendingInvite';
@@ -18,8 +19,8 @@ import { getPendingInvite } from '../utils/pendingInvite';
 export default function ResetPasswordPage() {
   const { user, passwordRecovery, updatePassword } = useAuth();
   const navigate = useNavigate();
-  /** Set when the link itself failed (expired or already used). */
-  const [linkError] = useState(getRedirectError);
+  /** Set when the link itself failed (expired or already used), or the login it gave has ended. */
+  const [linkError, setLinkError] = useState(getRedirectError);
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [touched, setTouched] = useState({ password: false, confirm: false });
@@ -62,6 +63,7 @@ export default function ResetPasswordPage() {
       await updatePassword(password);
       setDone(true);
     } catch (err) {
+      if (err instanceof AuthError && err.code === 'logged_out') setLinkError(err.message); // they need a new link
       setError(err instanceof Error ? err.message : 'Something went wrong.');
       setErrorKey((k) => k + 1);
     }
