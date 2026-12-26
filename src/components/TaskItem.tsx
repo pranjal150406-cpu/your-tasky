@@ -11,6 +11,8 @@ interface Props {
   task: Task;
   /** Current time (refreshed every minute), so a task turns overdue live. */
   now?: Date;
+  /** On the Today list: every task there is due today, so no glow and no date pill (asked by the user 26 Dec 2026). */
+  onToday?: boolean;
   onToggle: () => void;
   onEdit: () => void;
   onDelete: () => void;
@@ -24,11 +26,11 @@ interface Props {
   remindersPanel?: (button: HTMLButtonElement | null) => ReactNode;
 }
 
-export default function TaskItem({ task, now, onToggle, onEdit, onDelete, flash = 0, reminders, onReminders, remindersPanel }: Props) {
+export default function TaskItem({ task, now, onToday = false, onToggle, onEdit, onDelete, flash = 0, reminders, onReminders, remindersPanel }: Props) {
   const done = task.status === 'done';
   const overdue = isOverdue(task, now);
   // Due today: the card glows in its priority's colour; tomorrow: softer (like Team cards; late and done cards have their own looks).
-  const soon = done || overdue || !task.dueDate ? null : dayFromToday(task.dueDate, now);
+  const soon = onToday || done || overdue || !task.dueDate ? null : dayFromToday(task.dueDate, now);
   const ref = useFlashCard<HTMLLIElement>(flash);
   const bell = useRef<HTMLButtonElement>(null);
   const next = done ? null : nextReminder(reminders, (now ?? new Date()).getTime());

@@ -1207,6 +1207,7 @@ export default function TasksPage({ user }: { user: User }) {
                       key={task.id}
                       now={now}
                       task={task}
+                      onToday={view === 'today'}
                       onToggle={() => setDone(task, task.status !== 'done')}
                       onEdit={() => setModalTask(task)}
                       onDelete={() => handleDelete(task)}

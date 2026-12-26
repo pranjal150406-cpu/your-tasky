@@ -3117,7 +3117,7 @@ kbd {
 /* The glow says the priority, like the card's edge and lines (--task-line: red, amber or teal; asked by the user
    25 Dec 2026), and how soon it's due sets how strong it is: due today strong, due tomorrow softer, later ones stay
    plain (late, handed-in and done cards have their own looks: dueSoon() in utils/teamTasks.ts, and TaskItem). Team
-   and Personal cards, also on the Today list. The glow fades out to the right (the card's own colour shows through,
+   and Personal cards, but not on the Today list, where every card would glow (onToday in TaskItem). The glow fades out to the right (the card's own colour shows through,
    also when it flashes). The due date becomes a pill: orange today, gold tomorrow, whatever the priority. */
 .task.due-today {
   background-image: linear-gradient(100deg, color-mix(in srgb, var(--task-line) 20%, transparent), transparent 60%);
