@@ -3,6 +3,7 @@
    white cards, and a violet→magenta→pink brand gradient. */
 :root {
   --font: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --count-red: #d92b4e; /* every "new" number: white on this red, in both modes and in the sidebar */
   --radius-sm: 6px;
   --radius: 12px;
   --radius-lg: 18px;
@@ -3844,7 +3845,7 @@ kbd {
   height: 18px;
   padding: 0 5px;
   border-radius: 999px;
-  background: var(--red);
+  background: var(--count-red);
   color: #ffffff;
   font-size: 11px;
   font-weight: 700;
@@ -4020,7 +4021,7 @@ kbd {
   height: 19px;
   padding: 0 5px;
   border-radius: 999px;
-  background: var(--red);
+  background: var(--count-red);
   color: #ffffff;
   font-size: 11px;
   font-weight: 700;
@@ -5412,7 +5413,7 @@ button.chat-file:hover {
   height: 18px;
   padding: 0 5px;
   border-radius: 999px;
-  background: #ff3d63;
+  background: var(--count-red);
   color: #ffffff;
   font-size: 11px;
   font-weight: 700;
@@ -5758,7 +5759,7 @@ button.notif-item:hover .notif-check {
 /* "Chats" in the sidebar: the number of new messages, in red like the chat numbers. */
 .nav-count-chat,
 .nav-item.active .nav-count-chat {
-  background: var(--red);
+  background: var(--count-red);
   color: #ffffff;
 }
 
@@ -5819,7 +5820,7 @@ button.notif-item:hover .notif-check {
   height: 17px;
   padding: 0 5px;
   border-radius: 999px;
-  background: var(--red);
+  background: var(--count-red);
   color: #ffffff;
   font-size: 10.5px;
   font-weight: 700;
