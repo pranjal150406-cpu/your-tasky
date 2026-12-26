@@ -8,6 +8,7 @@ import PasswordStrength from '../components/PasswordStrength';
 import { useAuth } from '../context/AuthContext';
 import { clearRedirectError, getRedirectError } from '../services/supabase';
 import { hasFinePointer, shake } from '../utils/dom';
+import { getPendingInvite } from '../utils/pendingInvite';
 
 /**
  * Step 2 of resetting a password: the page the emailed link opens.
@@ -116,6 +117,8 @@ export default function ResetPasswordPage() {
   }
 
   if (done) {
+    // Forgot it on the way into a team: on to the invite (it forgets itself once they're there).
+    const invite = getPendingInvite();
     return (
       <AuthLayout>
         <div className="auth-card">
@@ -126,8 +129,8 @@ export default function ResetPasswordPage() {
             <h2>Password updated!</h2>
             <p className="muted">Use your new password the next time you log in.</p>
           </div>
-          <button type="button" className="btn btn-primary btn-block auth-submit" onClick={() => navigate('/', { replace: true })}>
-            Go to my tasks
+          <button type="button" className="btn btn-primary btn-block auth-submit" onClick={() => navigate(invite ? `/join/${invite.code}` : '/', { replace: true })}>
+            {!invite ? 'Go to my tasks' : invite.teamName ? `Continue to “${invite.teamName}”` : 'Continue to the invite'}
             <ArrowRight size={16} className="btn-arrow" />
           </button>
         </div>
