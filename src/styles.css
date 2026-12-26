@@ -3289,6 +3289,49 @@ kbd {
     flex: 1;
   }
 }
+/* Phones, every task card: the text gets its whole width, and the buttons a row of their own under it, on the right.
+   (The member's Start / Submit shares that row with 💬.) */
+@container (max-width: 560px) {
+  .task {
+    flex-wrap: wrap;
+    row-gap: 8px;
+    padding-bottom: 10px;
+  }
+  .task .task-body {
+    flex: 1 1 calc(100% - 34px);
+  }
+  .task > .chat-btn,
+  .task > .task-actions {
+    margin-left: auto;
+  }
+  .team-task .task-steps {
+    order: 1;
+  }
+  .team-task .task-steps:last-child {
+    flex: 1 1 0;
+  }
+  .task > .chat-btn {
+    order: 2;
+  }
+  .task > .task-actions {
+    order: 3;
+  }
+  .task > .chat-btn ~ .task-actions {
+    margin-left: 0;
+  }
+  .task .reminder-popover {
+    top: calc(100% - 6px); /* under the ⏰, which is at the bottom here */
+  }
+}
+/* The smallest phones: Send back and Mark done fit side by side. */
+@container (max-width: 330px) {
+  .team-task .task-steps:not(:last-child) {
+    padding-left: 0;
+  }
+  .team-task .task-steps:not(:last-child) .btn {
+    padding: 0 6px;
+  }
+}
 
 /* The tasks card on a team page, "Given to me" and "Tasks I gave". */
 .team-tasks .people-head {
