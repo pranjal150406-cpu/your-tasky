@@ -114,7 +114,7 @@ export interface DmFile extends StoredFile {
 
 /** The file a chat line is about ("Ann added report.pdf"). */
 export interface ChatFile {
-  /** null once the file was removed (the line stays). */
+  /** null once the file was removed (then the line isn't shown). */
   id: string | null;
   path: string | null;
   name: string;

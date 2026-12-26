@@ -163,7 +163,7 @@ interface FileRow {
 }
 
 function cloudDms(client: Client) {
-  /** Removes a file you sent: from Storage first, then the database forgets it (its line stays, marked removed). */
+  /** Removes a file you sent: from Storage first, then the database forgets it (its line isn't shown any more). */
   async function removeFile(file: Pick<DmFile, 'id' | 'path'>): Promise<void> {
     await taskFileService!.unstore(file.path);
     const { error } = await client.rpc('remove_dm_file', { file: file.id });

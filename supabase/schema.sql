@@ -2812,7 +2812,7 @@ end;
 $$;
 
 -- How many messages in your chat you haven't read (the other person's, since you last read it; not ones they
--- deleted).
+-- deleted, nor files that were removed: their line isn't shown).
 create or replace function public.dm_unread(chat uuid)
 returns int
 language sql
@@ -2825,6 +2825,7 @@ as $$
   where m.chat_id = chat
     and m.sender_id is distinct from (select auth.uid())
     and m.deleted_at is null
+    and (m.kind <> 'file' or m.file_id is not null)
     and m.created_at > coalesce(
       (select r.last_read_at from public.dm_reads r where r.chat_id = chat and r.user_id = (select auth.uid())),
       '-infinity'::timestamptz);
@@ -2956,6 +2957,7 @@ as $$
     select m.created_at, m.body, m.kind, m.sender_id, m.deleted_at
     from public.dm_messages m
     where m.chat_id = c.id and public.dm_shown(m.id, m.chat_id, m.created_at)
+      and (m.kind <> 'file' or m.file_id is not null or m.deleted_at is not null) -- (not a removed file's)
     order by m.created_at desc, m.id desc
     limit 1
   ) l on true

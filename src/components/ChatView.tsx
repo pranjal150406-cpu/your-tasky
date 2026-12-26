@@ -193,11 +193,8 @@ export default function ChatView<M extends ChatLine>({
 }: Props<M>) {
   useScrollLock(); // the page under the chat doesn't scroll
   const { pending, loading, loadingOlder, more, error, loadOlder, send, retry, discard } = chat;
-  // A task's chat: a file that was deleted leaves nothing behind (asked by the user 26 Dec 2026).
-  const messages = useMemo(
-    () => (filesAsButton ? chat.messages.filter((m) => !m.file || (m.file.id && m.file.path)) : chat.messages),
-    [chat.messages, filesAsButton],
-  );
+  // A file that was deleted leaves nothing behind (asked by the user 26 Dec 2026).
+  const messages = useMemo(() => chat.messages.filter((m) => !m.file || (m.file.id && m.file.path)), [chat.messages]);
   const canDelete = Boolean(onDeleteMessage);
   const opener = useFileOpener();
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -1165,20 +1162,9 @@ function FilesButton({ files, fresh, time, onOpen }: { files: ChatFile[]; fresh:
   );
 }
 
-/** A file in the chat ("Ann added report.pdf"): press it to open it (or download it); "Removed" once it's gone. */
+/** A file in the chat ("Ann added report.pdf"): press it to open it (or download it). */
 function ChatFileCard({ file, onOpen }: { file: ChatFile; onOpen: (f: { path: string; name: string; mime: string | null; size: number | null }) => void }) {
-  if (!file.id || !file.path) {
-    return (
-      <span className="chat-file removed">
-        <FileIcon mime={file.mime} name={file.name} size={20} />
-        <span className="chat-file-text">
-          <span className="chat-file-name">{file.name}</span>
-          <span className="chat-file-size">Removed</span>
-        </span>
-      </span>
-    );
-  }
-  const path = file.path;
+  const path = file.path!; // (one that's gone isn't shown)
   return (
     <button
       type="button"

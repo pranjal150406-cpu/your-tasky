@@ -160,7 +160,7 @@ function cloudTaskFiles(client: Client) {
       return row ? { messageId: row.message_id, createdAt: new Date(row.created_at).toISOString() } : null;
     },
 
-    /** Removes a file: from Storage first, then the database forgets it (a chat line of it stays, marked removed). */
+    /** Removes a file: from Storage first, then the database forgets it (its line in the chat isn't shown any more). */
     async remove(file: Pick<TaskFile, 'id' | 'path'>): Promise<void> {
       await unstore(file.path);
       const forget = await client.rpc('remove_task_file', { file: file.id });
