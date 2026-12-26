@@ -1,4 +1,5 @@
 import { ChevronRight, ClipboardCheck, Crown, Link2, Pencil, Plus, UsersRound, type LucideIcon } from 'lucide-react';
+import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import type { Team, User } from '../types';
 import Avatar, { initials } from './Avatar';
@@ -13,14 +14,17 @@ interface Props {
   user: User;
   /** null while loading. */
   teams: Team[] | null;
+  /** What needs you (TeamWaiting), above your teams. */
+  waiting: ReactNode;
   onNewTeam: () => void;
   onEditName: () => void;
 }
 
-/** Team mode's start page (/team): your teams, or how it works and a button to make the first one. */
-export default function TeamHome({ user, teams, onNewTeam, onEditName }: Props) {
+/** Team mode's start page (/team): what's waiting for you and your teams, or how it works and a button to make the first one. */
+export default function TeamHome({ user, teams, waiting, onNewTeam, onEditName }: Props) {
   return (
     <div className="team-home">
+      {teams !== null && teams.length > 0 && waiting}
       {teams === null ? (
         <div className="center"><div className="spinner" /></div>
       ) : teams.length === 0 ? (

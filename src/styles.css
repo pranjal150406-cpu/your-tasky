@@ -2543,6 +2543,163 @@ kbd {
 .team-card-title svg {
   color: var(--accent);
 }
+/* The top of the Overview: four boxes that count what needs you, and the most urgent, each with its button.
+   Gold: hand-ins to check; red: overdue; orange: due today; teal: messages. */
+.wait-check { --k: #eab308; --k-soft: #fff1c9; --k-text: #8a6500; --k-on: #3b2a00; }
+.wait-late { --k: #d92b4e; --k-soft: #ffe9ee; --k-text: var(--red-text); --k-on: #ffffff; }
+.wait-today { --k: #f59e0b; --k-soft: #ffeedd; --k-text: var(--amber-text); --k-on: #3b2300; }
+.wait-chat { --k: #0b7fa0; --k-soft: #e0f1f6; --k-text: var(--accent-hover); --k-on: #ffffff; }
+[data-theme='dark'] .wait-check { --k-soft: rgba(234, 179, 8, 0.2); --k-text: #fde047; }
+[data-theme='dark'] .wait-late { --k-soft: rgba(217, 43, 78, 0.24); }
+[data-theme='dark'] .wait-today { --k-soft: rgba(245, 158, 11, 0.18); }
+[data-theme='dark'] .wait-chat { --k-soft: rgba(11, 127, 160, 0.28); }
+.wait-boxes {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+.wait-box {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 14px;
+  border: 1px solid color-mix(in srgb, var(--k) 45%, var(--border));
+  border-radius: var(--radius);
+  background: linear-gradient(135deg, var(--k-soft), transparent 85%), var(--surface);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: box-shadow 0.15s, border-color 0.15s;
+}
+.wait-box:hover:not(:disabled) {
+  border-color: var(--k);
+  box-shadow: var(--shadow);
+}
+.wait-box[aria-pressed='true'] {
+  border-color: var(--k);
+  box-shadow: 0 0 0 2px var(--k);
+}
+.wait-box:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+.wait-box > strong {
+  color: var(--k-text);
+  font-size: 26px;
+  line-height: 1;
+}
+.wait-label {
+  grid-column: 1 / -1;
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+/* Nothing of this kind: quiet. */
+.wait-box:disabled {
+  border-color: var(--border);
+  background: var(--surface);
+  cursor: default;
+}
+.wait-box:disabled > strong {
+  color: var(--text-subtle);
+}
+.wait-box:disabled > .wait-icon {
+  background: var(--gray-soft);
+  color: var(--text-subtle);
+}
+.wait-icon {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-md);
+  background: var(--k);
+  color: var(--k-on);
+}
+.wait-card .team-card-title {
+  min-height: 32px;
+  margin-bottom: 10px;
+}
+.wait-clear {
+  margin-left: auto;
+}
+.wait-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.wait-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--k);
+  border-radius: var(--radius);
+  background: linear-gradient(100deg, var(--k-soft), transparent 55%);
+}
+.wait-row .wait-icon {
+  width: 30px;
+  height: 30px;
+}
+.wait-row .btn {
+  flex-shrink: 0;
+}
+.wait-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.wait-text > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wait-text > strong {
+  font-weight: 600;
+}
+.wait-text > span {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+.wait-more {
+  margin-top: 12px;
+}
+.wait-none {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  padding: 14px 18px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text-muted);
+  font-weight: 600;
+}
+.wait-none svg {
+  color: var(--green-text);
+}
+@container (max-width: 560px) {
+  .wait-boxes {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  /* The whole width for the words: up to two lines. */
+  .wait-text > span {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+  }
+}
 /* The little number next to "People" / "Your teams". */
 .team-count {
   min-width: 22px;

@@ -16,6 +16,7 @@ import TaskFiles from '../components/TaskFiles';
 import TaskItem from '../components/TaskItem';
 import TaskModal, { type GiveChoice } from '../components/TaskModal';
 import TeamHome from '../components/TeamHome';
+import TeamWaiting from '../components/TeamWaiting';
 import TeamTaskDetails from '../components/TeamTaskDetails';
 import TeamTaskList from '../components/TeamTaskList';
 import TeamMembersPage from '../components/TeamMembersPage';
@@ -1087,7 +1088,27 @@ export default function TasksPage({ user }: { user: User }) {
                 </div>
               )}
               {!teamId && !listPage ? (
-                <TeamHome user={user} teams={teams} onNewTeam={() => setNewTeamOpen(true)} onEditName={() => navigate('/team/settings')} />
+                <TeamHome
+                  user={user}
+                  teams={teams}
+                  waiting={
+                    <TeamWaiting
+                      user={user}
+                      tasks={teamTasks}
+                      chats={chatDeletes.chats}
+                      now={now}
+                      // To the team's page, where the card has the buttons (like pressing its notification).
+                      onTask={(t) => {
+                        navigate(`/team/${t.teamId}`);
+                        pointAt(t.id);
+                      }}
+                      onTaskChat={openChat}
+                      onChat={(c) => openDm(c.id)}
+                    />
+                  }
+                  onNewTeam={() => setNewTeamOpen(true)}
+                  onEditName={() => navigate('/team/settings')}
+                />
               ) : !teams ? (
                 <div className="center"><div className="spinner" /></div>
               ) : listPage && !teams.length ? (
