@@ -108,11 +108,16 @@ function useSavedChoice<V>(load: () => Promise<V>, save: (next: V) => Promise<V>
   const [tries, setTries] = useState(0);
   const queue = useRef<Promise<unknown>>(Promise.resolve()); // saves go one after the other, in order
   const latest = useRef(0);
+  const inDatabase = useRef<V | null>(null); // what it had when we last heard
 
   useEffect(() => {
     let gone = false;
     load().then(
-      (v) => !gone && setValue(v),
+      (v) => {
+        if (gone) return;
+        inDatabase.current = v;
+        setValue(v);
+      },
       (err: unknown) => {
         if (gone) return;
         if (isMissing(err)) setMissing(true);
@@ -135,12 +140,23 @@ function useSavedChoice<V>(load: () => Promise<V>, save: (next: V) => Promise<V>
     const id = ++latest.current;
     queue.current = queue.current.then(() =>
       save(next).then(
-        (saved) => id === latest.current && setValue(saved),
+        (saved) => {
+          inDatabase.current = saved;
+          if (id === latest.current) setValue(saved);
+        },
         (err: unknown) => {
           if (id !== latest.current) return;
           setError(`Not saved: ${errorText(err)}`);
-          // Back to what the database has.
-          return load().then(setValue, () => undefined);
+          // Back to what the database had, at once (with no connection it can't be asked: Settings review #4), then what
+          // it has now (the save may have arrived, with only its answer lost).
+          setValue(inDatabase.current);
+          return load().then(
+            (v) => {
+              inDatabase.current = v;
+              if (id === latest.current) setValue(v);
+            },
+            () => undefined,
+          );
         },
       ),
     );
