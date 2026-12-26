@@ -227,7 +227,7 @@ Give tasks to friends, they do them, you check them. Planned together on 14 Dec 
 - ✅ Custom email sending set up with Gmail (15 Dec 2026); move to Brevo / Resend before a real public launch (Gmail is meant for personal mail, ~500 emails a day)
 - Turn "Confirm email" back on
 - Error monitoring and basic analytics
-- Privacy policy & terms (then publish the Google sign-in app so anyone can use it, not just test users)
+- 🟡 Privacy policy & terms: `/privacy` and `/terms`, written from what the app really does (26 Dec 2026). Still to add: the contact email in `src/legal.ts` (then publish the Google sign-in app so anyone can use it, not just test users)
 - **Admin panel** at `/admin`, only for the owner: user & task counts, sign-ups over time, list of users, delete/help an account
   - Locked by the database itself (admin role + security rules), not just a hidden page
   - Account actions run in a small server function, so the Supabase service key never ships in the website

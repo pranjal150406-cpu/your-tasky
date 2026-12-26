@@ -5,8 +5,8 @@ import ThemeToggle from '../components/ThemeToggle';
 import { APP_NAME } from '../constants';
 import { LEGAL } from '../legal';
 
-/** An email address you can press; plain while it's still to be filled in (src/legal.ts). */
-const contact = LEGAL.contact.includes('@') ? <a href={`mailto:${LEGAL.contact}`}>{LEGAL.contact}</a> : <strong>{LEGAL.contact}</strong>;
+/** The address to write to, one you can press; null while there isn't one (src/legal.ts). */
+const contact = LEGAL.contact ? <a href={`mailto:${LEGAL.contact}`}>{LEGAL.contact}</a> : null;
 
 function Part({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -68,7 +68,7 @@ function Privacy() {
 
       <Part title="Who runs it">
         <p>
-          {APP_NAME} is run by {LEGAL.runBy}. For anything about your data, write to {contact}.
+          {APP_NAME} is run by {LEGAL.runBy}.{contact && <> For anything about your data, write to {contact}.</>}
         </p>
       </Part>
 
@@ -128,13 +128,14 @@ function Privacy() {
           <li><b>Stays, without your account:</b> tasks a team’s owner gave you and the files you added to them stay with the team. Messages and files you sent in personal chats stay with the people you sent them to. Once both of you have deleted your accounts, that chat is erased.</li>
           <li>Your name can stay in other people’s older notifications until those go.</li>
         </ul>
-        <p>Want one of those gone too? Delete it yourself before you delete your account, or write to us.</p>
+        <p>Want one of those gone too? Delete it yourself before you delete your account{contact && ', or write to us'}.</p>
       </Part>
 
       <Part title="Your choices">
         <ul>
           <li>Change your name, notifications and “Show when I’ve read messages” in Settings.</li>
-          <li>Ask us for a copy of your data, to correct it, or to delete it: {contact}. The law where you live may give you more rights.</li>
+          {contact && <li>Ask us for a copy of your data, to correct it, or to delete it: {contact}.</li>}
+          <li>The law where you live may give you more rights.</li>
         </ul>
       </Part>
 
@@ -216,7 +217,7 @@ function Terms() {
 
       <Part title="The small print">
         <p>These terms follow the laws of {LEGAL.country}. If they change, the date at the top changes too, and we’ll tell you first about anything important.</p>
-        <p>Questions? Write to {contact}.</p>
+        {contact && <p>Questions? Write to {contact}.</p>}
       </Part>
     </>
   );
