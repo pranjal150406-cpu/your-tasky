@@ -5335,9 +5335,13 @@ button.chat-file:hover {
   overflow-y: auto;
   overscroll-behavior: contain;
 }
+/* Each one is a box of its own, with room between them: touching, their round corners left notches at the edges. */
 .notif-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
   margin: 0;
-  padding: 6px;
+  padding: 10px;
   list-style: none;
 }
 .notif-item {
@@ -5407,7 +5411,6 @@ button.notif-item:focus-visible {
 }
 /* The newest hand-in of a task that waits for your check: a box with "Check it", until you've checked it. */
 .notif-item.waiting {
-  margin: 3px 0;
   background: color-mix(in srgb, var(--accent) 10%, var(--surface));
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent);
 }
