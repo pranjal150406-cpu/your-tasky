@@ -291,6 +291,13 @@ button {
   color: var(--text);
   background: var(--surface-hover);
 }
+.btn-danger {
+  background: var(--red);
+  color: var(--surface);
+}
+.btn-danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--red) 86%, #000);
+}
 .btn-danger-ghost {
   color: var(--red);
 }
@@ -4884,8 +4891,48 @@ textarea.chat-input {
 .file-row + .file-row {
   border-top: 1px solid var(--border);
 }
-.file-row.removing {
+/* Selecting files to delete: tick boxes on the rows, and All, Delete, Cancel in place of the heading. */
+.task-files-head[hidden] {
+  display: none;
+}
+.task-files-head > .label {
+  margin-right: auto;
+}
+.files-select-all,
+.file-row.picking {
+  cursor: pointer;
+}
+.files-select-all {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-right: auto;
+  padding: 6px 0 6px 13px;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.files-select-all input,
+.file-row.picking input {
+  flex-shrink: 0;
+  width: 17px;
+  height: 17px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: inherit;
+}
+.file-row.picking:hover {
+  background: var(--surface-hover);
+}
+.file-row.picking:has(:checked) {
+  background: var(--accent-soft);
+}
+.file-row.picking.off {
   opacity: 0.5;
+  cursor: default;
+}
+.file-list > li + li > .file-row.picking {
+  border-top: 1px solid var(--border);
 }
 .file-row.failed {
   background: var(--red-soft);
@@ -5147,13 +5194,6 @@ button.chat-files-line:hover {
   flex-shrink: 0;
   margin: 0;
   padding: 0;
-}
-.chat-files-line.removed {
-  border-style: dashed;
-  opacity: 0.7;
-}
-.chat-files-line.removed .chat-files-what {
-  text-decoration: line-through;
 }
 .chat-files-line.fresh {
   gap: 10px;

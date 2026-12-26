@@ -1,5 +1,6 @@
-import { Download, Link2, Paperclip, RotateCw, Trash2, X } from 'lucide-react';
-import { useRef, useState, type DragEvent, type ReactNode, type RefObject } from 'react';
+import { Download, Link2, ListChecks, Paperclip, RotateCw, Trash2, X } from 'lucide-react';
+import { useEffect, useId, useRef, useState, type DragEvent, type ReactNode, type RefObject } from 'react';
+import { useBackCloses } from '../hooks/useBackCloses';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import { useDmFiles, useTaskFiles, useUploads } from '../hooks/useTaskFiles';
 import { addFiles, cancelUpload, dmTarget, retryUpload, type Upload } from '../services/fileUploads';
@@ -7,6 +8,7 @@ import type { DmChat, StoredFile, TaskFile, TeamTask, User } from '../types';
 import { formatDateTime } from '../utils/dates';
 import { FILE_ACCEPT, FILE_TYPES_TEXT, fileProblem, formatSize, previewOf } from '../utils/files';
 import { linksIn } from '../utils/links';
+import ConfirmWindow from './ConfirmWindow';
 import { downloadFile, FileIcon, useFileOpener } from './FileViewer';
 
 const firstName = (name: string) => name.trim().split(/\s+/)[0] || name;
@@ -132,8 +134,8 @@ interface PanelProps<F extends StoredFile> {
   full: boolean;
   fullTitle: string;
   onAdd: (files: File[]) => void;
-  /** The question before removing one. */
-  confirmText: (file: F) => string;
+  /** What deleting these means, in the question before it (under their names). */
+  confirmText: (files: F[]) => string;
   /** Something to add after a file's size and date. */
   note?: (file: F) => ReactNode;
   /** In the chat's panel: an ✕ that closes it. */
@@ -161,7 +163,33 @@ function FilesPanel<F extends StoredFile>({ id, userId, list, uploads, canAdd, f
   const { files, error, setError, remove } = list;
   const opener = useFileOpener();
   const inputRef = useRef<HTMLInputElement>(null);
-  const [removing, setRemoving] = useState<string | null>(null);
+  // Selecting several to delete (asked by the user 26 Dec 2026): in which part of the list ('' when it isn't in parts),
+  // and the ones ticked. Null: not selecting.
+  const [picking, setPicking] = useState<{ part: string; ids: ReadonlySet<string> } | null>(null);
+  // The question before deleting, about these; the ones already gone when it's tried again after a failure.
+  const [asking, setAsking] = useState<F[] | null>(null);
+  const gone = useRef(new Set<string>());
+  const closeAsking = useRef<(() => boolean) | null>(null);
+  const sectionRef = useRef<HTMLElement>(null);
+  useBackCloses(`deleteFiles${useId()}`, asking !== null, () => {
+    if (closeAsking.current) return closeAsking.current();
+    setAsking(null);
+    return true;
+  });
+  // Esc closes the question, or stops selecting: not the window or the chat these files are in.
+  useEffect(() => {
+    if (!asking && !picking) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      const top = [...document.querySelectorAll('.modal-overlay')].at(-1);
+      if (!asking && top && !top.contains(sectionRef.current)) return; // a window over them has it
+      e.stopPropagation();
+      if (asking) closeAsking.current?.();
+      else setPicking(null);
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [asking, picking]);
   const touch = useMediaQuery(TOUCH);
   const add = (picked: File[]) => {
     setError('');
@@ -169,18 +197,78 @@ function FilesPanel<F extends StoredFile>({ id, userId, list, uploads, canAdd, f
   };
   const drop = useFileDrop(canAdd, add);
 
-  async function removeFile(file: F) {
-    if (!window.confirm(confirmText(file))) return;
+  function ask(which: F[]) {
     setError('');
-    setRemoving(file.id);
-    try {
-      await remove(file);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'The file couldn’t be removed.');
-    } finally {
-      setRemoving(null);
-    }
+    gone.current.clear();
+    setAsking(which);
   }
+  /** A few at a time. If one can't be deleted the window says why, and Delete tries only what's left. */
+  async function removeAsked() {
+    const left = (asking ?? []).filter((f) => !gone.current.has(f.id));
+    let failed: unknown = null;
+    for (let i = 0; i < left.length; i += 4) {
+      const done = await Promise.allSettled(left.slice(i, i + 4).map((f) => remove(f).then(() => gone.current.add(f.id))));
+      failed ??= done.find((d) => d.status === 'rejected')?.reason ?? null;
+    }
+    if (failed) throw failed;
+    setPicking(null);
+  }
+
+  /** "Select", next to Add files: only where there are at least two you may delete. */
+  const selectButton = (part: string, list: F[]) =>
+    list.filter((f) => f.canRemove).length > 1 && (
+      <button type="button" className="btn btn-ghost btn-sm" onClick={() => setPicking({ part, ids: new Set() })} title="Select files to delete">
+        <ListChecks size={14} />
+        <span>Select</span>
+      </button>
+    );
+  /** While selecting, in place of the heading: all or none, Delete, Cancel. */
+  const selectBar = (part: string, list: F[]) => {
+    const can = list.filter((f) => f.canRemove);
+    const ticked = can.filter((f) => picking?.ids.has(f.id));
+    const all = can.length > 0 && ticked.length === can.length;
+    return (
+      <div className="task-files-head files-select-bar">
+        <label className="files-select-all">
+          <input
+            type="checkbox"
+            autoFocus
+            checked={all}
+            ref={(el) => {
+              if (el) el.indeterminate = ticked.length > 0 && !all;
+            }}
+            onChange={() => setPicking({ part, ids: new Set(all ? [] : can.map((f) => f.id)) })}
+          />
+          <span>Select all</span>
+        </label>
+        <button type="button" className="btn btn-danger btn-sm" onClick={() => ask(ticked)} disabled={!ticked.length}>
+          <Trash2 size={14} />
+          <span>Delete{ticked.length ? ` ${ticked.length}` : ''}</span>
+        </button>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={() => setPicking(null)}>
+          Cancel
+        </button>
+      </div>
+    );
+  };
+  const question = asking && (
+    <ConfirmWindow
+      icon={<Trash2 size={18} />}
+      title={asking.length > 1 ? `Delete ${asking.length} files?` : 'Delete this file?'}
+      confirmLabel="Delete"
+      confirmIcon={<Trash2 size={16} />}
+      onConfirm={removeAsked}
+      onClose={() => setAsking(null)}
+      closeRef={closeAsking}
+    >
+      <ul className="delete-files">
+        {asking.map((f) => (
+          <li key={f.id}>{f.name}</li>
+        ))}
+      </ul>
+      {confirmText(asking)}
+    </ConfirmWindow>
+  );
 
   function download(file: F) {
     setError('');
@@ -189,8 +277,33 @@ function FilesPanel<F extends StoredFile>({ id, userId, list, uploads, canAdd, f
 
   const count = files?.length ?? 0;
 
+  // While selecting: the whole row is its tick box (someone else's file can't be ticked).
+  const pickRow = (f: F, part: string) => (
+    <li key={f.id}>
+      <label className={`file-row picking ${f.canRemove ? '' : 'off'}`} title={f.canRemove ? undefined : 'Only the person who added it can delete it'}>
+        <input
+          type="checkbox"
+          checked={Boolean(picking?.ids.has(f.id))}
+          disabled={!f.canRemove}
+          onChange={(e) => {
+            const ids = new Set(picking?.ids);
+            if (e.target.checked) ids.add(f.id);
+            else ids.delete(f.id);
+            setPicking({ part, ids });
+          }}
+        />
+        <FileIcon mime={f.mime} name={f.name} />
+        <span className="file-main">
+          <span className="file-name-text">{f.name}</span>
+          <span className="file-meta">
+            {f.uploadedBy === userId ? 'You' : f.uploaderName} · {formatSize(f.size)}
+          </span>
+        </span>
+      </label>
+    </li>
+  );
   const row = (f: F) => (
-      <li key={f.id} className={`file-row ${removing === f.id ? 'removing' : ''}`}>
+      <li key={f.id} className="file-row">
         <FileIcon mime={f.mime} name={f.name} />
         <div className="file-main">
           <button
@@ -214,12 +327,11 @@ function FilesPanel<F extends StoredFile>({ id, userId, list, uploads, canAdd, f
             <button
               type="button"
               className="icon-btn danger"
-              onClick={() => void removeFile(f)}
-              disabled={removing === f.id}
-              title="Remove"
-              aria-label={`Remove ${f.name}`}
+              onClick={() => ask([f])}
+              title="Delete"
+              aria-label={`Delete ${f.name}`}
             >
-              {removing === f.id ? <span className="btn-spinner" /> : <Trash2 size={16} />}
+              <Trash2 size={16} />
             </button>
           )}
         </div>
@@ -229,18 +341,20 @@ function FilesPanel<F extends StoredFile>({ id, userId, list, uploads, canAdd, f
   // In parts (a task's window): each with its heading and count, new files going to the one that `adds`.
   if (groups) {
     return (
-      <section className={`task-files in-groups ${drop.over ? 'drop-over' : ''}`} aria-label="Files" {...drop.props}>
+      <section className={`task-files in-groups ${drop.over ? 'drop-over' : ''}`} aria-label="Files" ref={sectionRef} {...drop.props}>
         {groups.map((g) => {
           const mine = files?.filter(g.has) ?? [];
           const coming = g.adds ? uploads : [];
           const links = g.links ?? [];
           return (
             <div key={g.title} className="task-files">
-              <div className="task-files-head">
+              {picking?.part === g.title && selectBar(g.title, mine)}
+              <div className="task-files-head" hidden={picking?.part === g.title}>
                 <h3 className="label">
                   {g.title}
                   {files !== null && <span className="task-files-count">{mine.length + links.length}</span>}
                 </h3>
+                {selectButton(g.title, mine)}
                 {canAdd && g.adds && (
                   <>
                     <button
@@ -263,7 +377,7 @@ function FilesPanel<F extends StoredFile>({ id, userId, list, uploads, canAdd, f
                 </div>
               ) : mine.length || coming.length || links.length ? (
                 <ul className="file-list">
-                  {mine.map(row)}
+                  {mine.map((f) => (picking?.part === g.title ? pickRow(f, g.title) : row(f)))}
                   {coming.map((u) => (
                     <UploadRow key={u.key} upload={u} />
                   ))}
@@ -290,16 +404,19 @@ function FilesPanel<F extends StoredFile>({ id, userId, list, uploads, canAdd, f
         {drop.over && <div className="drop-hint" aria-hidden="true">Drop to add</div>}
         {(error || opener.error) && <p className="form-error">{error || opener.error}</p>}
         {opener.viewer}
+      {question}
       </section>
     );
   }
   return (
-    <section className={`task-files ${drop.over ? 'drop-over' : ''}`} aria-labelledby={`files-${id}`} {...drop.props}>
-      <div className="task-files-head">
+    <section className={`task-files ${drop.over ? 'drop-over' : ''}`} aria-labelledby={`files-${id}`} ref={sectionRef} {...drop.props}>
+      {picking && selectBar('', files ?? [])}
+      <div className="task-files-head" hidden={picking !== null}>
         <h3 id={`files-${id}`} className="label">
           Files
           {count > 0 && <span className="task-files-count">{count}</span>}
         </h3>
+        {selectButton('', files ?? [])}
         {canAdd && (
           <>
             <button
@@ -328,7 +445,7 @@ function FilesPanel<F extends StoredFile>({ id, userId, list, uploads, canAdd, f
         </div>
       ) : count || uploads.length ? (
         <ul className="file-list">
-          {files.map(row)}
+          {files.map((f) => (picking ? pickRow(f, '') : row(f)))}
           {uploads.map((u) => (
             <UploadRow key={u.key} upload={u} />
           ))}
@@ -344,6 +461,7 @@ function FilesPanel<F extends StoredFile>({ id, userId, list, uploads, canAdd, f
       {drop.over && <div className="drop-hint" aria-hidden="true">Drop to add</div>}
       {(error || opener.error) && <p className="form-error">{error || opener.error}</p>}
       {opener.viewer}
+      {question}
     </section>
   );
 }
@@ -368,9 +486,10 @@ export default function TaskFiles({ task, user, onClose, groups }: { task: TeamT
         full={(list.files?.length ?? 0) + uploads.filter((u) => !u.error).length >= TASK_FILES_MAX}
         fullTitle={`A task holds ${TASK_FILES_MAX} files at most`}
         onAdd={(picked) => addFiles(task.id, picked, 'files')}
-        confirmText={(file) => {
-          const whose = isOwner && !file.fromOwner && file.uploadedBy !== user.id ? ` It’s ${file.uploaderName}’s work.` : '';
-          return `Remove “${file.name}”?${whose}\n\nNobody on the task will see it any more. This can’t be undone.`;
+        confirmText={(gone) => {
+          const work = isOwner ? gone.find((f) => !f.fromOwner && f.uploadedBy !== user.id) : undefined;
+          const whose = !work ? '' : gone.length > 1 ? `Work from ${work.uploaderName} is among them. ` : `It’s ${work.uploaderName}’s work. `;
+          return `${whose}Nobody on the task will see ${gone.length > 1 ? 'them' : 'it'} any more. This can’t be undone.`;
         }}
         // The owner's list: an earlier member's work that the person doing the task now can't see.
         note={(file) => isOwner && doer && !file.memberSees && <span className="file-hidden"> · {doer} can’t see this</span>}
@@ -427,7 +546,7 @@ export function DmFiles({ chat, user, onClose }: { chat: DmChat; user: User; onC
         full={(list.files?.length ?? 0) + uploads.filter((u) => !u.error).length >= DM_FILES_MAX}
         fullTitle={`A chat holds ${DM_FILES_MAX} files at most. Remove one you sent to send another.`}
         onAdd={(picked) => addFiles(dmTarget(chat.id), picked, 'chat')}
-        confirmText={(file) => `Remove “${file.name}”?\n\n${firstName(chat.otherName)} won’t see it any more. This can’t be undone.`}
+        confirmText={(gone) => `${firstName(chat.otherName)} won’t see ${gone.length > 1 ? 'them' : 'it'} any more. This can’t be undone.`}
         onClose={onClose}
       />
   );
