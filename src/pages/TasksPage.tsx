@@ -696,6 +696,10 @@ export default function TasksPage({ user }: { user: User }) {
     return () => window.removeEventListener('keydown', onKey);
   }, [mode, onSettings, giveTeamId, modalTask, savingAccount, newTeamOpen, teamWindow, chatPageOpen]);
 
+  // Something just deleted (its Undo still showing) is deleted first, while you're still logged in: before logging out,
+  // here or everywhere, and before deleting the account.
+  const finishDeletes = () => Promise.all([deleting.commit(), teamDeleting.commit(), chatDeletes.commit()]);
+
   // A guest has no email or password, so once they log out there's no way back into their tasks.
   const handleSignOut = () => {
     if (
@@ -704,8 +708,7 @@ export default function TasksPage({ user }: { user: User }) {
     ) {
       return;
     }
-    // A task just deleted (its Undo still showing) is deleted first, while you're still logged in.
-    void Promise.all([deleting.commit(), teamDeleting.commit(), chatDeletes.commit()]).finally(() => void signOut());
+    void finishDeletes().finally(() => void signOut());
   };
 
   // Delete: gone at once, with "Deleted … · Undo" at the bottom for a few seconds, instead of asking "Are you sure?"
@@ -1033,7 +1036,7 @@ export default function TasksPage({ user }: { user: User }) {
         )}
 
         {onSettings ? (
-          <SettingsPage user={user} teams={teams} onSaveAccount={() => setSavingAccount(true)} />
+          <SettingsPage user={user} teams={teams} onSaveAccount={() => setSavingAccount(true)} beforeLogOut={finishDeletes} />
         ) : mode === 'team' ? (
           !teamService ? (
             <div className="empty">

@@ -27,13 +27,15 @@ interface Props {
   teams: Team[] | null;
   /** Guests: opens "Save your account". */
   onSaveAccount: () => void;
+  /** Sends what's still waiting (a task just deleted, with its Undo showing) while you're logged in. */
+  beforeLogOut: () => Promise<unknown>;
 }
 
 /**
  * Settings: your profile, the look, notifications, chat privacy, your password, logging out everywhere, and deleting
  * the account.
  */
-export default function SettingsPage({ user, teams, onSaveAccount }: Props) {
+export default function SettingsPage({ user, teams, onSaveAccount, beforeLogOut }: Props) {
   // Opened from the bell's gear (…/settings#notifications): go to that part.
   const { hash } = useLocation();
   useEffect(() => {
@@ -47,8 +49,8 @@ export default function SettingsPage({ user, teams, onSaveAccount }: Props) {
       {notificationService && <NotificationsCard userId={user.id} />}
       {chatPrivacyService && <PrivacyCard />}
       <PasswordCard user={user} onSaveAccount={onSaveAccount} />
-      {!user.isGuest && <SessionsCard />}
-      <DeleteCard user={user} teams={teams} />
+      {!user.isGuest && <SessionsCard beforeLogOut={beforeLogOut} />}
+      <DeleteCard user={user} teams={teams} beforeLogOut={beforeLogOut} />
     </div>
   );
 }
@@ -791,7 +793,7 @@ function PasswordCard({ user, onSaveAccount }: { user: User; onSaveAccount: () =
 
 // ───────────────────────────────────────────────────── Log out everywhere ────
 
-function SessionsCard() {
+function SessionsCard({ beforeLogOut }: Pick<Props, 'beforeLogOut'>) {
   const { signOutEverywhere } = useAuth();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -801,6 +803,7 @@ function SessionsCard() {
     setBusy(true);
     setError('');
     try {
+      await beforeLogOut();
       await signOutEverywhere(); // then the log-in page shows
     } catch (err) {
       setError(errorText(err));
@@ -827,7 +830,7 @@ function SessionsCard() {
 
 // ──────────────────────────────────────────────────────── Delete account ────
 
-function DeleteCard({ user, teams }: { user: User; teams: Team[] | null }) {
+function DeleteCard({ user, teams, beforeLogOut }: Pick<Props, 'user' | 'teams' | 'beforeLogOut'>) {
   const { deleteAccount } = useAuth();
   const [typed, setTyped] = useState('');
   const [busy, setBusy] = useState(false);
@@ -841,6 +844,7 @@ function DeleteCard({ user, teams }: { user: User; teams: Team[] | null }) {
     setBusy(true);
     setError('');
     try {
+      await beforeLogOut();
       await deleteAccount(); // then the log-in page shows, with a note
     } catch (err) {
       setError(errorText(err));
