@@ -79,11 +79,11 @@ function Count({ n, className = 'chat-row-count' }: { n: number; className?: str
   );
 }
 
-/** A chat's newest message, in a small bubble (picked by the user 26 Dec 2026): who wrote it, then what. */
+/** A chat's newest message, on one line: who wrote it, then what. */
 function LastMessage({ who, text, file }: { who: string | null; text: string; file: boolean }) {
   return (
     <span className="chat-row-said">
-      <span className="chat-row-last chat-row-bubble">
+      <span className="chat-row-last chat-row-newest">
         {who && <span className="chat-row-who">{who}:</span>}
         {file && <Paperclip size={13} strokeWidth={2.2} aria-label="File" />}
         <span className="chat-row-words">{text}</span>

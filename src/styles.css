@@ -4172,7 +4172,7 @@ kbd {
   left: 260px;
   z-index: 35;
   display: flex;
-  background: var(--surface);
+  background: color-mix(in srgb, var(--accent) 17%, var(--bg));
   container-type: inline-size; /* the list shows only when the page is wide enough (below) */
   animation: chat-page-in 0.16s ease;
   transition: left 0.35s cubic-bezier(0.4, 0, 0.2, 1); /* follows the sidebar sliding away and back */
@@ -4193,12 +4193,52 @@ kbd {
   flex-direction: column;
   width: 320px;
   flex-shrink: 0;
-  border-right: 1px solid var(--border);
+  --text-muted: #45616b; /* a bit darker than the page's, to read well on the priority colours */
+  --accent: #096b87;
+  --red-text: #a8193a;
+  --amber-text: #864700;
+  --amber-soft: #fbe6c8;
+  --teal-text: #08635c;
+  --teal-soft: #cfeeea;
   background: var(--surface);
+  color: var(--text);
 }
+/* Dark mode: a blue card, lighter than the chat next to it. */
+[data-theme='dark'] .chat-list {
+  --surface: #12303e; /* the tab you're on, the search box */
+  --surface-2: rgba(255, 255, 255, 0.11);
+  --text: #f4fbfd;
+  --text-muted: #cfdfe6;
+  --text-subtle: #cfdfe6;
+  --border: rgba(255, 255, 255, 0.16);
+  --border-strong: rgba(255, 255, 255, 0.3);
+  --accent: #a5ecf5;
+  --accent-soft: rgba(255, 255, 255, 0.14);
+  --red: #ff8399;
+  --red-text: #ffb3c0;
+  --red-soft: rgba(255, 111, 138, 0.2);
+  --amber: #fbbf4d;
+  --amber-text: #fdd07f;
+  --amber-soft: rgba(251, 191, 77, 0.18);
+  --teal: #4fd1c5;
+  --teal-text: #83e6dc;
+  --teal-soft: rgba(79, 209, 197, 0.18);
+  --green-text: #7ff0bb;
+  background: linear-gradient(180deg, #17465a, #1b3a63);
+  color: var(--text);
+}
+/* Room for both: two cards with a gap around them. (On phones, the list or the chat fills the screen.) */
 @container (min-width: 760px) {
   .chat-list { display: flex; }
   .chat-back { display: none; } /* the list's own ← does it */
+  .chat-list,
+  .chat-pane,
+  .chat-none {
+    margin: 12px;
+    border-radius: 20px;
+    box-shadow: var(--shadow);
+  }
+  .chat-list { margin-right: 0; }
 }
 .chat-list-head {
   display: flex;
@@ -4255,7 +4295,6 @@ kbd {
   background: var(--surface-2);
 }
 .chat-row.active {
-  background: var(--accent-soft);
   cursor: default;
 }
 .chat-row-text {
@@ -4323,6 +4362,7 @@ kbd {
   min-width: 0;
   display: flex;
   flex-direction: column;
+  overflow: hidden; /* the card's round corners */
   background: var(--surface);
 }
 .chat-main {
@@ -4358,6 +4398,29 @@ kbd {
 .chat-head-task:hover {
   color: var(--accent);
   text-decoration: underline;
+}
+/* Light mode: the chat's top is in the team's colours, with white on it (L5, picked by the user 26 Dec 2026). */
+:root:not([data-theme='dark']) .chat-header {
+  --surface: transparent;
+  --surface-2: rgba(255, 255, 255, 0.18);
+  --border: rgba(255, 255, 255, 0.5);
+  --text: #ffffff;
+  --text-muted: #ffffff;
+  --accent: #ffffff;
+  --accent-soft: rgba(255, 255, 255, 0.22);
+  --accent-contrast: #0a5f7c;
+  --red-text: #ffffff;
+  --red-soft: rgba(255, 255, 255, 0.22);
+  --green-text: #d4ffe9;
+  border-bottom-color: transparent;
+  background: linear-gradient(135deg, #087a74 0%, #0a70a0 55%, #2f5ee0 100%);
+  color: var(--text);
+}
+:root:not([data-theme='dark']) .chat-header .avatar {
+  background: rgba(255, 255, 255, 0.24);
+}
+:root:not([data-theme='dark']) .chat-header .online-dot {
+  box-shadow: 0 0 0 2px #0a7787; /* a gap in the top's colour */
 }
 /* "Files" (and how many) in the header: every file on the task, in a panel. */
 .chat-files-btn {
@@ -4457,7 +4520,14 @@ kbd {
   padding: 12px 16px 16px;
   overflow-y: auto;
   overscroll-behavior: contain;
-  background: var(--surface-2);
+  /* Soft dots behind the messages. */
+  background: radial-gradient(color-mix(in srgb, var(--accent) 26%, transparent) 1.3px, transparent 1.5px) 0 0 / 20px 20px var(--chat-bg);
+}
+.chat-pane {
+  --chat-bg: #dcecf1;
+}
+[data-theme='dark'] .chat-pane {
+  --chat-bg: var(--surface-2);
 }
 .chat-body > .center {
   margin: auto;
@@ -6186,7 +6256,6 @@ button.notif-item:hover .notif-check {
 .chat-page.nothing-open .chat-list {
   display: flex;
   width: 100%;
-  border-right: 0;
 }
 .chat-none {
   position: relative;
@@ -6200,6 +6269,7 @@ button.notif-item:hover .notif-check {
   padding: 24px;
   color: var(--text-subtle);
   text-align: center;
+  background: var(--surface);
 }
 .chat-none p {
   max-width: 280px;
@@ -6215,7 +6285,6 @@ button.notif-item:hover .notif-check {
 @container (min-width: 760px) {
   .chat-page.nothing-open .chat-list {
     width: 320px;
-    border-right: 1px solid var(--border);
   }
   .chat-none { display: flex; }
 }
@@ -6223,6 +6292,15 @@ button.notif-item:hover .notif-check {
 /* The list's head: "Chats", and + for a new chat on the right. */
 .chat-list-title {
   flex: 1;
+}
+.chat-list .icon-btn {
+  color: var(--text);
+}
+.chat-list .online-dot {
+  box-shadow: 0 0 0 2px var(--surface); /* a gap in the card's colour */
+}
+[data-theme='dark'] .chat-list .chat-row:not(.active) .online-dot {
+  box-shadow: 0 0 0 2px #1a4060;
 }
 .chat-new-btn.active {
   color: var(--accent);
@@ -6285,52 +6363,88 @@ button.notif-item:hover .notif-check {
   line-height: 1.45;
 }
 
-/* The Chats page lists (picked by the user 22 Dec 2026, from pictures): each chat is its own box, with a thin shadow
-   and border in its task's priority colour (personal chats: the team colour), and the user's line pattern in the same
-   colour: thick at the box's right edge, breaking into dashes and vanishing toward the middle. */
-.chat-tab-panel .chat-list-items {
+/* The Chats page lists (picked by the user 26 Dec 2026, from pictures: C3-2, then T1 for the tasks in dark mode, L5 + P2
+   in light mode): the list and the chat are two cards. People are plain lines; only the open one is a box. Tasks are
+   boxes in their priority's colour. The user's line pattern (thick at the right edge, breaking into dashes and vanishing
+   toward the middle) is on the open person and the tasks; in light mode, medium tasks have dots and low ones flat
+   lines, so the three differ in more than colour. */
+.chat-list .chat-list-items {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 4px;
   padding: 8px 10px 14px;
 }
-.chat-tab-panel .chat-row {
-  --row-line: var(--accent);
-  --row-edge: 38%;
-  --row-glow: 32%;
+.chat-list .chat-list-items:has(> li > [class*='prio-']) {
+  gap: 8px;
+}
+.chat-list .chat-row {
   position: relative;
   isolation: isolate; /* the pattern stays behind this row's text */
   overflow: hidden;
-  background: var(--surface);
-  border: 1px solid color-mix(in srgb, var(--row-line) var(--row-edge), var(--border));
-  box-shadow: 0 1px 6px color-mix(in srgb, var(--row-line) var(--row-glow), transparent);
-  transition: background-color 0.15s, box-shadow 0.2s;
+  padding: 11px 12px;
+  border-radius: 14px;
 }
-[data-theme='dark'] .chat-tab-panel .chat-row {
-  --row-edge: 45%;
-  --row-glow: 45%;
-}
-.chat-tab-panel .chat-row.prio-high { --row-line: var(--red); }
-.chat-tab-panel .chat-row.prio-medium { --row-line: var(--amber); }
-.chat-tab-panel .chat-row.prio-low { --row-line: var(--teal); }
-.chat-tab-panel .chat-row:hover {
-  background: var(--surface-2);
-  box-shadow: 0 2px 10px color-mix(in srgb, var(--row-line) calc(var(--row-glow) + 12%), transparent);
-}
-.chat-tab-panel .chat-row.active {
-  background: var(--accent-soft);
-}
-.chat-tab-panel .chat-row > * {
+.chat-row > * {
   position: relative;
   z-index: 1;
 }
-.chat-tab-panel .chat-row::after {
+.chat-row.person { --row: #6a55f5; }
+.chat-row.prio-high { --row: var(--red); }
+.chat-row.prio-medium { --row: var(--amber); }
+.chat-row.prio-low { --row: var(--teal); }
+.chat-list .chat-row[class*='prio-'] {
+  background: color-mix(in srgb, var(--row) 8%, var(--surface));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--row) 60%, transparent);
+}
+.chat-list .chat-row[class*='prio-']:hover:not(.active) {
+  background: color-mix(in srgb, var(--row) 14%, var(--surface));
+}
+.chat-list .chat-row.active {
+  background: color-mix(in srgb, var(--row) 18%, var(--surface));
+  box-shadow: 0 0 0 3px var(--row), 0 10px 20px -8px rgba(20, 50, 70, 0.5);
+}
+.chat-list .chat-row.person.active {
+  background: color-mix(in srgb, var(--row) 10%, var(--surface));
+  box-shadow: 0 0 0 2px var(--row), 0 10px 20px -8px rgba(20, 50, 70, 0.4);
+}
+[data-theme='dark'] .chat-list .chat-row[class*='prio-'] {
+  background: color-mix(in srgb, var(--row) 9%, rgba(9, 32, 44, 0.55));
+}
+[data-theme='dark'] .chat-list .chat-row[class*='prio-']:hover:not(.active) {
+  background: color-mix(in srgb, var(--row) 15%, rgba(9, 32, 44, 0.55));
+}
+/* Dark mode: the open chat is a light box on the dark card, so it takes the light mode's colours again. */
+[data-theme='dark'] .chat-list .chat-row.active {
+  --surface: #cfe6ec; /* (white would shine too much) */
+  --text: #0d2831;
+  --text-muted: #2e4b56;
+  --accent: #0b7fa0;
+  --red: #e23a5b;
+  --red-text: #a01535;
+  --red-soft: #fbe3e8;
+  --amber: #d97706;
+  --amber-text: #8a4a00;
+  --amber-soft: #fbecd6;
+  --teal: #0d9488;
+  --teal-text: #075f58;
+  --teal-soft: #d9f0ee;
+  --green-text: #047250;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 0 0 2px var(--row), 0 8px 18px -8px rgba(0, 0, 0, 0.5);
+}
+[data-theme='dark'] .chat-list .chat-row.person.active {
+  box-shadow: 0 8px 18px -8px rgba(0, 0, 0, 0.5);
+}
+/* The pattern. */
+.chat-row.person.active::after,
+.chat-row[class*='prio-']::after {
   content: '';
   position: absolute;
   inset: 0;
   z-index: 0;
-  background: var(--row-line);
-  opacity: 0.32; /* "Medium", picked by the user */
+  background: var(--row);
+  opacity: 0.4;
   pointer-events: none;
   /* Diagonal lines at the right edge (200 px), printed by scripts/chat-lines.mjs: solid at the edge, breaking into
      dashes toward the middle. */
@@ -6343,52 +6457,34 @@ button.notif-item:hover .notif-check {
   -webkit-mask-position: right center;
   mask-position: right center;
 }
-[data-theme='dark'] .chat-tab-panel .chat-row::after {
-  opacity: 0.3;
+.chat-row.person.active::after {
+  background: linear-gradient(to left, #7c4dff, #2f64e8 200px);
 }
-/* People chats (the People tab): blue running into violet, picked by the user from pictures (option 6). Violet
-   isn't a priority colour, so a person's chat never looks like a task's. The edge runs blue to violet, the box is
-   faintly violet toward the right, and the lines go from violet at the edge to blue toward the middle. */
-.chat-tab-panel .chat-row.person {
-  --people-blue: #2f64e8;
-  --people-violet: #7c4dff;
-  --wash-r: 14%; /* how violet the box is at its right end… */
-  --wash-l: 4%; /* …and from three quarters of the way to the left */
-  --wash-more: 0%; /* a little more on hover, and on the open chat */
-  --row-line: var(--people-blue);
-  --row-glow: 60%;
-  border-color: transparent;
-  background:
-    linear-gradient(to left,
-      color-mix(in srgb, var(--people-violet) calc(var(--wash-r) + var(--wash-more)), var(--surface)),
-      color-mix(in srgb, var(--people-violet) calc(var(--wash-l) + var(--wash-more)), var(--surface)) 75%) padding-box,
-    linear-gradient(to right, var(--people-blue), var(--people-violet)) border-box;
-}
-[data-theme='dark'] .chat-tab-panel .chat-row.person {
-  --people-blue: #6f95ff;
-  --people-violet: #b08cff;
-  --wash-r: 22%;
-  --wash-l: 6%;
-}
-.chat-tab-panel .chat-row.person:hover {
-  --wash-more: 6%;
-}
-.chat-tab-panel .chat-row.person.active {
-  --wash-more: 10%;
-}
-.chat-tab-panel .chat-row.person::after {
-  background: linear-gradient(to left, var(--people-violet), var(--people-blue) 200px);
-  opacity: 0.5;
-}
-[data-theme='dark'] .chat-tab-panel .chat-row.person::after {
+.chat-row.active::after {
   opacity: 0.55;
 }
-/* The time sits on a soft chip in the box's own colour, so the lines behind it don't make it hard to read. */
-.chat-tab-panel .chat-row-meta time {
+:root:not([data-theme='dark']) .chat-row.prio-medium::after,
+:root:not([data-theme='dark']) .chat-row.prio-low::after {
+  -webkit-mask: linear-gradient(to left, #000 10%, transparent 52%);
+  mask: linear-gradient(to left, #000 10%, transparent 52%);
+}
+:root:not([data-theme='dark']) .chat-row.prio-medium::after {
+  background: radial-gradient(var(--row) 1.7px, transparent 2px) 0 0 / 10px 10px;
+  opacity: 0.5;
+}
+:root:not([data-theme='dark']) .chat-row.prio-low::after {
+  background: repeating-linear-gradient(0deg, var(--row) 0 1.3px, transparent 1.3px 8px);
+  opacity: 0.42;
+}
+/* The time sits on a soft chip, so the pattern behind it doesn't make it hard to read. */
+.chat-row.active .chat-row-meta time,
+.chat-row[class*='prio-'] .chat-row-meta time {
   padding: 1px 6px;
   margin-right: -3px;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--surface) 85%, transparent);
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+}
+.chat-row.active .chat-row-meta time {
   color: var(--text-muted);
 }
 /* A task chat's row, line by line: its name and the time; the newest message, the unread number and the priority tag. */
@@ -6402,54 +6498,29 @@ button.notif-item:hover .notif-check {
   flex: 1;
   min-width: 0;
 }
-/* The newest message, in a bubble as long as its text, so it stands out from the task's name and team. New ones are
-   filled with the team colour, or the people blue on the People tab (their text is the page's own colour: white, or dark on dark mode's light cyan). */
+/* The newest message: a plain line (a bubble here looked like the messages themselves). New ones are bold. */
 .chat-row-said {
   display: flex;
 }
-.chat-row-bubble {
-  --bubble: var(--accent);
+.chat-row-newest {
   display: flex;
   align-items: center;
   gap: 5px;
   min-width: 0;
-  margin: 2px 0;
-  padding: 4px 10px;
-  border-radius: 4px 12px 12px 12px;
-  background: color-mix(in srgb, var(--bubble) 13%, var(--surface));
-  color: var(--text);
-  font-size: 13px;
 }
-.chat-row-bubble svg {
+.chat-row-newest svg {
   flex-shrink: 0;
-  color: var(--red-text);
 }
 .chat-row-who {
   flex-shrink: 0;
-  color: var(--bubble);
-  font-weight: 650;
 }
 .chat-row-words {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.chat-row.person .chat-row-bubble {
-  --bubble: var(--people-blue);
-}
-.chat-row.active .chat-row-bubble {
-  background: var(--surface); /* (the open chat's row is tinted already) */
-}
-.chat-row.unread .chat-row-bubble {
-  background: var(--bubble);
-}
-.chat-row.unread .chat-row-bubble,
-.chat-row.unread .chat-row-bubble > * {
-  color: var(--surface);
-}
 .chat-row-last.none {
   font-style: italic;
-  opacity: 0.8;
 }
 /* Which team the task is in (where the list has several teams' tasks). */
 .chat-row-team {
