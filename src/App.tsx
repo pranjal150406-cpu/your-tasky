@@ -18,7 +18,7 @@ function afterLogin(): string {
 export default function App() {
   const { user, loading, passwordRecovery } = useAuth();
   const navigate = useNavigate();
-  const { pathname } = useLocation();
+  const { pathname, state } = useLocation() as { pathname: string; state: { newLink?: boolean } | null };
 
   // A reset link always lands on /reset-password, but if Supabase ever sends it to the home page
   // instead (e.g. the address isn't on its allowed list), still take the user to "choose a new password".
@@ -55,7 +55,8 @@ export default function App() {
     <Routes>
       <Route path="/login" element={user ? <Navigate to={afterLogin()} replace /> : <AuthPage mode="login" />} />
       <Route path="/signup" element={user ? <Navigate to={afterLogin()} replace /> : <AuthPage mode="signup" />} />
-      <Route path="/forgot-password" element={user ? <Navigate to="/" replace /> : <ForgotPasswordPage />} />
+      {/* Logged in, only from an expired reset link's "Send a new link" (small pages review #2). */}
+      <Route path="/forgot-password" element={user && !state?.newLink ? <Navigate to="/" replace /> : <ForgotPasswordPage />} />
       {/* Not redirected when logged in: opening the emailed reset link logs you in before you pick a new password. */}
       <Route path="/reset-password" element={<ResetPasswordPage />} />
       {/* An invite link. Works logged out too: it shows the team and how to join. */}

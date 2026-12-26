@@ -20,7 +20,7 @@ function webmailFor(email: string): { name: string; url: string } | null {
 
 /** Step 1 of resetting a password: ask for the email and send the reset link. */
 export default function ForgotPasswordPage() {
-  const { sendPasswordReset } = useAuth();
+  const { user, sendPasswordReset } = useAuth();
   // The log-in page passes along whatever email was already typed there.
   const { state } = useLocation() as { state: { email?: string } | null };
   const [email, setEmail] = useState(state?.email ?? '');
@@ -71,8 +71,8 @@ export default function ForgotPasswordPage() {
     </p>
   );
   const backLink = (
-    <Link to="/login" className="auth-back">
-      <ArrowLeft size={14} /> Back to log in
+    <Link to={user ? '/' : '/login'} className="auth-back">
+      <ArrowLeft size={14} /> {user ? 'Back to my tasks' : 'Back to log in'}
     </Link>
   );
 

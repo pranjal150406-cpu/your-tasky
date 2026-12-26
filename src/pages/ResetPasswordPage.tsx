@@ -79,7 +79,7 @@ export default function ResetPasswordPage() {
             <h2>This link has expired</h2>
             <p className="muted">Reset links work once and only for a short time. Ask for a new one and try again.</p>
           </div>
-          <Link to="/forgot-password" className="btn btn-primary btn-block auth-submit">
+          <Link to="/forgot-password" state={{ newLink: true, email: user?.email }} className="btn btn-primary btn-block auth-submit">
             Send a new link
             <ArrowRight size={16} className="btn-arrow" />
           </Link>
