@@ -6,6 +6,7 @@ import type { Reminder, Task } from '../types';
 import { dayFromToday, formatDate, formatDateTime } from '../utils/dates';
 import { everyText, nextReminder } from '../utils/reminders';
 import { isOverdue } from '../utils/taskFilters';
+import TaskText from './TaskText';
 
 interface Props {
   task: Task;
@@ -64,8 +65,7 @@ export default function TaskItem({ task, now, onToday = false, onToggle, onEdit,
           }
         }}
       >
-        <span className="task-title">{task.title}</span>
-        {task.description && <p className="task-desc">{task.description}</p>}
+        <TaskText title={task.title} description={task.description} lines={2} />
 
         <div className="task-meta">
           <span className={`badge priority-${task.priority}`}>

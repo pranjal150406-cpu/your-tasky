@@ -80,7 +80,9 @@ type TeamWindow =
   | { kind: 'give'; teamId: string }
   // `opened`: the task as it was when the window opened, so saving only sends what the owner changed
   // (not, say, an older status, if the member submitted it in the meantime).
-  | { kind: 'task'; id: string; opened: TeamTask };
+  | { kind: 'task'; id: string; opened: TeamTask }
+  // All of a task, to read ("Show more" or the files on its card), for its owner and its member.
+  | { kind: 'view'; id: string };
 
 /**
  * Set on the history entry when the app opens a chat, so closing it can go Back (and not leave an extra entry).
@@ -219,7 +221,7 @@ export default function TasksPage({ user }: { user: User }) {
   const moveTeamCards = (change: ListChange | null) => teamMotion.forEach((prepare) => prepare(change));
   const [teamWindow, setTeamWindow] = useState<TeamWindow | null>(null);
   // (From all of them: the edit window's Delete hides its task, and the window still has it while it closes.)
-  const windowTask = teamWindow?.kind === 'task' ? (allTeamTasks?.find((t) => t.id === teamWindow.id) ?? null) : null;
+  const windowTask = teamWindow?.kind === 'task' || teamWindow?.kind === 'view' ? (allTeamTasks?.find((t) => t.id === teamWindow.id) ?? null) : null;
   // After a change to a team on its page (someone removed, renamed, left, handed over), its tasks load again too:
   // the database tells the person removed, not your list, so their cards would still not say "left the team"
   // (Team pages review #4), and a renamed team's cards would keep the old name.
@@ -292,7 +294,7 @@ export default function TasksPage({ user }: { user: User }) {
 
   // The open task was deleted (by the owner, on another device) or you left the team: close its window or chat.
   useEffect(() => {
-    if (teamWindow?.kind === 'task' && teamTasks && !windowTask) {
+    if ((teamWindow?.kind === 'task' || teamWindow?.kind === 'view') && teamTasks && !windowTask) {
       setTeamWindow(null);
       setTeamTasksError('That task isn’t there any more: it was deleted, or you’re no longer in its team.');
     }
@@ -653,6 +655,7 @@ export default function TasksPage({ user }: { user: User }) {
     userId: user.id,
     now,
     onOpen: (task: TeamTask) => setTeamWindow({ kind: 'task', id: task.id, opened: task }),
+    onDetails: (task: TeamTask) => setTeamWindow({ kind: 'view', id: task.id }),
     onChat: openChat,
     chatTaskId,
     onStatus: (task: TeamTask, status: TaskStatus) => {
@@ -1355,7 +1358,7 @@ export default function TasksPage({ user }: { user: User }) {
           }}
         />
       )}
-      {teamWindow?.kind === 'task' && windowTask && windowTask.ownerId !== user.id && (
+      {windowTask && (teamWindow?.kind === 'view' || (teamWindow?.kind === 'task' && windowTask.ownerId !== user.id)) && (
         <TeamTaskDetails
           task={windowTask}
           user={user}
@@ -1366,6 +1369,17 @@ export default function TasksPage({ user }: { user: User }) {
             moveTeamCards(statusMove(windowTask.id, windowTask.status, status)); // Start, Submit
             return updateTeamTask(windowTask.id, { status });
           }}
+          // The chat takes the window's step in the history (see useBackCloses), so Back from it goes to the tasks.
+          onChat={
+            chatTaskId === windowTask.id
+              ? null
+              : () => {
+                  setTeamWindow(null);
+                  setDmNotice('');
+                  setSearchParams({ chat: windowTask.id }, { replace: true, state: { chatOpened: true, overList: chatsPage } satisfies ChatState });
+                }
+          }
+          onEdit={windowTask.ownerId === user.id ? () => setTeamWindow({ kind: 'task', id: windowTask.id, opened: windowTask }) : undefined}
         />
       )}
       {chatPageOpen && (

@@ -60,7 +60,7 @@ There's one extra case. If no kitchen is connected (no Supabase keys in .env.loc
 - The other pages: [AuthPage.tsx](src/pages/AuthPage.tsx) (log in / sign up), [JoinPage.tsx](src/pages/JoinPage.tsx) (invite links), and the forgot-password and reset-password pages.
 
 **[src/components/](src/components/): the pieces screens are made of**
-- [TaskModal.tsx](src/components/TaskModal.tsx) is the "New task / Edit task" window. [TaskItem.tsx](src/components/TaskItem.tsx) is one personal task card. TeamTaskItem and TeamTaskList are the Team versions. [FilterMenu.tsx](src/components/FilterMenu.tsx) is the frosted-glass filter menu over both lists ([PriorityFilter.tsx](src/components/PriorityFilter.tsx) is the priority one).
+- [TaskModal.tsx](src/components/TaskModal.tsx) is the "New task / Edit task" window. [TaskItem.tsx](src/components/TaskItem.tsx) is one personal task card. TeamTaskItem and TeamTaskList are the Team versions. [TaskText.tsx](src/components/TaskText.tsx) is the name and details on both kinds of card ("Show more"), and [TeamTaskDetails.tsx](src/components/TeamTaskDetails.tsx) is the window with all of a team task and its files. [FilterMenu.tsx](src/components/FilterMenu.tsx) is the frosted-glass filter menu over both lists ([PriorityFilter.tsx](src/components/PriorityFilter.tsx) is the priority one).
 - Also: Sidebar, ModeSwitch (the Personal/Team switch), TeamPage, ChatPage + ChatView, NotificationBell, SettingsPage, Reminders, and Toast (the Undo note at the bottom).
 
 **[src/hooks/](src/hooks/): the memory and behaviour behind the screens**

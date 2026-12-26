@@ -1,11 +1,12 @@
-import { Download, Paperclip, RotateCw, Trash2, X } from 'lucide-react';
+import { Download, Link2, Paperclip, RotateCw, Trash2, X } from 'lucide-react';
 import { useRef, useState, type DragEvent, type ReactNode, type RefObject } from 'react';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import { useDmFiles, useTaskFiles, useUploads } from '../hooks/useTaskFiles';
 import { addFiles, cancelUpload, dmTarget, retryUpload, type Upload } from '../services/fileUploads';
-import type { DmChat, StoredFile, TeamTask, User } from '../types';
+import type { DmChat, StoredFile, TaskFile, TeamTask, User } from '../types';
 import { formatDateTime } from '../utils/dates';
 import { FILE_ACCEPT, FILE_TYPES_TEXT, fileProblem, formatSize, previewOf } from '../utils/files';
+import { linksIn } from '../utils/links';
 import { downloadFile, FileIcon, useFileOpener } from './FileViewer';
 
 const firstName = (name: string) => name.trim().split(/\s+/)[0] || name;
@@ -137,13 +138,26 @@ interface PanelProps<F extends StoredFile> {
   note?: (file: F) => ReactNode;
   /** In the chat's panel: an ✕ that closes it. */
   onClose?: () => void;
+  /** The files in parts, instead of one list. */
+  groups?: FileGroup<F>[];
+}
+
+/** One part of the files in a task's window: "What you need", "Your work". */
+interface FileGroup<F> {
+  title: string;
+  has: (file: F) => boolean;
+  /** Links from the task's text, listed after the files. */
+  links?: { label: string; href: string }[];
+  /** New files go here: it has the "Add files" button, and shows the uploads. */
+  adds: boolean;
+  empty: string;
 }
 
 /**
  * A list of files: open, download, add (button, or drop them here on a computer), remove. A task's files
  * (TaskFiles below) and a personal chat's (DmFiles) look and work the same.
  */
-function FilesPanel<F extends StoredFile>({ id, userId, list, uploads, canAdd, full, fullTitle, onAdd, confirmText, note, onClose }: PanelProps<F>) {
+function FilesPanel<F extends StoredFile>({ id, userId, list, uploads, canAdd, full, fullTitle, onAdd, confirmText, note, onClose, groups }: PanelProps<F>) {
   const { files, error, setError, remove } = list;
   const opener = useFileOpener();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -174,6 +188,111 @@ function FilesPanel<F extends StoredFile>({ id, userId, list, uploads, canAdd, f
   }
 
   const count = files?.length ?? 0;
+
+  const row = (f: F) => (
+      <li key={f.id} className={`file-row ${removing === f.id ? 'removing' : ''}`}>
+        <FileIcon mime={f.mime} name={f.name} />
+        <div className="file-main">
+          <button
+            type="button"
+            className="file-name"
+            onClick={() => opener.open(f)}
+            title={previewOf(f.mime) ? `Open ${f.name}` : `Download ${f.name} (it can’t be shown here)`}
+          >
+            {f.name}
+          </button>
+          <span className="file-meta">
+            {f.uploadedBy === userId ? 'You' : f.uploaderName} · {formatSize(f.size)} · {formatDateTime(f.addedAt)}
+            {note?.(f)}
+          </span>
+        </div>
+        <div className="file-actions">
+          <button type="button" className="icon-btn" onClick={() => download(f)} title="Download" aria-label={`Download ${f.name}`}>
+            <Download size={16} />
+          </button>
+          {f.canRemove && (
+            <button
+              type="button"
+              className="icon-btn danger"
+              onClick={() => void removeFile(f)}
+              disabled={removing === f.id}
+              title="Remove"
+              aria-label={`Remove ${f.name}`}
+            >
+              {removing === f.id ? <span className="btn-spinner" /> : <Trash2 size={16} />}
+            </button>
+          )}
+        </div>
+      </li>
+  );
+
+  // In parts (a task's window): each with its heading and count, new files going to the one that `adds`.
+  if (groups) {
+    return (
+      <section className={`task-files in-groups ${drop.over ? 'drop-over' : ''}`} aria-label="Files" {...drop.props}>
+        {groups.map((g) => {
+          const mine = files?.filter(g.has) ?? [];
+          const coming = g.adds ? uploads : [];
+          const links = g.links ?? [];
+          return (
+            <div key={g.title} className="task-files">
+              <div className="task-files-head">
+                <h3 className="label">
+                  {g.title}
+                  {files !== null && <span className="task-files-count">{mine.length + links.length}</span>}
+                </h3>
+                {canAdd && g.adds && (
+                  <>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={() => inputRef.current?.click()}
+                      disabled={full}
+                      title={full ? fullTitle : `${FILE_TYPES_TEXT}, up to 10 MB each`}
+                    >
+                      <Paperclip size={14} />
+                      <span>Add files</span>
+                    </button>
+                    <Picker inputRef={inputRef} onFiles={add} />
+                  </>
+                )}
+              </div>
+              {files === null ? (
+                <div className="task-files-loading">
+                  <span className="btn-spinner" />
+                </div>
+              ) : mine.length || coming.length || links.length ? (
+                <ul className="file-list">
+                  {mine.map(row)}
+                  {coming.map((u) => (
+                    <UploadRow key={u.key} upload={u} />
+                  ))}
+                  {links.map((l) => (
+                    <li key={l.href} className="file-row">
+                      <span className="file-icon" aria-hidden="true">
+                        <Link2 size={17} />
+                      </span>
+                      <div className="file-main">
+                        <a className="file-name" href={l.href} target="_blank" rel="noopener noreferrer" title={l.href}>
+                          {l.label}
+                        </a>
+                        <span className="file-meta">Link in the text</span>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="task-files-empty">{g.empty}</p>
+              )}
+            </div>
+          );
+        })}
+        {drop.over && <div className="drop-hint" aria-hidden="true">Drop to add</div>}
+        {(error || opener.error) && <p className="form-error">{error || opener.error}</p>}
+        {opener.viewer}
+      </section>
+    );
+  }
   return (
     <section className={`task-files ${drop.over ? 'drop-over' : ''}`} aria-labelledby={`files-${id}`} {...drop.props}>
       <div className="task-files-head">
@@ -209,42 +328,7 @@ function FilesPanel<F extends StoredFile>({ id, userId, list, uploads, canAdd, f
         </div>
       ) : count || uploads.length ? (
         <ul className="file-list">
-          {files.map((f) => (
-            <li key={f.id} className={`file-row ${removing === f.id ? 'removing' : ''}`}>
-              <FileIcon mime={f.mime} name={f.name} />
-              <div className="file-main">
-                <button
-                  type="button"
-                  className="file-name"
-                  onClick={() => opener.open(f)}
-                  title={previewOf(f.mime) ? `Open ${f.name}` : `Download ${f.name} (it can’t be shown here)`}
-                >
-                  {f.name}
-                </button>
-                <span className="file-meta">
-                  {f.uploadedBy === userId ? 'You' : f.uploaderName} · {formatSize(f.size)} · {formatDateTime(f.addedAt)}
-                  {note?.(f)}
-                </span>
-              </div>
-              <div className="file-actions">
-                <button type="button" className="icon-btn" onClick={() => download(f)} title="Download" aria-label={`Download ${f.name}`}>
-                  <Download size={16} />
-                </button>
-                {f.canRemove && (
-                  <button
-                    type="button"
-                    className="icon-btn danger"
-                    onClick={() => void removeFile(f)}
-                    disabled={removing === f.id}
-                    title="Remove"
-                    aria-label={`Remove ${f.name}`}
-                  >
-                    {removing === f.id ? <span className="btn-spinner" /> : <Trash2 size={16} />}
-                  </button>
-                )}
-              </div>
-            </li>
-          ))}
+          {files.map(row)}
           {uploads.map((u) => (
             <UploadRow key={u.key} upload={u} />
           ))}
@@ -268,7 +352,7 @@ function FilesPanel<F extends StoredFile>({ id, userId, list, uploads, canAdd, f
  * A team task's files, in its window (the owner's and the member's) and in the chat's Files panel. Uploads carry
  * on if the window is closed; they show here, in the chat and on the card. `onClose`: in the chat's panel, an ✕.
  */
-export default function TaskFiles({ task, user, onClose }: { task: TeamTask; user: User; onClose?: () => void }) {
+export default function TaskFiles({ task, user, onClose, groups }: { task: TeamTask; user: User; onClose?: () => void; groups?: FileGroup<TaskFile>[] }) {
   const list = useTaskFiles(task.id, user.id);
   const uploads = useUploads(task.id);
   const isOwner = task.ownerId === user.id;
@@ -291,7 +375,41 @@ export default function TaskFiles({ task, user, onClose }: { task: TeamTask; use
         // The owner's list: an earlier member's work that the person doing the task now can't see.
         note={(file) => isOwner && doer && !file.memberSees && <span className="file-hidden"> · {doer} can’t see this</span>}
         onClose={onClose}
+        groups={groups}
       />
+  );
+}
+
+/**
+ * The right side of a task's window: its files in two parts, with the links from its text. The member sees what they
+ * need first, then their own work; the owner the work first, then what they gave (asked by the user 26 Dec 2026).
+ */
+export function TaskWindowFiles({ task, user }: { task: TeamTask; user: User }) {
+  const links = linksIn(task.description);
+  const open = task.status !== 'done';
+  if (task.ownerId !== user.id) {
+    // (Files passed on from who did the task before are something you need, not your work.)
+    const mine = (f: TaskFile) => !f.fromOwner && f.memberId === user.id;
+    return (
+      <TaskFiles
+        task={task}
+        user={user}
+        groups={[
+          { title: 'What you need', has: (f) => !mine(f), links, adds: false, empty: 'No files or links with this task.' },
+          { title: 'Your work', has: mine, adds: true, empty: open ? 'Nothing here yet. Add your files, then press Submit.' : 'No files.' },
+        ]}
+      />
+    );
+  }
+  return (
+    <TaskFiles
+      task={task}
+      user={user}
+      groups={[
+        { title: task.assigneeName ? `${firstName(task.assigneeName)}’s work` : 'Work handed in', has: (f) => !f.fromOwner, adds: false, empty: 'No files handed in yet.' },
+        { title: 'What you gave', has: (f) => f.fromOwner, links, adds: true, empty: 'No files or links yet.' },
+      ]}
+    />
   );
 }
 

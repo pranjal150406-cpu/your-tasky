@@ -1583,7 +1583,8 @@ html:not(.reveal-shrink)::view-transition-new(root) {
 .priority-edge-high { --task-line: var(--red); }
 .priority-edge-medium { --task-line: var(--amber); }
 .priority-edge-low { --task-line: var(--teal); }
-.task::after {
+.task::after,
+.task-window-head::after {
   content: '';
   position: absolute;
   top: 0;
@@ -1757,10 +1758,66 @@ html:not(.reveal-shrink)::view-transition-new(root) {
   color: var(--text-muted);
   /* The lines you typed in Details stay lines (still 2 at most on the card; asked by the user 24 Dec 2026). */
   white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+/* On the card a name stops after 2 lines and the details after 1, 2 or 3, with "Show more" under them (TaskText). */
+.task-name,
+.task-desc {
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
+}
+.task-desc.lines-1 { -webkit-line-clamp: 1; }
+.task-desc.lines-3 { -webkit-line-clamp: 3; }
+.task-name.open,
+.task-desc.open {
+  display: block;
+}
+.task-more {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-top: 3px;
+  font-size: 13px;
+  font-weight: 600;
+}
+/* The text keeps clear of the slanted lines: they start further right, and it stops before them. Where there's no
+   room for that (phones), the lines are fainter behind it. */
+@container (min-width: 661px) {
+  .task::after {
+    left: 66%;
+  }
+  .task-name,
+  .task-desc {
+    max-width: calc(66cqw - 80px);
+  }
+}
+@container (max-width: 660px) {
+  .task:not(.is-done)::after,
+  [data-theme='dark'] .task:not(.is-done)::after {
+    opacity: 0.24;
+  }
+}
+/* 📎 "3 files" on a team task's card: opens the task's window. */
+.files-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent);
+  background: var(--accent-soft);
+  cursor: pointer;
+}
+.files-chip:hover {
+  text-decoration: underline;
+}
+.files-chip.failed {
+  color: var(--red);
+  background: var(--red-soft);
 }
 .task-meta {
   display: flex;
@@ -3337,6 +3394,82 @@ kbd {
   .done-toggle svg { transition: none; }
 }
 
+/* A team task's window (TeamTaskDetails): the text on the left, its files and links on the right. A look of its own:
+   the top has the priority's colour, fading out, and the card's slanted lines. */
+.task-window {
+  max-width: 920px;
+  overflow: hidden;
+}
+.task-window-head {
+  position: relative;
+  flex-shrink: 0;
+  padding: 14px 20px 16px;
+  background: linear-gradient(100deg, color-mix(in srgb, var(--task-line) 24%, transparent), color-mix(in srgb, var(--task-line) 7%, transparent) 70%);
+  border-bottom: 1px solid color-mix(in srgb, var(--task-line) 35%, var(--border));
+}
+.task-window-head::after {
+  left: 60%;
+  opacity: 0.3;
+  border-radius: 0;
+}
+.task-window-head > * {
+  position: relative;
+  z-index: 1;
+}
+.task-window-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.task-window-top .icon-btn {
+  background: var(--surface);
+}
+.task-window-head .details-title {
+  max-height: 26vh; /* a very long name scrolls, so the text under it keeps its room */
+  margin: 2px 0 0;
+  overflow-y: auto;
+}
+.task-window-due {
+  font-weight: 600;
+}
+.task-window-cols {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.task-window-text,
+.task-window-side {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 18px 20px;
+}
+.task-window-text .details-text {
+  margin-top: 0;
+}
+.task-window-side {
+  background: var(--surface-2);
+  border-left: 1px solid var(--border);
+}
+.task-files.in-groups {
+  gap: 18px;
+}
+.task-window-side .task-files-empty {
+  background: var(--surface);
+}
+@media (max-width: 720px) {
+  .task-window-cols {
+    display: block;
+  }
+  .task-window-side {
+    border-left: 0;
+    border-top: 1px solid var(--border);
+  }
+}
+
 /* ───────── Settings (/settings, /team/settings) ───────── */
 .settings {
   max-width: 760px;
@@ -4834,12 +4967,6 @@ textarea.chat-input {
   border-radius: inherit;
   background: var(--brand-gradient);
   transition: width 0.2s ease;
-}
-
-/* 📎 on a team task's card. */
-.meta.files-meta.uploading {
-  color: var(--accent);
-  font-weight: 600;
 }
 
 /* A file opened in the app: over everything else (windows are 50), the whole screen on phones. */

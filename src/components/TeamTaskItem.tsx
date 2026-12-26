@@ -6,6 +6,7 @@ import type { TaskStatus, TeamTask } from '../types';
 import { formatDateTime } from '../utils/dates';
 import { dueSoon, isWaiting, stateLabel, teamTaskState } from '../utils/teamTasks';
 import { initials } from './Avatar';
+import TaskText from './TaskText';
 
 interface Props {
   task: TeamTask;
@@ -16,6 +17,8 @@ interface Props {
   /** Show which team it's from (lists with tasks from several teams). */
   showTeam?: boolean;
   onOpen: () => void;
+  /** "Show more", or the files: opens the task's window, with all of its text and files. */
+  onDetails: () => void;
   /** Opens the task's chat. */
   onChat: () => void;
   /** Chat messages you haven't read (0 while its chat is open). */
@@ -47,42 +50,42 @@ function Person({ task }: { task: TeamTask }) {
 
 /**
  * 📎 on the card: how many files the task has, how far your uploads to it are, or that some failed
- * (open the task to try them again). Nothing when there are none.
+ * (open the task to try them again). Pressing it opens the task's window. Nothing when there are none.
  */
-function FilesMeta({ task }: { task: TeamTask }) {
+function FilesMeta({ task, onOpen }: { task: TeamTask; onOpen: () => void }) {
   const uploads = useUploads(task.id);
   const failed = uploads.filter((u) => u.error).length;
   const going = uploads.filter((u) => !u.error);
   if (!task.fileCount && !uploads.length) return null;
   const files = `${task.fileCount} file${task.fileCount === 1 ? '' : 's'}`;
-  if (failed) {
-    return (
-      <span className="meta overdue files-meta" title="Open the task to try again">
-        <Paperclip size={12} />
-        {failed} file{failed === 1 ? '' : 's'} not added
-      </span>
-    );
-  }
-  if (going.length) {
-    const size = going.reduce((n, u) => n + u.size, 0);
-    const pct = Math.min(99, Math.floor((going.reduce((n, u) => n + u.loaded, 0) / Math.max(size, 1)) * 100));
-    return (
-      <span className="meta files-meta uploading" title={`Uploading ${going.length} file${going.length === 1 ? '' : 's'}`}>
-        <Paperclip size={12} />
-        {task.fileCount ? `${task.fileCount} · ` : ''}uploading {pct}%
-      </span>
-    );
-  }
+  const size = going.reduce((n, u) => n + u.size, 0);
+  const pct = Math.min(99, Math.floor((going.reduce((n, u) => n + u.loaded, 0) / Math.max(size, 1)) * 100));
+  const text = failed
+    ? `${failed} file${failed === 1 ? '' : 's'} not added`
+    : going.length
+      ? `${task.fileCount ? `${task.fileCount} · ` : ''}uploading ${pct}%`
+      : files;
   return (
-    <span className="meta files-meta" title={files} aria-label={files}>
+    <button
+      type="button"
+      className={`files-chip ${failed ? 'failed' : ''}`}
+      // The card is a button too (it opens the chat): this press isn't for it.
+      onClick={(e) => {
+        e.stopPropagation();
+        onOpen();
+      }}
+      onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && e.stopPropagation()} // (Esc still closes what it opened)
+      title={failed ? 'Open the task to try again' : 'Open the task and its files'}
+      aria-haspopup="dialog"
+    >
       <Paperclip size={12} />
-      {task.fileCount}
-    </span>
+      {text}
+    </button>
   );
 }
 
 /** A team task's card: the owner sees who does it and checks the work; the member moves it along. */
-export default function TeamTaskItem({ task, now, viewer, showTeam = false, onOpen, onChat, unread, onStatus, onDelete, onHide, flash = 0 }: Props) {
+export default function TeamTaskItem({ task, now, viewer, showTeam = false, onOpen, onDetails, onChat, unread, onStatus, onDelete, onHide, flash = 0 }: Props) {
   const state = teamTaskState(task, now);
   const done = state === 'done';
   const overdue = state === 'overdue';
@@ -132,8 +135,8 @@ export default function TeamTaskItem({ task, now, viewer, showTeam = false, onOp
         }}
         aria-label={`${task.title}: open the chat`}
       >
-        <span className="task-title">{task.title}</span>
-        {task.description && <p className="task-desc">{task.description}</p>}
+        {/* Who gave it wrote it, so one line will do; who does it needs to read what to do. */}
+        <TaskText title={task.title} description={task.description} lines={viewer === 'owner' ? 1 : 3} onMore={onDetails} />
 
         <div className="task-meta">
           <span className={`badge priority-${task.priority}`}>
@@ -141,7 +144,7 @@ export default function TeamTaskItem({ task, now, viewer, showTeam = false, onOp
             {PRIORITY_LABELS[task.priority]}
           </span>
           <span className={`badge ${badge.className}`}>{badge.text}</span>
-          <FilesMeta task={task} />
+          <FilesMeta task={task} onOpen={onDetails} />
           {viewer === 'owner' && <Person task={task} />}
           {/* On a team page every task is from its owner; lists from several teams say who gave it. */}
           {viewer === 'member' && showTeam && <span className="meta">From {task.ownerName}</span>}

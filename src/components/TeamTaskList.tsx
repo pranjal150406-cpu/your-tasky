@@ -28,6 +28,8 @@ interface Props {
   /** A button next to the title (e.g. "Give a task"). */
   action?: ReactNode;
   onOpen: (task: TeamTask) => void;
+  /** "Show more" or the files on a card: opens the task's window. */
+  onDetails: (task: TeamTask) => void;
   /** Opens a task's chat. */
   onChat: (task: TeamTask) => void;
   /** The task whose chat is open (its unread number shows 0). */
@@ -55,7 +57,7 @@ interface Props {
  * tasks", then "Done" folded away. Above them, always: search, and filters for the person, status and priority
  * (like your own tasks page). "Delete all" / "Clear all" next to Done act on the done tasks shown.
  */
-export default function TeamTaskList({ tasks, userId, now, title, empty, showTeam, action, onOpen, onChat, chatTaskId, onStatus, onDelete, onDeleteDone, onHideDone, flash, motion }: Props) {
+export default function TeamTaskList({ tasks, userId, now, title, empty, showTeam, action, onOpen, onDetails, onChat, chatTaskId, onStatus, onDelete, onDeleteDone, onHideDone, flash, motion }: Props) {
   const [showDone, setShowDone] = useState(false);
   const [showAll, setShowAll] = useState(false);
   const [search, setSearch] = useState('');
@@ -155,6 +157,7 @@ export default function TeamTaskList({ tasks, userId, now, title, empty, showTea
       viewer={viewerOf(t)}
       showTeam={showTeam}
       onOpen={() => onOpen(t)}
+      onDetails={() => onDetails(t)}
       onChat={() => onChat(t)}
       unread={t.id === chatTaskId ? 0 : t.chatUnread}
       onStatus={(status) => onStatus(t, status)}
