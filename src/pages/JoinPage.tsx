@@ -7,6 +7,7 @@ import FieldMessage from '../components/FieldMessage';
 import GoogleIcon from '../components/GoogleIcon';
 import { NAME_MAX } from '../constants';
 import { useAuth } from '../context/AuthContext';
+import { usePageRestored } from '../hooks/usePageRestored';
 import { TEAM_PEOPLE_MAX, teamService } from '../services/teams';
 import type { InvitePreview } from '../types';
 import { hasFinePointer, shake } from '../utils/dom';
@@ -32,6 +33,7 @@ export default function JoinPage() {
   const [busy, setBusy] = useState<'' | 'join' | 'guest' | 'google'>('');
   const [error, setError] = useState('');
   const nameRef = useRef<HTMLInputElement>(null);
+  usePageRestored(() => setBusy('')); // back from Google without logging in
 
   // Load (again when someone logs in here: "already in this team" depends on who's asking).
   useEffect(() => {

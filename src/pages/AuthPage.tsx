@@ -8,6 +8,7 @@ import PasswordInput from '../components/PasswordInput';
 import PasswordStrength from '../components/PasswordStrength';
 import { EMAIL_RE, NAME_MAX } from '../constants';
 import { useAuth } from '../context/AuthContext';
+import { usePageRestored } from '../hooks/usePageRestored';
 import { AuthError, clearSignedOutReason, getSignedOutReason, type AuthErrorCode } from '../services/auth';
 import { clearRedirectError, getRedirectError, isCloud } from '../services/supabase';
 import { hasFinePointer, shake } from '../utils/dom';
@@ -51,6 +52,7 @@ export default function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
   const [submitting, setSubmitting] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
   const [guestLoading, setGuestLoading] = useState(false);
+  usePageRestored(() => setGoogleLoading(false)); // back from Google without logging in
   /** Set after sign-up when the account must be confirmed from the email we sent. */
   const [sentTo, setSentTo] = useState('');
 
