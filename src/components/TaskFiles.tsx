@@ -9,6 +9,7 @@ import { formatDateTime } from '../utils/dates';
 import { FILE_ACCEPT, FILE_TYPES_TEXT, fileProblem, formatSize, previewOf } from '../utils/files';
 import { linksIn } from '../utils/links';
 import ConfirmWindow from './ConfirmWindow';
+import { fetchAhead, fetchSoon } from '../services/pictures';
 import { downloadFile, FileIcon, useFileOpener } from './FileViewer';
 
 const firstName = (name: string) => name.trim().split(/\s+/)[0] || name;
@@ -162,6 +163,8 @@ interface FileGroup<F> {
 function FilesPanel<F extends StoredFile>({ id, userId, list, uploads, canAdd, full, fullTitle, onAdd, confirmText, note, onClose, groups }: PanelProps<F>) {
   const { files, error, setError, remove } = list;
   const opener = useFileOpener();
+  // Its pictures are fetched while you look at the list, so they open at once.
+  useEffect(() => (files?.length ? fetchAhead(files) : undefined), [files]);
   const inputRef = useRef<HTMLInputElement>(null);
   // Selecting several to delete (asked by the user 26 Dec 2026): in which part of the list ('' when it isn't in parts),
   // and the ones ticked. Null: not selecting.
@@ -310,6 +313,7 @@ function FilesPanel<F extends StoredFile>({ id, userId, list, uploads, canAdd, f
             type="button"
             className="file-name"
             onClick={() => opener.open(f)}
+            onPointerEnter={() => fetchSoon(f)}
             title={previewOf(f.mime) ? `Open ${f.name}` : `Download ${f.name} (it can’t be shown here)`}
           >
             {f.name}

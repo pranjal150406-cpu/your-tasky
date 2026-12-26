@@ -41,6 +41,7 @@ import type { ChatState } from '../hooks/useTaskChat';
 import { loadDraft, saveDraft } from '../services/drafts';
 import { cancelUpload, retryUpload, type Upload } from '../services/fileUploads';
 import { loadFilesSeen, saveFilesSeen } from '../services/filesSeen';
+import { fetchSoon } from '../services/pictures';
 import { CHAT_MAX } from '../services/taskChat';
 import type { ChatFile, ChatLine, User } from '../types';
 import { canEditLine, REACTION_NAMES, REACTIONS, reactedWith, reactorsText } from '../utils/chat';
@@ -1170,6 +1171,7 @@ function ChatFileCard({ file, onOpen }: { file: ChatFile; onOpen: (f: { path: st
       type="button"
       className="chat-file"
       onClick={() => onOpen({ path, name: file.name, mime: file.mime, size: file.size })}
+      onPointerEnter={() => fetchSoon({ path, mime: file.mime, size: file.size })}
       title={previewOf(file.mime) ? `Open ${file.name}` : `Download ${file.name} (it can’t be shown here)`}
     >
       <FileIcon mime={file.mime} name={file.name} size={20} />

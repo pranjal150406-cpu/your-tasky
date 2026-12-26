@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom';
 import { useBackCloses } from '../hooks/useBackCloses';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import { useScrollLock } from '../hooks/useScrollLock';
+import { loadPicture, readyPicture } from '../services/pictures';
 import { taskFileService } from '../services/taskFiles';
 import { fileKind, formatSize, previewOf } from '../utils/files';
 
@@ -72,7 +73,8 @@ export default function FileViewer({ file, onClose }: { file: OpenableFile; onCl
   // Phones can't show a PDF inside a page: they get a button that opens it in their own PDF viewer.
   const touch = useMediaQuery('(hover: none) and (pointer: coarse)');
   const pdfHere = kind === 'pdf' && !touch;
-  const [url, setUrl] = useState<string | null>(null);
+  // A picture that's here already (fetched when the list opened) shows at once.
+  const [url, setUrl] = useState<string | null>(() => (kind === 'image' ? readyPicture(file.path) : null));
   const [shown, setShown] = useState<string | null>(null); // what the page shows: a PDF's own copy, or text
   const [error, setError] = useState('');
   const [broken, setBroken] = useState(false);
@@ -82,6 +84,15 @@ export default function FileViewer({ file, onClose }: { file: OpenableFile; onCl
     let active = true;
     let copy = '';
     (async () => {
+      if (kind === 'image') {
+        const picture = await loadPicture({ path: file.path, mime: file.mime, size: file.size });
+        // Unpacked before it's shown, so it comes whole, not in stripes. (If it can't be, the page says so.)
+        const img = new Image();
+        img.src = picture;
+        await img.decode().catch(() => {});
+        if (active) setUrl(picture);
+        return;
+      }
       const link = await taskFileService!.url(file.path);
       if (!active) return;
       setUrl(link);
@@ -105,7 +116,7 @@ export default function FileViewer({ file, onClose }: { file: OpenableFile; onCl
       active = false;
       if (copy) URL.revokeObjectURL(copy);
     };
-  }, [file.path, kind, pdfHere]);
+  }, [file.path, file.mime, file.size, kind, pdfHere]);
 
   // Escape closes the viewer only, not the window under it.
   useEffect(() => {
