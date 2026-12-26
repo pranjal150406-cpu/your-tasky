@@ -194,6 +194,12 @@ function LoadFailed({ message, onRetry }: { message: string; onRetry: () => void
 function ProfileCard({ user, onNameDraft }: Pick<Props, 'user' | 'onNameDraft'>) {
   const { updateName } = useAuth();
   const [name, setName] = useState(user.name);
+  // Changed on another device while this is open: shown here too, unless you're typing another one.
+  const [lastName, setLastName] = useState(user.name);
+  if (lastName !== user.name) {
+    setLastName(user.name);
+    if (name.trim() === lastName) setName(user.name);
+  }
   const [submitted, setSubmitted] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');

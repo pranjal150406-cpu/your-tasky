@@ -356,7 +356,7 @@ function cloudAuth(client: NonNullable<typeof supabase>): AuthService {
       const { data } = await client.auth.getSession();
       if (!data.session) return null;
       // The saved login can outlive the account (e.g. it was deleted on the server), so ask the server too.
-      const { error } = await client.auth.getUser();
+      const { data: server, error } = await client.auth.getUser();
       if (error?.code === 'user_not_found') {
         await signOutDeletedAccount(client);
         return null;
@@ -367,8 +367,16 @@ function cloudAuth(client: NonNullable<typeof supabase>): AuthService {
         await signOutDeletedAccount(client, 'You’ve been logged out on this device (for example with “Log out everywhere”). Please log in again.');
         return null;
       }
+      const saved = fromSupabaseUser(data.session.user);
       // Any other error (e.g. offline): keep the saved login so the app still opens.
-      return fromSupabaseUser(data.session.user);
+      if (error || !server.user) return saved;
+      // Changed on another device (your name, say): the saved login still has the old one, for up to an hour. Renewing
+      // it brings the new one, and tells the app (onChange below) also when you just came back to the tab.
+      const now = fromSupabaseUser(server.user);
+      const same = now.name === saved.name && now.email === saved.email && now.hasPassword === saved.hasPassword && now.usesGoogle === saved.usesGoogle && now.isGuest === saved.isGuest;
+      if (same) return saved;
+      await client.auth.refreshSession(); // (it doesn't throw; not renewed: what the server said still shows)
+      return now;
     },
 
     async sendPasswordReset(email) {
