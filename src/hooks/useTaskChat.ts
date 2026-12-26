@@ -335,6 +335,12 @@ export function useChat<M extends ChatLine>(chatKey: string, source: ChatSource<
     );
   }, []);
 
+  /** Files you deleted: their lines say so at once (the others hear it live). */
+  const filesGone = useCallback((ids: string[]) => {
+    const gone = new Set(ids);
+    setMessages((prev) => prev.map((m) => (m.file?.id && gone.has(m.file.id) ? { ...m, file: { ...m.file, id: null, path: null } } : m)));
+  }, []);
+
   return {
     messages,
     pending,
@@ -350,6 +356,7 @@ export function useChat<M extends ChatLine>(chatKey: string, source: ChatSource<
     typing,
     react,
     edit,
+    filesGone,
     noteTyping,
   };
 }

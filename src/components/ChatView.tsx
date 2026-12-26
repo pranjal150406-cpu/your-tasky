@@ -32,6 +32,7 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from 'react';
+import ConfirmWindow from './ConfirmWindow';
 import { FILES_STEP, useBackCloses } from '../hooks/useBackCloses';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import { useScrollLock } from '../hooks/useScrollLock';
@@ -143,6 +144,9 @@ interface Props<M extends ChatLine> {
   onAttach: (files: File[]) => void;
   /** A task's chat: files show as one button for those sent together, which opens Files (else: a card for each). */
   filesAsButton?: boolean;
+  /** Whose files you may delete from the chat (with filesAsButton), and how: from Storage and Files, for everyone. */
+  canDeleteFile?: (m: M) => boolean;
+  onDeleteFile?: (file: { id: string; path: string }) => Promise<void>;
   /** The ← in the header (phones, and windows too narrow for the list), or Esc. */
   onClose: () => void;
   backLabel: string;
@@ -176,6 +180,8 @@ export default function ChatView<M extends ChatLine>({
   canAttach,
   onAttach,
   filesAsButton = false,
+  canDeleteFile,
+  onDeleteFile,
   onClose,
   backLabel,
   emptyText,
@@ -196,6 +202,20 @@ export default function ChatView<M extends ChatLine>({
   // list of chats (no ← there), the panel is only at the side, so Back does what it did.
   const backRef = useRef<HTMLButtonElement>(null);
   const [filesStep, setFilesStep] = useState(false);
+  // "Delete" beside a files button asks first, in a window: which files, and who sent them.
+  const [deletingFiles, setDeletingFiles] = useState<{ files: { id: string; path: string; name: string }[]; from: string } | null>(null);
+  const closeDeleting = useRef<(() => boolean) | null>(null);
+  useBackCloses('deleteFiles', deletingFiles !== null, () => {
+    if (closeDeleting.current) return closeDeleting.current();
+    setDeletingFiles(null);
+    return true;
+  });
+  async function deleteFiles() {
+    for (const f of deletingFiles?.files ?? []) {
+      await onDeleteFile!(f); // (one that's gone already is fine: trying again after a failure starts over)
+      chat.filesGone([f.id]);
+    }
+  }
   const showFiles = (show: boolean) => {
     setFilesStep(Boolean(backRef.current?.offsetParent));
     setFilesOpen(show);
@@ -627,7 +647,15 @@ export default function ChatView<M extends ChatLine>({
     bunch = [];
     const sameRun = bunchInRun;
     const tools = toolsOf(m);
-    const hasTools = tools.react || tools.menu;
+    // The bunch's files that are still there, if you may delete them.
+    const deletable =
+      asButton && onDeleteFile && canDeleteFile?.(m) ? together.flatMap(({ file: f }) => (f?.id && f.path ? [{ id: f.id, path: f.path, name: f.name }] : [])) : [];
+    const deleteLabel = deletable.length > 1 ? `Delete ${deletable.length} files` : 'Delete file';
+    const askDelete = () => {
+      setMenu(null);
+      setDeletingFiles({ files: deletable, from: mine ? '' : m.senderName });
+    };
+    const hasTools = tools.react || tools.menu || deletable.length > 0;
     const time = (
       <span className="chat-time" title={timeTitle(m)}>
         {m.editedAt && !m.deleted && <span className="chat-edited">edited</span>}
@@ -689,6 +717,11 @@ export default function ChatView<M extends ChatLine>({
                     title="More"
                   >
                     <Ellipsis size={16} />
+                  </button>
+                )}
+                {deletable.length > 0 && (
+                  <button type="button" className="chat-msg-tool danger" onClick={askDelete} aria-label={deleteLabel} title={deleteLabel}>
+                    <Trash2 size={15} />
                   </button>
                 )}
               </span>
@@ -754,6 +787,11 @@ export default function ChatView<M extends ChatLine>({
               {tools.delAll && (
                 <button type="button" role="menuitem" className="danger" onClick={() => remove(m, true)}>
                   <Trash2 size={15} /> Delete for everyone
+                </button>
+              )}
+              {deletable.length > 0 && (
+                <button type="button" role="menuitem" className="danger" onClick={askDelete}>
+                  <Trash2 size={15} /> {deleteLabel}
                 </button>
               )}
             </div>
@@ -1062,6 +1100,25 @@ export default function ChatView<M extends ChatLine>({
           </>
         )}
 
+        {deletingFiles && (
+          <ConfirmWindow
+            icon={<Trash2 size={18} />}
+            title={deletingFiles.files.length > 1 ? `Delete ${deletingFiles.files.length} files?` : 'Delete this file?'}
+            confirmLabel="Delete"
+            confirmIcon={<Trash2 size={16} />}
+            onConfirm={deleteFiles}
+            onClose={() => setDeletingFiles(null)}
+            closeRef={closeDeleting}
+          >
+            <ul className="delete-files">
+              {deletingFiles.files.map((f) => (
+                <li key={f.id}>{f.name}</li>
+              ))}
+            </ul>
+            {deletingFiles.from && <>Sent by {deletingFiles.from}. </>}
+            {deletingFiles.files.length > 1 ? 'They go' : 'It goes'} from this chat and from Files, for everyone on the task. This can’t be undone.
+          </ConfirmWindow>
+        )}
         {filesOpen && <div className="chat-files-panel">{files.panel(() => setFilesOpen(false))}</div>}
       </div>
     </section>

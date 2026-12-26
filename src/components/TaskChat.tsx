@@ -5,6 +5,7 @@ import { useOnline } from '../hooks/usePresence';
 import { useTaskChat } from '../hooks/useTaskChat';
 import { useUploads } from '../hooks/useTaskFiles';
 import { addFiles } from '../services/fileUploads';
+import { taskFileService } from '../services/taskFiles';
 import type { ChatMessage, TaskStatus, TeamTask, User } from '../types';
 import { formatDateTime } from '../utils/dates';
 import { chatPartner, isWaiting, stateLabel, teamTaskState } from '../utils/teamTasks';
@@ -147,6 +148,9 @@ export default function TaskChat({ task, user, onClose, backLabel = 'Back to the
       notice={stepError}
       closedNote={closedNote}
       filesAsButton
+      // The same rules as in Files: the owner any file, the member their own until the task is Done.
+      canDeleteFile={(m) => isOwner || (task.status !== 'done' && m.senderId === user.id)}
+      onDeleteFile={(file) => taskFileService!.remove(file)}
       canAttach={canAttach}
       onAttach={(files) => addFiles(task.id, files, 'chat')}
       onClose={onClose}

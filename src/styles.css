@@ -5186,6 +5186,17 @@ button.chat-files-line.fresh:hover {
   opacity: 0.85;
 }
 
+.chat-msg-tool.danger:hover {
+  color: var(--red);
+}
+.delete-files {
+  margin: 0 0 10px;
+  padding-left: 18px;
+  color: var(--text);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
 /* Files in the chat: a card in the bubble ("Ann added report.pdf"), press it to open. */
 .chat-file-bubble {
   flex-direction: column;
