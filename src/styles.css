@@ -5,6 +5,7 @@
   --font: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --count-red: #d92b4e; /* every "new" number: white on this red, in both modes and in the sidebar */
   --radius-sm: 6px;
+  --radius-md: 8px;
   --radius: 12px;
   --radius-lg: 18px;
 
@@ -450,7 +451,7 @@ textarea.input {
   place-items: center;
   width: 28px;
   height: 28px;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--brand-gradient);
   color: #ffffff;
   box-shadow: 0 4px 12px -4px var(--brand-glow);
@@ -537,7 +538,7 @@ textarea.input {
   place-items: center;
   width: 48px;
   height: 48px;
-  border-radius: 14px;
+  border-radius: var(--radius);
   color: #fff;
   background: var(--brand-gradient);
   box-shadow: 0 10px 24px -8px var(--brand-glow);
@@ -557,7 +558,7 @@ textarea.input {
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
   border: 1px solid var(--border);
-  border-radius: 20px;
+  border-radius: var(--radius-lg);
   box-shadow: 0 30px 70px -30px rgba(16, 16, 40, 0.35);
 }
 
@@ -567,7 +568,7 @@ textarea.input {
   grid-template-columns: 1fr 1fr;
   padding: 4px;
   background: var(--surface-2);
-  border-radius: 12px;
+  border-radius: var(--radius);
 }
 .auth-tabs a {
   position: relative;
@@ -576,7 +577,7 @@ textarea.input {
   text-align: center;
   font-weight: 600;
   color: var(--text-muted);
-  border-radius: 9px;
+  border-radius: var(--radius-md);
   text-decoration: none;
   transition: color 0.2s;
 }
@@ -591,7 +592,7 @@ textarea.input {
   left: 4px;
   width: calc(50% - 4px);
   background: var(--surface);
-  border-radius: 9px;
+  border-radius: var(--radius-md);
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
   transition: transform 0.35s cubic-bezier(0.3, 0.8, 0.3, 1);
 }
@@ -1054,7 +1055,7 @@ textarea.input {
   z-index: 45;
   width: 28px;
   height: 28px;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
@@ -1441,7 +1442,7 @@ html:not(.reveal-shrink)::view-transition-new(root) {
   color: var(--text);
   background: var(--surface);
   border: 1px solid var(--border-strong);
-  border-radius: 14px;
+  border-radius: var(--radius);
   box-shadow: var(--shadow-lg);
   animation: filter-menu-in 0.14s ease;
 }
@@ -1464,7 +1465,7 @@ html:not(.reveal-shrink)::view-transition-new(root) {
   gap: 9px;
   min-height: 38px;
   padding: 6px 10px;
-  border-radius: 9px;
+  border-radius: var(--radius-md);
   cursor: pointer;
 }
 .filter-option > svg {
@@ -2097,7 +2098,7 @@ kbd {
   font-size: 13px;
   font-weight: 500;
   color: var(--text-muted);
-  border-radius: 7px;
+  border-radius: var(--radius-md);
   white-space: nowrap;
 }
 .segmented button:hover {
@@ -2328,7 +2329,7 @@ kbd {
   bottom: 4px;
   left: 4px;
   width: calc(50% - 4px);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--brand-gradient);
   box-shadow: 0 4px 14px -4px var(--brand-glow);
   transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
@@ -2343,7 +2344,7 @@ kbd {
   justify-content: center;
   gap: 7px;
   padding: 7px 8px;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   color: var(--text-muted);
   font-size: 13px;
   font-weight: 600;
@@ -2454,7 +2455,7 @@ kbd {
   flex-shrink: 0;
   width: 38px;
   height: 38px;
-  border-radius: 11px;
+  border-radius: var(--radius);
   background: var(--brand-gradient);
   color: #ffffff;
   box-shadow: 0 6px 16px -6px var(--brand-glow);
@@ -2564,7 +2565,7 @@ kbd {
   flex-shrink: 0;
   width: 42px;
   height: 42px;
-  border-radius: 12px;
+  border-radius: var(--radius);
   background: var(--brand-gradient);
   color: #ffffff;
   font-size: 15px;
@@ -2574,7 +2575,7 @@ kbd {
 .team-badge-lg {
   width: 64px;
   height: 64px;
-  border-radius: 18px;
+  border-radius: var(--radius-lg);
   font-size: 22px;
   animation: pop-in 0.5s cubic-bezier(0.3, 1.6, 0.5, 1);
 }
@@ -2622,7 +2623,7 @@ kbd {
   white-space: nowrap;
 }
 .team-tile-info .muted {
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 400;
 }
 .team-tile-crown {
@@ -2674,7 +2675,7 @@ kbd {
   white-space: nowrap;
 }
 .member-info .muted {
-  font-size: 12.5px;
+  font-size: 13px;
 }
 .you-tag {
   flex-shrink: 0;
@@ -3008,10 +3009,10 @@ kbd {
   place-items: center;
   width: 24px;
   height: 24px;
-  border-radius: 7px;
+  border-radius: var(--radius-md);
   background: rgba(255, 255, 255, 0.12);
   color: #ffffff;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.02em;
 }
@@ -3120,7 +3121,7 @@ kbd {
   border-radius: 999px;
   background: var(--surface-2);
   color: var(--text-muted);
-  font-size: 12.5px;
+  font-size: 13px;
 }
 .join-auth-row {
   display: grid;
@@ -3544,7 +3545,7 @@ kbd {
   margin-bottom: 0;
 }
 .settings-text {
-  font-size: 13.5px;
+  font-size: 14px;
   line-height: 1.55;
   color: var(--text-muted);
 }
@@ -3699,7 +3700,7 @@ kbd {
   white-space: nowrap;
 }
 .handover-info .muted {
-  font-size: 12.5px;
+  font-size: 13px;
 }
 /* Narrow page (phone, or a small window): buttons under the boxes, full width. */
 @container (max-width: 620px) {
@@ -3795,7 +3796,7 @@ kbd {
   border-radius: var(--radius-sm);
   background: var(--surface-2);
   color: var(--text-muted);
-  font-size: 12.5px;
+  font-size: 13px;
   line-height: 1.45;
   animation: fade-in 0.2s ease;
 }
@@ -3994,7 +3995,7 @@ kbd {
 }
 .chat-row-last {
   color: var(--text-muted);
-  font-size: 12.5px;
+  font-size: 13px;
 }
 .chat-row.unread .chat-row-last {
   color: var(--text);
@@ -4231,7 +4232,7 @@ kbd {
   gap: 10px;
   margin: 14px 0 4px;
   color: var(--accent-hover);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 700;
 }
 .chat-new-line::before,
@@ -4290,7 +4291,7 @@ kbd {
   align-items: flex-end;
   column-gap: 8px;
   padding: 7px 10px 5px 12px;
-  border-radius: 16px;
+  border-radius: var(--radius-lg);
   background: var(--surface);
   border: 1px solid var(--border);
   box-shadow: var(--shadow-sm);
@@ -4320,7 +4321,7 @@ kbd {
   align-items: center;
   margin-left: auto;
   padding-bottom: 1px;
-  font-size: 10.5px;
+  font-size: 11px;
   opacity: 0.7;
   white-space: nowrap;
 }
@@ -4574,7 +4575,7 @@ kbd {
   cursor: default;
 }
 .chat-reaction-count {
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 700;
 }
 /* By the time: "edited", and on yours ✓ sent or ✓✓ seen. Seen ticks are blue at full strength: a deep blue on
@@ -4646,9 +4647,9 @@ kbd {
   gap: 10px;
   padding: 6px 6px 6px 12px;
   border-left: 3px solid var(--accent);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--surface-2);
-  font-size: 12.5px;
+  font-size: 13px;
 }
 .chat-edit-text {
   flex: 1;
@@ -4995,7 +4996,7 @@ textarea.chat-input {
   flex-shrink: 0;
   width: 34px;
   height: 34px;
-  border-radius: 9px;
+  border-radius: var(--radius-md);
   background: var(--gray-soft);
   color: var(--text-muted);
 }
@@ -5173,7 +5174,7 @@ iframe.viewer-pdf {
 .viewer-message .file-icon {
   width: 64px;
   height: 64px;
-  border-radius: 16px;
+  border-radius: var(--radius-lg);
 }
 @media (max-width: 560px) {
   .viewer-overlay {
@@ -5218,7 +5219,7 @@ iframe.viewer-pdf {
   border-radius: 999px;
   background: var(--surface);
   color: var(--text);
-  font-size: 12.5px;
+  font-size: 13px;
   text-align: left;
 }
 .chat-files-line > svg {
@@ -5239,7 +5240,7 @@ button.chat-files-line:hover {
 .chat-files-go {
   flex-shrink: 0;
   color: var(--accent);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
 }
 .chat-files-line .chat-time {
@@ -5252,7 +5253,7 @@ button.chat-files-line:hover {
   min-height: 50px;
   padding: 6px 12px 6px 14px;
   border-color: transparent;
-  border-radius: 16px;
+  border-radius: var(--radius-lg);
   background: var(--accent);
   box-shadow: 0 3px 12px color-mix(in srgb, var(--accent) 35%, transparent);
 }
@@ -5273,7 +5274,7 @@ button.chat-files-line.fresh:hover {
   text-overflow: ellipsis;
 }
 .chat-files-line.fresh .chat-files-what > span {
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 500;
   opacity: 0.85;
 }
@@ -5304,7 +5305,7 @@ button.chat-files-line.fresh:hover {
   align-items: center;
   gap: 10px;
   padding: 6px 10px 6px 6px;
-  border-radius: 11px;
+  border-radius: var(--radius);
   background: var(--surface-2);
   color: var(--text);
   text-align: left;
@@ -5336,11 +5337,11 @@ button.chat-file:hover {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 13.5px;
+  font-size: 14px;
   font-weight: 600;
 }
 .chat-file-size {
-  font-size: 11.5px;
+  font-size: 12px;
   opacity: 0.75;
 }
 .chat-upload .file-progress {
@@ -5492,7 +5493,7 @@ button.chat-file:hover {
   max-height: calc(100dvh - 28px);
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 16px;
+  border-radius: var(--radius-lg);
   box-shadow: var(--shadow-lg);
   overflow: hidden;
   outline: none;
@@ -5539,11 +5540,11 @@ button.chat-file:hover {
   width: 100%;
   padding: 10px;
   border: none;
-  border-radius: 12px;
+  border-radius: var(--radius);
   background: none;
   color: var(--text);
   font: inherit;
-  font-size: 13.5px;
+  font-size: 14px;
   line-height: 1.42;
   text-align: left;
 }
@@ -5672,7 +5673,7 @@ button.notif-item:hover .notif-check {
 .notif-note {
   margin: 12px;
   padding: 10px 12px;
-  border-radius: 10px;
+  border-radius: var(--radius);
   background: var(--amber-soft);
   font-size: 13px;
   line-height: 1.45;
@@ -5819,7 +5820,7 @@ button.notif-item:hover .notif-check {
   border-radius: 999px;
   background: var(--count-red);
   color: #ffffff;
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 700;
   line-height: 17px;
 }
@@ -6035,7 +6036,7 @@ button.notif-item:hover .notif-check {
   align-items: center;
   gap: 4px;
   color: var(--text-muted);
-  font-size: 11.5px;
+  font-size: 12px;
 }
 .chat-row-team svg {
   flex-shrink: 0;
@@ -6052,7 +6053,7 @@ button.notif-item:hover .notif-check {
 .chat-row-prio {
   gap: 3px;
   padding: 1px 6px;
-  font-size: 10.5px;
+  font-size: 11px;
 }
 /* Under the tabs: show the task chats of one priority. */
 .chat-prio-filter {
@@ -6170,7 +6171,7 @@ button.notif-item:hover .notif-check {
 }
 .reminder-popover-task {
   font-weight: 400;
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--text-subtle);
 }
 .reminder-popover-head .icon-btn {
@@ -6195,7 +6196,7 @@ button.notif-item:hover .notif-check {
   border-radius: 999px;
   background: var(--accent-soft);
   color: var(--text);
-  font-size: 12.5px;
+  font-size: 13px;
 }
 .reminder-chip > svg {
   flex-shrink: 0;
@@ -6236,7 +6237,7 @@ button.notif-item:hover .notif-check {
   border-radius: 999px;
   border: 1px dashed var(--border-strong);
   color: var(--text-muted);
-  font-size: 12.5px;
+  font-size: 13px;
 }
 .reminder-add-btn:hover:not(:disabled) {
   border-color: var(--accent);
@@ -6263,7 +6264,7 @@ button.notif-item:hover .notif-check {
   background: var(--surface);
 }
 .reminder-adder .segmented button {
-  font-size: 12.5px;
+  font-size: 13px;
   padding: 6px 4px;
 }
 .reminder-adder .segmented button.active {
@@ -6287,7 +6288,7 @@ button.notif-item:hover .notif-check {
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--text-muted);
 }
 .reminder-custom .input,
@@ -6296,14 +6297,14 @@ button.notif-item:hover .notif-check {
   height: 32px;
   padding-top: 0;
   padding-bottom: 0;
-  font-size: 12.5px;
+  font-size: 13px;
 }
 .reminder-custom .input {
   width: 72px;
 }
 .reminder-goes {
   margin: 0;
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--text-muted);
 }
 .reminder-goes b {
@@ -6327,7 +6328,7 @@ button.notif-item:hover .notif-check {
 }
 .reminder-done {
   margin: 0;
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--green-text);
 }
@@ -6388,7 +6389,7 @@ button.notif-item:hover .notif-check {
   display: flex;
   align-items: center;
   gap: 7px;
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -6426,7 +6427,7 @@ button.notif-item:hover .notif-check {
 .reminder-alert-actions .btn {
   height: 32px;
   padding: 0 12px;
-  font-size: 12.5px;
+  font-size: 13px;
 }
 .reminder-snooze {
   position: relative;
@@ -6581,7 +6582,7 @@ button.notif-item:hover .notif-check {
   padding: 6px;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius);
   box-shadow: var(--shadow-lg);
   animation: notif-menu-in 0.12s ease;
 }
@@ -6594,9 +6595,9 @@ button.notif-item:hover .notif-check {
   gap: 8px;
   width: 100%;
   padding: 8px 10px;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   color: var(--text);
-  font-size: 13.5px;
+  font-size: 14px;
   text-align: left;
 }
 .notif-menu button:hover,
@@ -6699,7 +6700,7 @@ button.notif-item:hover .notif-check {
   gap: 12px;
   min-height: 52px;
   padding: 8px 8px 8px 16px;
-  border-radius: 14px;
+  border-radius: var(--radius);
   background: var(--text);
   color: var(--surface);
   box-shadow: var(--shadow-lg);
@@ -6729,7 +6730,7 @@ button.notif-item:hover .notif-check {
   flex-shrink: 0;
   padding: 8px 14px;
   border: 0;
-  border-radius: 10px;
+  border-radius: var(--radius);
   background: color-mix(in srgb, var(--surface) 12%, transparent);
   color: var(--toast-accent);
   font: inherit;
