@@ -387,7 +387,18 @@ export default function NotificationBell({ notes, onPick, settingsPath, waiting,
                   </button>
                 </>
               )}
-              <Link to={`${settingsPath}#notifications`} replace={replace} className="icon-btn" onClick={() => close()} title="Notification settings" aria-label="Notification settings">
+              <Link
+                to={`${settingsPath}#notifications`}
+                replace={replace}
+                className="icon-btn"
+                onClick={() => {
+                  close();
+                  // Settings is open already: the address may not change, so go to that part here (Settings review #7).
+                  document.getElementById('notifications')?.scrollIntoView({ block: 'start' });
+                }}
+                title="Notification settings"
+                aria-label="Notification settings"
+              >
                 <Settings2 size={18} />
               </Link>
             </header>
