@@ -146,6 +146,7 @@ export default function TaskChat({ task, user, onClose, backLabel = 'Back to the
       bar={bar}
       notice={stepError}
       closedNote={closedNote}
+      filesAsButton
       canAttach={canAttach}
       onAttach={(files) => addFiles(task.id, files, 'chat')}
       onClose={onClose}

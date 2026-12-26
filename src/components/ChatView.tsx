@@ -4,6 +4,7 @@ import {
   Ban,
   Check,
   CheckCheck,
+  ChevronRight,
   Clock,
   Copy,
   Ellipsis,
@@ -37,6 +38,7 @@ import { useScrollLock } from '../hooks/useScrollLock';
 import type { ChatState } from '../hooks/useTaskChat';
 import { loadDraft, saveDraft } from '../services/drafts';
 import { cancelUpload, retryUpload, type Upload } from '../services/fileUploads';
+import { loadFilesSeen, saveFilesSeen } from '../services/filesSeen';
 import { CHAT_MAX } from '../services/taskChat';
 import type { ChatFile, ChatLine, User } from '../types';
 import { canEditLine, REACTION_NAMES, REACTIONS, reactedWith, reactorsText } from '../utils/chat';
@@ -139,6 +141,8 @@ interface Props<M extends ChatLine> {
   closedNote: string;
   canAttach: boolean;
   onAttach: (files: File[]) => void;
+  /** A task's chat: files show as one button for those sent together, which opens Files (else: a card for each). */
+  filesAsButton?: boolean;
   /** The ← in the header (phones, and windows too narrow for the list), or Esc. */
   onClose: () => void;
   backLabel: string;
@@ -171,6 +175,7 @@ export default function ChatView<M extends ChatLine>({
   closedNote,
   canAttach,
   onAttach,
+  filesAsButton = false,
   onClose,
   backLabel,
   emptyText,
@@ -191,10 +196,19 @@ export default function ChatView<M extends ChatLine>({
   // list of chats (no ← there), the panel is only at the side, so Back does what it did.
   const backRef = useRef<HTMLButtonElement>(null);
   const [filesStep, setFilesStep] = useState(false);
-  const toggleFiles = () => {
+  const showFiles = (show: boolean) => {
     setFilesStep(Boolean(backRef.current?.offsetParent));
-    setFilesOpen((v) => !v);
+    setFilesOpen(show);
   };
+  // The other person's files are new until you've opened Files with them there.
+  const [filesSeen, setFilesSeen] = useState(() => (filesAsButton ? loadFilesSeen(user.id, draftKey) : ''));
+  const isNewFile = (m: M) => m.senderId !== user.id && m.createdAt > filesSeen;
+  const newestFile = messages.reduce((at, m) => (m.file && m.createdAt > at ? m.createdAt : at), '');
+  useEffect(() => {
+    if (!filesAsButton || !filesOpen || newestFile <= filesSeen) return;
+    setFilesSeen(newestFile);
+    saveFilesSeen(user.id, draftKey, newestFile);
+  }, [filesAsButton, filesOpen, newestFile, filesSeen, user.id, draftKey]);
   useBackCloses(FILES_STEP, filesOpen && filesStep, () => {
     setFilesOpen(false);
     return true;
@@ -559,18 +573,31 @@ export default function ChatView<M extends ChatLine>({
   // (A task's chat can have messages from someone who did the task, or owned the team, before.)
   const showNames = messages.some((m) => m.senderId !== user.id && m.senderName !== otherName);
   const items: ReactNode[] = [];
-  messages.forEach((m, i) => {
+  /** How message i follows the one before it: a new day, another person's conversation, or right after their last one. */
+  const flowOf = (i: number) => {
+    const m = messages[i];
     const prev = messages[i - 1];
     const newDay = !prev || startOfDay(new Date(prev.createdAt)).getTime() !== startOfDay(new Date(m.createdAt)).getTime();
     const newThread = Boolean(threads?.show) && (!prev || threads!.of(prev) !== threads!.of(m));
-    const mine = m.senderId === user.id;
     const sameRun =
-      prev && !newDay && !newThread && newLine?.id !== m.id && prev.senderId === m.senderId &&
+      Boolean(prev) && !newDay && !newThread && newLine?.id !== m.id && prev.senderId === m.senderId &&
       new Date(m.createdAt).getTime() - new Date(prev.createdAt).getTime() < GROUP_GAP_MS;
-    const tools = toolsOf(m);
-    const hasTools = tools.react || tools.menu;
-    items.push(
-      <Fragment key={m.id}>
+    return { newDay, newThread, sameRun };
+  };
+  // Files sent together share one button (filesAsButton): it goes where the last of them is. One with a reaction is the
+  // last of its bunch, so the reaction stays with it.
+  let bunch: M[] = [];
+  let bunchInRun = false;
+  messages.forEach((m, i) => {
+    const flow = flowOf(i);
+    const mine = m.senderId === user.id;
+    const next = messages[i + 1];
+    const asButton = filesAsButton && Boolean(m.file) && !m.deleted;
+    const moreCome =
+      asButton && Boolean(next?.file) && !next.deleted && !m.reactions?.length && flowOf(i + 1).sameRun && isNewFile(next) === isNewFile(m);
+    const { newDay, newThread } = flow;
+    const lines = (
+      <>
         {newDay && (
           <div className="chat-day" role="separator">
             <span>{dayLabel(m.createdAt)}</span>
@@ -588,6 +615,30 @@ export default function ChatView<M extends ChatLine>({
             {threads.label(m)}
           </div>
         )}
+      </>
+    );
+    if (!bunch.length) bunchInRun = flow.sameRun;
+    if (moreCome) {
+      if (!bunch.length) items.push(<Fragment key={`lines-${m.id}`}>{lines}</Fragment>);
+      bunch.push(m);
+      return;
+    }
+    const together = [...bunch, m];
+    bunch = [];
+    const sameRun = bunchInRun;
+    const tools = toolsOf(m);
+    const hasTools = tools.react || tools.menu;
+    const time = (
+      <span className="chat-time" title={timeTitle(m)}>
+        {m.editedAt && !m.deleted && <span className="chat-edited">edited</span>}
+        <time dateTime={m.createdAt}>{timeOf(m.createdAt)}</time>
+        {/* Yours: ✓ sent, a blue ✓✓ once they've read it. */}
+        {mine && !m.deleted && <Ticks seen={Boolean(m.seen)} />}
+      </span>
+    );
+    items.push(
+      <Fragment key={m.id}>
+        {together.length === 1 && lines}
         <div
           className={`chat-msg ${mine ? 'mine' : 'theirs'} ${sameRun ? 'run' : ''} ${hasTools ? 'has-tools' : ''} ${
             editing?.id === m.id ? 'editing' : ''
@@ -595,7 +646,7 @@ export default function ChatView<M extends ChatLine>({
         >
           {!mine && !sameRun && <span className={showNames ? 'chat-name' : 'sr-only'}>{m.senderName}</span>}
           <div
-            className={`chat-bubble ${m.file ? 'chat-file-bubble' : ''} ${m.deleted ? 'chat-deleted' : ''}`}
+            className={`chat-bubble ${asButton ? 'chat-files-bubble' : m.file ? 'chat-file-bubble' : ''} ${m.deleted ? 'chat-deleted' : ''}`}
             {...(hasTools ? holdProps(m.id) : {})}
           >
             {m.deleted ? (
@@ -603,17 +654,14 @@ export default function ChatView<M extends ChatLine>({
                 <Ban size={14} aria-hidden="true" />
                 {mine ? 'You deleted this message' : 'This message was deleted'}
               </span>
+            ) : asButton ? (
+              <FilesButton files={together.map((x) => x.file!)} fresh={isNewFile(m)} time={time} onOpen={() => showFiles(true)} />
             ) : m.file ? (
               <ChatFileCard file={m.file} onOpen={opener.open} />
             ) : (
               <span className="chat-text">{withLinks(m.body)}</span>
             )}
-            <span className="chat-time" title={timeTitle(m)}>
-              {m.editedAt && !m.deleted && <span className="chat-edited">edited</span>}
-              <time dateTime={m.createdAt}>{timeOf(m.createdAt)}</time>
-              {/* Yours: ✓ sent, a blue ✓✓ once they've read it. */}
-              {mine && !m.deleted && <Ticks seen={Boolean(m.seen)} />}
-            </span>
+            {!asButton && time}
             {/* Computers: 🙂 and ⋯ beside the message when you point at it (phones: press and hold the message). */}
             {hasTools && (
               <span className="chat-msg-tools">
@@ -767,7 +815,7 @@ export default function ChatView<M extends ChatLine>({
         <button
           type="button"
           className={`chat-files-btn ${filesOpen ? 'active' : ''}`}
-          onClick={toggleFiles}
+          onClick={() => showFiles(!filesOpen)}
           aria-expanded={filesOpen}
           aria-label={`${files.label}${files.count ? ` (${files.count})` : ''}`}
           title={files.title}
@@ -1027,6 +1075,41 @@ function Ticks({ seen }: { seen: boolean }) {
       {seen ? <CheckCheck size={15} aria-hidden="true" /> : <Check size={13} aria-hidden="true" />}
       <span className="sr-only">{seen ? 'Seen' : 'Sent'}</span>
     </span>
+  );
+}
+
+/**
+ * Files sent together in a task's chat (picked by the user 26 Dec 2026): one thin button that opens Files. New ones are
+ * a bigger, filled button with their names, until you've looked at them.
+ */
+function FilesButton({ files, fresh, time, onOpen }: { files: ChatFile[]; fresh: boolean; time: ReactNode; onOpen: () => void }) {
+  const there = files.filter((f) => f.id && f.path);
+  if (!there.length) {
+    return (
+      <span className="chat-files-line removed">
+        <Paperclip size={14} />
+        <span className="chat-files-what">{files.length === 1 ? files[0].name : `${files.length} files`}</span>
+        <span className="chat-files-go">Removed</span>
+        {time}
+      </span>
+    );
+  }
+  const names = there.map((f) => f.name).join(', ');
+  return (
+    <button type="button" className={`chat-files-line ${fresh ? 'fresh' : ''}`} onClick={onOpen} title={`${names}: open Files`}>
+      <Paperclip size={fresh ? 18 : 14} />
+      {fresh ? (
+        <span className="chat-files-what">
+          <strong>{there.length === 1 ? 'New file' : `${there.length} new files`}</strong>
+          <span>{names}</span>
+        </span>
+      ) : (
+        <span className="chat-files-what">{there.length === 1 ? names : `${there.length} files`}</span>
+      )}
+      <span className="chat-files-go">{fresh ? 'View' : 'Open Files'}</span>
+      {time}
+      <ChevronRight size={fresh ? 16 : 13} />
+    </button>
   );
 }
 

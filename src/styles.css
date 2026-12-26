@@ -5097,6 +5097,95 @@ iframe.viewer-pdf {
   }
 }
 
+/* A task's chat: files sent together are one thin button that opens Files; new ones a bigger, filled one until you've
+   looked (picked by the user). The button is the bubble. */
+.chat-msg .chat-bubble.chat-files-bubble {
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--text);
+}
+.chat-files-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 32px;
+  padding: 3px 9px 3px 11px;
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--border));
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12.5px;
+  text-align: left;
+}
+.chat-files-line > svg {
+  flex-shrink: 0;
+  color: var(--accent);
+}
+button.chat-files-line:hover {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, var(--surface));
+}
+.chat-files-what {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+.chat-files-go {
+  flex-shrink: 0;
+  color: var(--accent);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.chat-files-line .chat-time {
+  flex-shrink: 0;
+  margin: 0;
+  padding: 0;
+}
+.chat-files-line.removed {
+  border-style: dashed;
+  opacity: 0.7;
+}
+.chat-files-line.removed .chat-files-what {
+  text-decoration: line-through;
+}
+.chat-files-line.fresh {
+  gap: 10px;
+  min-height: 50px;
+  padding: 6px 12px 6px 14px;
+  border-color: transparent;
+  border-radius: 16px;
+  background: var(--accent);
+  box-shadow: 0 3px 12px color-mix(in srgb, var(--accent) 35%, transparent);
+}
+.chat-files-line.fresh,
+.chat-files-line.fresh > svg,
+.chat-files-line.fresh .chat-files-go {
+  color: var(--accent-contrast);
+}
+button.chat-files-line.fresh:hover {
+  background: var(--accent-hover);
+}
+.chat-files-line.fresh .chat-files-what {
+  display: flex;
+  flex-direction: column;
+}
+.chat-files-line.fresh .chat-files-what > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.chat-files-line.fresh .chat-files-what > span {
+  font-size: 11.5px;
+  font-weight: 500;
+  opacity: 0.85;
+}
+
 /* Files in the chat: a card in the bubble ("Ann added report.pdf"), press it to open. */
 .chat-file-bubble {
   flex-direction: column;
