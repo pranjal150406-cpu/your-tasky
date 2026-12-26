@@ -71,7 +71,7 @@ export default function ForgotPasswordPage() {
     </p>
   );
   const backLink = (
-    <Link to={user ? '/' : '/login'} className="auth-back">
+    <Link to={user ? '/' : '/login'} state={user ? null : { email: sentTo || trimmed }} className="auth-back">
       <ArrowLeft size={14} /> {user ? 'Back to my tasks' : 'Back to log in'}
     </Link>
   );

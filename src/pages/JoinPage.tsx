@@ -62,6 +62,7 @@ export default function JoinPage() {
   const trimmed = name.trim();
   const nameError = trimmed ? '' : 'Please enter your name, so the team knows who you are.';
   const shownNameError = submitted ? nameError : '';
+  const joining = busy === 'join' || busy === 'guest'; // (a guest is logged in halfway through)
   const teamName = preview?.teamName ?? '';
 
   function checkName(): boolean {
@@ -240,9 +241,9 @@ export default function JoinPage() {
             {nameField}
             {error && <p className="form-error shake" role="alert">{error}</p>}
             <button type="submit" className="btn btn-primary btn-block auth-submit" disabled={Boolean(busy)}>
-              {busy === 'join' ? <span className="btn-spinner" /> : null}
-              {busy === 'join' ? 'Joining…' : 'Join team'}
-              {busy !== 'join' && <ArrowRight size={16} className="btn-arrow" />}
+              {joining ? <span className="btn-spinner" /> : null}
+              {joining ? 'Joining…' : 'Join team'}
+              {!joining && <ArrowRight size={16} className="btn-arrow" />}
             </button>
             <p className="auth-hint">
               Logged in as {user.isGuest ? 'a guest' : <strong>{user.email}</strong>} · <Link to="/">Not now</Link>

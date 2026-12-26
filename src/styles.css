@@ -506,6 +506,8 @@ textarea.input {
   line-height: 1.1;
 }
 .brand-text {
+  padding-bottom: 0.14em; /* the gradient reaches under the "y", which was cut off; the margin takes the room back */
+  margin-bottom: -0.14em;
   background: var(--brand-text-gradient);
   -webkit-background-clip: text;
   background-clip: text;

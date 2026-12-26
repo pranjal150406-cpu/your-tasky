@@ -1,6 +1,6 @@
 import { ArrowRight, Check, Info, MailCheck, UserRound, UsersRound } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import AuthLayout from '../components/AuthLayout';
 import FieldMessage from '../components/FieldMessage';
 import GoogleIcon from '../components/GoogleIcon';
@@ -34,9 +34,11 @@ function fieldErrors(v: Values, isSignup: boolean): Values {
 export default function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
   const { signIn, signUp, signInWithGoogle, signInAsGuest } = useAuth();
   const isSignup = mode === 'signup';
+  // Back from "Forgot password": the email typed there.
+  const { state } = useLocation() as { state: { email?: string } | null };
   const fields: Field[] = isSignup ? ['name', 'email', 'password', 'confirm'] : ['email', 'password'];
 
-  const [values, setValues] = useState<Values>({ name: '', email: '', password: '', confirm: '' });
+  const [values, setValues] = useState<Values>({ name: '', email: state?.email ?? '', password: '', confirm: '' });
   /** Boxes the user has typed in and left: their mistakes show from then on ("tell me late, praise me early"). */
   const [touched, setTouched] = useState<Partial<Record<Field, boolean>>>({});
   /** After pressing the button every mistake shows, even in boxes never touched. */
