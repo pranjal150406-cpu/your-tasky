@@ -7,7 +7,7 @@ import FieldMessage from '../components/FieldMessage';
 import GoogleIcon from '../components/GoogleIcon';
 import { NAME_MAX } from '../constants';
 import { useAuth } from '../context/AuthContext';
-import { teamService } from '../services/teams';
+import { TEAM_PEOPLE_MAX, teamService } from '../services/teams';
 import type { InvitePreview } from '../types';
 import { hasFinePointer, shake } from '../utils/dom';
 import { clearPendingInvite, savePendingInvite } from '../utils/pendingInvite';
@@ -160,6 +160,18 @@ export default function JoinPage() {
           Open team
           <ArrowRight size={16} className="btn-arrow" />
         </Link>
+      </>
+    );
+  } else if (preview.memberCount >= TEAM_PEOPLE_MAX) {
+    // Said before anything is typed, or a guest account made for nothing.
+    body = (
+      <>
+        <TeamHero preview={preview} />
+        <p className="form-info join-info" role="status">
+          <UsersRound size={16} />
+          <span>This team is full: a team can have up to {TEAM_PEOPLE_MAX} people. Ask {preview.ownerName} to make room, then open the link again.</span>
+        </p>
+        <Link to="/" className="btn btn-ghost btn-block">Go to Your Tasky</Link>
       </>
     );
   } else {

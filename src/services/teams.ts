@@ -10,6 +10,8 @@ type Client = NonNullable<typeof supabase>;
 
 /** The longest team name (the database allows the same). */
 export const TEAM_NAME_MAX = 60;
+/** The most people a team can have (the database checks the same). */
+export const TEAM_PEOPLE_MAX = 50;
 
 /** The address friends open to join: https://your-tasky.vercel.app/join/k7m2qx9d4p */
 export function inviteUrl(code: string): string {
