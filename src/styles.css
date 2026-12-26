@@ -5792,6 +5792,51 @@ button.notif-item:hover .notif-check {
   flex: 1;
   min-width: 0;
 }
+/* The newest message, in a bubble as long as its text, so it stands out from the task's name and team. New ones are
+   filled with the team colour (their text is the page's own colour: white, or dark on dark mode's light cyan). */
+.chat-row-said {
+  display: flex;
+}
+.chat-row-bubble {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  margin: 2px 0;
+  padding: 4px 10px;
+  border-radius: 4px 12px 12px 12px;
+  background: color-mix(in srgb, var(--accent) 13%, var(--surface));
+  color: var(--text);
+  font-size: 13px;
+}
+.chat-row-bubble svg {
+  flex-shrink: 0;
+  color: var(--red);
+}
+.chat-row-who {
+  flex-shrink: 0;
+  color: var(--accent);
+  font-weight: 650;
+}
+.chat-row-words {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-row.active .chat-row-bubble {
+  background: var(--surface); /* (the open chat's row is tinted already) */
+}
+.chat-row.unread .chat-row-bubble {
+  background: var(--accent);
+}
+.chat-row.unread .chat-row-bubble,
+.chat-row.unread .chat-row-bubble > * {
+  color: var(--surface);
+}
+.chat-row-last.none {
+  font-style: italic;
+  opacity: 0.8;
+}
 /* Which team the task is in (where the list has several teams' tasks). */
 .chat-row-team {
   display: flex;

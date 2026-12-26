@@ -1,4 +1,4 @@
-import { ArrowLeft, CircleCheck, Flag, MessageCircle, Plus, Search, UsersRound, X } from 'lucide-react';
+import { ArrowLeft, CircleCheck, Flag, MessageCircle, Paperclip, Plus, Search, UsersRound, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useOnline } from '../hooks/usePresence';
 import { PRIORITY_LABELS } from '../constants';
@@ -75,6 +75,19 @@ function Count({ n, className = 'chat-row-count' }: { n: number; className?: str
   return (
     <span className={className} aria-label={`${n} new`}>
       {n > 99 ? '99+' : n}
+    </span>
+  );
+}
+
+/** A task chat's newest message, in a small bubble (picked by the user 26 Dec 2026): who wrote it, then what. */
+function LastMessage({ who, text, file }: { who: string; text: string; file: boolean }) {
+  return (
+    <span className="chat-row-said">
+      <span className="chat-row-last chat-row-bubble">
+        <span className="chat-row-who">{who}:</span>
+        {file && <Paperclip size={13} strokeWidth={2.2} aria-label="File" />}
+        <span className="chat-row-words">{text}</span>
+      </span>
     </span>
   );
 }
@@ -367,12 +380,6 @@ export default function ChatPage(props: Props) {
                         const other = chatPartner(t, user.id).name;
                         const last = t.chatLast;
                         const unread = active ? 0 : t.chatUnread;
-                        const preview =
-                          last === undefined
-                            ? other // the database is older than the chat page: no newest message to show
-                            : !last
-                              ? `${firstName(other)} · No messages yet`
-                              : `${last.senderId === user.id ? 'You' : firstName(last.senderName)}: ${last.kind === 'file' ? `📎 ${last.body}` : last.body}`;
                         // With a filter on, the filter already says which priority.
                         const tag = prio === 'all' && (
                           <span className={`badge priority-${t.priority} chat-row-prio`}>
@@ -406,7 +413,12 @@ export default function ChatPage(props: Props) {
                                   )}
                                 </span>
                                 <span className="chat-row-line">
-                                  <span className="chat-row-last">{preview}</span>
+                                  {last ? (
+                                    <LastMessage who={last.senderId === user.id ? 'You' : firstName(last.senderName)} text={last.body} file={last.kind === 'file'} />
+                                  ) : (
+                                    // (undefined: the database is older than the chat page, so there's no newest message to show.)
+                                    <span className={`chat-row-last ${last === null ? 'none' : ''}`}>{last === null ? 'No messages yet' : other}</span>
+                                  )}
                                   <Count n={unread} />
                                   {!showTeam && tag}
                                 </span>
