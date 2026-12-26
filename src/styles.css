@@ -20,7 +20,7 @@
   --border-strong: #d2cbe9;
   --text: #1f1b3a;
   --text-muted: #5d5878;
-  --text-subtle: #8f8aa8;
+  --text-subtle: #6f6a88;
 
   --accent: #6457f0;
   --accent-hover: #5145dc;
@@ -36,6 +36,11 @@
   --green: #059669;
   --green-soft: rgba(5, 150, 105, 0.12);
   --gray-soft: rgba(93, 88, 120, 0.1);
+  /* The same colours for words: darker, so they read well on white and on their soft backgrounds. */
+  --red-text: #b81f3f;
+  --amber-text: #9a5200;
+  --teal-text: #0b7068;
+  --green-text: #047250;
 
   /* Areas */
   --sidebar-bg: linear-gradient(180deg, #1f1b45 0%, #2a1d4c 60%, #3a1f4e 100%);
@@ -59,7 +64,7 @@
   --border-strong: #403b5c;
   --text: #eeedf7;
   --text-muted: #aaa6c3;
-  --text-subtle: #76718f;
+  --text-subtle: #8f8aa8;
 
   --accent: #a496ff;
   --accent-hover: #bdb3ff;
@@ -75,6 +80,10 @@
   --green: #4ade9b;
   --green-soft: rgba(74, 222, 155, 0.13);
   --gray-soft: rgba(170, 166, 195, 0.13);
+  --red-text: #ff98ab;
+  --amber-text: var(--amber);
+  --teal-text: var(--teal);
+  --green-text: var(--green);
 
   --sidebar-bg: linear-gradient(180deg, #0f0e1c 0%, #161230 60%, #1e1230 100%);
   --main-bg: linear-gradient(160deg, #13121f 0%, #171429 55%, #1b1424 100%);
@@ -102,7 +111,7 @@
   --border-strong: #bfd8dd;
   --text: #12303a;
   --text-muted: #4c6872;
-  --text-subtle: #7f9ba3;
+  --text-subtle: #54727c;
 
   --accent: #0b7fa0;
   --accent-hover: #096b87;
@@ -130,7 +139,7 @@
   --border-strong: #325058;
   --text: #e7f3f4;
   --text-muted: #9dbac0;
-  --text-subtle: #68878e;
+  --text-subtle: #86a3aa;
 
   --accent: #5ccfdf;
   --accent-hover: #85dde9;
@@ -149,7 +158,7 @@
 .sidebar {
   --text: #ffffff;
   --text-muted: rgba(235, 232, 255, 0.78);
-  --text-subtle: rgba(235, 232, 255, 0.55);
+  --text-subtle: rgba(235, 232, 255, 0.66);
   --surface: rgba(255, 255, 255, 0.08);
   --surface-2: rgba(255, 255, 255, 0.1);
   --border: rgba(255, 255, 255, 0.16);
@@ -162,6 +171,8 @@
   --red-soft: rgba(255, 157, 176, 0.16);
   --amber: #ffd27a;
   --amber-soft: rgba(255, 210, 122, 0.16);
+  --red-text: var(--red);
+  --amber-text: var(--amber);
   color: var(--text);
 }
 .sidebar .nav-item {
@@ -299,7 +310,7 @@ button {
   background: color-mix(in srgb, var(--red) 86%, #000);
 }
 .btn-danger-ghost {
-  color: var(--red);
+  color: var(--red-text);
 }
 .btn-danger-ghost:hover {
   background: var(--red-soft);
@@ -327,7 +338,7 @@ a.btn:hover {
 }
 .icon-btn.danger:hover {
   background: var(--red-soft);
-  color: var(--red);
+  color: var(--red-text);
 }
 
 .input,
@@ -378,7 +389,7 @@ textarea.input {
   color: var(--text-muted);
 }
 .required {
-  color: var(--red);
+  color: var(--red-text);
 }
 .optional {
   font-weight: 400;
@@ -393,11 +404,11 @@ textarea.input {
 .field-error {
   font-size: 12px;
   font-weight: 500;
-  color: var(--red);
+  color: var(--red-text);
 }
 
 .form-error {
-  color: var(--red);
+  color: var(--red-text);
   background: var(--red-soft);
   padding: 8px 12px;
   border-radius: var(--radius-sm);
@@ -407,7 +418,7 @@ textarea.input {
   display: flex;
   align-items: flex-start;
   gap: 10px;
-  color: var(--green);
+  color: var(--green-text);
   background: var(--green-soft);
   padding: 10px 12px;
   border-radius: var(--radius-sm);
@@ -707,9 +718,9 @@ textarea.input {
 .field-msg svg {
   flex-shrink: 0;
 }
-.field-msg.error { color: var(--red); }
-.field-msg.ok { color: var(--green); }
-.field-msg.warn { color: var(--amber); }
+.field-msg.error { color: var(--red-text); }
+.field-msg.ok { color: var(--green-text); }
+.field-msg.warn { color: var(--amber-text); }
 
 .strength {
   display: flex;
@@ -736,14 +747,14 @@ textarea.input {
   text-align: right;
   color: var(--text-muted);
 }
-.score-0 .strength-label, .score-1 .strength-label { color: var(--red); }
+.score-0 .strength-label, .score-1 .strength-label { color: var(--red-text); }
 .score-1 .on { background: var(--red); }
 .score-2 .on { background: var(--amber); }
-.score-2 .strength-label { color: var(--amber); }
+.score-2 .strength-label { color: var(--amber-text); }
 .score-3 .on { background: var(--teal); }
-.score-3 .strength-label { color: var(--teal); }
+.score-3 .strength-label { color: var(--teal-text); }
 .score-4 .on { background: var(--green); }
-.score-4 .strength-label { color: var(--green); }
+.score-4 .strength-label { color: var(--green-text); }
 .strength-tip {
   padding-top: 4px;
   font-size: 12px;
@@ -1098,7 +1109,7 @@ textarea.input {
   background: var(--accent-soft);
 }
 [data-theme='dark'] .theme-toggle:hover {
-  color: var(--amber);
+  color: var(--amber-text);
   border-color: var(--amber);
   background: var(--amber-soft);
 }
@@ -1184,7 +1195,7 @@ html:not(.reveal-shrink)::view-transition-new(root) {
 }
 .nav-item.warn .nav-count {
   background: var(--red-soft);
-  color: var(--red);
+  color: var(--red-text);
 }
 
 .sidebar-footer {
@@ -1296,7 +1307,7 @@ html:not(.reveal-shrink)::view-transition-new(root) {
 }
 /* "7 open tasks · 1 overdue" under the heading. */
 .heading-overdue {
-  color: var(--red);
+  color: var(--red-text);
   font-weight: 600;
 }
 
@@ -1475,9 +1486,9 @@ html:not(.reveal-shrink)::view-transition-new(root) {
 .filter-option.picked.at {
   background: var(--accent-soft);
 }
-.flag-high { color: var(--red); }
-.flag-medium { color: var(--amber); }
-.flag-low { color: var(--teal); }
+.flag-high { color: var(--red-text); }
+.flag-medium { color: var(--amber-text); }
+.flag-low { color: var(--teal-text); }
 
 /* Narrow space: search + 3 icon filters on one line; filters slide away while searching. */
 @container (max-width: 660px) {
@@ -1817,7 +1828,7 @@ html:not(.reveal-shrink)::view-transition-new(root) {
   border-radius: 999px;
   font-size: 12px;
   font-weight: 600;
-  color: var(--accent);
+  color: var(--accent-hover);
   background: var(--accent-soft);
   cursor: pointer;
 }
@@ -1825,7 +1836,7 @@ html:not(.reveal-shrink)::view-transition-new(root) {
   text-decoration: underline;
 }
 .files-chip.failed {
-  color: var(--red);
+  color: var(--red-text);
   background: var(--red-soft);
 }
 .task-meta {
@@ -1843,11 +1854,11 @@ html:not(.reveal-shrink)::view-transition-new(root) {
   color: var(--text-muted);
 }
 .meta.overdue {
-  color: var(--red);
+  color: var(--red-text);
   font-weight: 600;
 }
 .meta.completed {
-  color: var(--green);
+  color: var(--green-text);
 }
 .meta.subtle {
   color: var(--text-subtle);
@@ -1862,12 +1873,12 @@ html:not(.reveal-shrink)::view-transition-new(root) {
   font-weight: 600;
   font-size: 11px;
 }
-.priority-high.badge { color: var(--red); background: var(--red-soft); }
-.priority-medium.badge { color: var(--amber); background: var(--amber-soft); }
-.priority-low.badge { color: var(--teal); background: var(--teal-soft); }
+.priority-high.badge { color: var(--red-text); background: var(--red-soft); }
+.priority-medium.badge { color: var(--amber-text); background: var(--amber-soft); }
+.priority-low.badge { color: var(--teal-text); background: var(--teal-soft); }
 .status-todo.badge { color: var(--text-muted); background: var(--gray-soft); }
-.status-in_progress.badge { color: var(--accent); background: var(--accent-soft); }
-.status-done.badge { color: var(--green); background: var(--green-soft); }
+.status-in_progress.badge { color: var(--accent-hover); background: var(--accent-soft); }
+.status-done.badge { color: var(--green-text); background: var(--green-soft); }
 
 .task-actions {
   display: flex;
@@ -2051,7 +2062,7 @@ kbd {
   padding: 2px 10px;
   border-radius: 999px;
   background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--accent-hover);
   font-variant-numeric: tabular-nums;
 }
 .modal-body {
@@ -2097,11 +2108,11 @@ kbd {
   font-weight: 600;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
 }
-.segmented .active.priority-high { color: var(--red); }
-.segmented .active.priority-medium { color: var(--amber); }
-.segmented .active.priority-low { color: var(--teal); }
+.segmented .active.priority-high { color: var(--red-text); }
+.segmented .active.priority-medium { color: var(--amber-text); }
+.segmented .active.priority-low { color: var(--teal-text); }
 .segmented .active.status-in_progress { color: var(--accent); }
-.segmented .active.status-done { color: var(--green); }
+.segmented .active.status-done { color: var(--green-text); }
 
 .chips {
   display: flex;
@@ -2129,7 +2140,7 @@ kbd {
 .chip-clear:hover {
   border-color: var(--red);
   background: var(--red-soft);
-  color: var(--red);
+  color: var(--red-text);
 }
 .chip:disabled {
   opacity: 0.45;
@@ -2142,7 +2153,7 @@ kbd {
 .chip-clear:disabled:hover {
   border-color: var(--red);
   background: var(--red-soft);
-  color: var(--red);
+  color: var(--red-text);
 }
 
 .timeline-info {
@@ -2482,7 +2493,7 @@ kbd {
 }
 .team-name-tip {
   font-size: 12px;
-  color: var(--amber);
+  color: var(--amber-text);
 }
 /* Narrow page (phone, or a small window): steps stack, icon on the left. */
 @container (max-width: 620px) {
@@ -2524,7 +2535,7 @@ kbd {
   padding: 1px 8px;
   border-radius: 999px;
   background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--accent-hover);
   font-size: 12px;
   font-weight: 700;
   text-align: center;
@@ -2615,7 +2626,7 @@ kbd {
 }
 .team-tile-crown {
   flex-shrink: 0;
-  color: var(--amber);
+  color: var(--amber-text);
 }
 .team-tile-arrow {
   flex-shrink: 0;
@@ -2710,7 +2721,7 @@ kbd {
   padding: 2px 10px;
   border-radius: 999px;
   background: var(--green-soft);
-  color: var(--green);
+  color: var(--green-text);
   font-size: 12px;
   font-weight: 700;
 }
@@ -2790,7 +2801,7 @@ kbd {
   padding: 3px 10px;
   border-radius: 999px;
   background: var(--amber-soft);
-  color: var(--amber);
+  color: var(--amber-text);
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.06em;
@@ -2873,7 +2884,7 @@ kbd {
   padding-bottom: 16px;
 }
 .btn-ghost.btn-danger-ghost:hover:not(:disabled) {
-  color: var(--red);
+  color: var(--red-text);
   background: var(--red-soft);
   border-color: color-mix(in srgb, var(--red) 40%, transparent);
 }
@@ -3015,7 +3026,7 @@ kbd {
 }
 .team-nav-crown {
   flex-shrink: 0;
-  color: var(--amber);
+  color: var(--amber-text);
 }
 .sidebar a.nav-item:hover {
   text-decoration: none;
@@ -3157,8 +3168,8 @@ kbd {
 
 /* ───────── Team tasks (Team mode step 3) ───────── */
 /* Status badges only team tasks have. */
-.status-submitted.badge { color: var(--accent); background: var(--accent-soft); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent); }
-.status-late.badge { color: var(--amber); background: var(--amber-soft); }
+.status-submitted.badge { color: var(--accent-hover); background: var(--accent-soft); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent); }
+.status-late.badge { color: var(--amber-text); background: var(--amber-soft); }
 .segmented .active.status-submitted { color: var(--accent); }
 .segmented button {
   display: inline-flex;
@@ -3248,7 +3259,7 @@ kbd {
   white-space: nowrap;
 }
 .meta.person.gone {
-  color: var(--amber);
+  color: var(--amber-text);
 }
 .person-note {
   font-weight: 500;
@@ -3425,7 +3436,7 @@ kbd {
   line-height: 1.55;
 }
 .details-info .overdue dd {
-  color: var(--red);
+  color: var(--red-text);
   font-weight: 600;
 }
 .details-done {
@@ -3435,7 +3446,7 @@ kbd {
   padding: 10px 12px;
   border-radius: var(--radius);
   background: var(--green-soft);
-  color: var(--green);
+  color: var(--green-text);
   font-size: 13px;
   font-weight: 600;
 }
@@ -3643,7 +3654,7 @@ kbd {
   border-color: color-mix(in srgb, var(--red) 35%, var(--border));
 }
 .settings-danger .team-card-title svg {
-  color: var(--red);
+  color: var(--red-text);
 }
 .btn-danger {
   background: var(--red);
@@ -3981,7 +3992,7 @@ kbd {
 }
 .chat-row-done {
   flex-shrink: 0;
-  color: var(--green);
+  color: var(--green-text);
 }
 .chat-row-last {
   color: var(--text-muted);
@@ -4147,7 +4158,7 @@ kbd {
 .chat-online {
   flex-shrink: 0;
   white-space: pre; /* keeps the space before the task's name */
-  color: var(--green);
+  color: var(--green-text);
   font-weight: 600;
 }
 .chat-body {
@@ -4221,7 +4232,7 @@ kbd {
   align-items: center;
   gap: 10px;
   margin: 14px 0 4px;
-  color: var(--accent);
+  color: var(--accent-hover);
   font-size: 11.5px;
   font-weight: 700;
 }
@@ -4252,7 +4263,7 @@ kbd {
   background: var(--border-strong);
 }
 .chat-thread.hidden-from-doer {
-  color: var(--amber);
+  color: var(--amber-text);
 }
 .chat-msg {
   display: flex;
@@ -4329,7 +4340,7 @@ kbd {
   justify-content: flex-end;
   gap: 4px 12px;
   margin-top: 4px;
-  color: var(--red);
+  color: var(--red-text);
   font-size: 12px;
   text-align: right;
 }
@@ -4435,7 +4446,7 @@ kbd {
   outline: none;
 }
 .chat-menu button.danger {
-  color: var(--red);
+  color: var(--red-text);
 }
 .chat-menu button.danger:hover,
 .chat-menu button.danger:focus-visible {
@@ -4776,7 +4787,7 @@ textarea.chat-input {
   color: var(--text-subtle);
 }
 .chat-counter.over {
-  color: var(--red);
+  color: var(--red-text);
   font-weight: 600;
 }
 .chat-send {
@@ -4791,7 +4802,7 @@ textarea.chat-input {
   padding: 14px 18px;
   border-top: 1px solid var(--border);
   background: var(--amber-soft);
-  color: var(--amber);
+  color: var(--amber-text);
   font-size: 13px;
   font-weight: 600;
   line-height: 1.45;
@@ -4990,10 +5001,10 @@ textarea.chat-input {
   background: var(--gray-soft);
   color: var(--text-muted);
 }
-.file-icon.file-pdf { background: var(--red-soft); color: var(--red); }
+.file-icon.file-pdf { background: var(--red-soft); color: var(--red-text); }
 .file-icon.file-word { background: rgba(43, 108, 223, 0.12); color: #2b6cdf; }
-.file-icon.file-excel { background: var(--green-soft); color: var(--green); }
-.file-icon.file-powerpoint { background: var(--amber-soft); color: var(--amber); }
+.file-icon.file-excel { background: var(--green-soft); color: var(--green-text); }
+.file-icon.file-powerpoint { background: var(--amber-soft); color: var(--amber-text); }
 .file-icon.file-image { background: var(--accent-soft); color: var(--accent); }
 [data-theme='dark'] .file-icon.file-word { background: rgba(120, 170, 255, 0.15); color: #8db6ff; }
 .file-main {
@@ -5031,13 +5042,13 @@ textarea.chat-input {
 }
 /* The owner's list: an earlier member's work that the person doing the task now can't see. */
 .file-hidden {
-  color: var(--amber);
+  color: var(--amber-text);
   font-weight: 600;
 }
 .file-error {
   font-size: 12px;
   font-weight: 500;
-  color: var(--red);
+  color: var(--red-text);
   line-height: 1.4;
 }
 .file-actions {
@@ -5270,7 +5281,7 @@ button.chat-files-line.fresh:hover {
 }
 
 .chat-msg-tool.danger:hover {
-  color: var(--red);
+  color: var(--red-text);
 }
 .delete-files {
   margin: 0 0 10px;
@@ -5565,11 +5576,11 @@ button.notif-item:focus-visible {
 }
 .notif-icon.soon {
   background: var(--amber-soft);
-  color: var(--amber);
+  color: var(--amber-text);
 }
 .notif-icon.late {
   background: var(--red-soft);
-  color: var(--red);
+  color: var(--red-text);
 }
 .notif-text {
   display: flex;
@@ -5991,7 +6002,7 @@ button.notif-item:hover .notif-check {
 }
 .chat-row-bubble svg {
   flex-shrink: 0;
-  color: var(--red);
+  color: var(--red-text);
 }
 .chat-row-who {
   flex-shrink: 0;
@@ -6217,7 +6228,7 @@ button.notif-item:hover .notif-check {
 }
 .reminder-chip-x:hover {
   background: var(--red-soft);
-  color: var(--red);
+  color: var(--red-text);
 }
 .reminder-add-btn {
   display: inline-flex;
@@ -6320,7 +6331,7 @@ button.notif-item:hover .notif-check {
   margin: 0;
   font-size: 12.5px;
   font-weight: 600;
-  color: var(--green);
+  color: var(--green-text);
 }
 
 /* "Add to all my tasks…": over the task's window or the pop-over. */
@@ -6499,7 +6510,7 @@ button.notif-item:hover .notif-check {
 }
 .push-note {
   margin: 0 0 8px;
-  color: var(--amber);
+  color: var(--amber-text);
 }
 .push-test {
   display: flex;
@@ -6516,11 +6527,11 @@ button.notif-item:hover .notif-check {
   min-width: 0;
 }
 .push-test-text.came {
-  color: var(--green);
+  color: var(--green-text);
   font-weight: 600;
 }
 .push-test-text.late {
-  color: var(--amber);
+  color: var(--amber-text);
 }
 /* Settings → Notifications: the browser's pop-ups for your reminders. */
 .popups-allow {
@@ -6538,11 +6549,11 @@ button.notif-item:hover .notif-check {
 }
 .popups-state.on {
   background: var(--green-soft);
-  color: var(--green);
+  color: var(--green-text);
 }
 .popups-state.blocked {
   background: var(--red-soft);
-  color: var(--red);
+  color: var(--red-text);
 }
 
 /* ───────────── Notifications: the filter (funnel ▸ menu), the bin, and ✕ on each ───────────── */
@@ -6556,7 +6567,7 @@ button.notif-item:hover .notif-check {
   background: none;
 }
 .notif-clear:not(:disabled):hover {
-  color: var(--red);
+  color: var(--red-text);
   background: var(--red-soft);
 }
 /* Room for the menu when the list is short (it opens inside the panel, which clips what sticks out). */
@@ -6640,7 +6651,7 @@ button.notif-item:hover .notif-check {
 }
 .notif-x:hover,
 .notif-x:focus-visible {
-  color: var(--red);
+  color: var(--red-text);
   border-color: var(--red);
   outline: none;
 }
