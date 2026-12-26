@@ -4,6 +4,7 @@ import { Link, useLocation, useNavigationType } from 'react-router-dom';
 import { NAME_MAX } from '../constants';
 import { useAuth } from '../context/AuthContext';
 import { useTheme, type ThemeChoice } from '../context/ThemeContext';
+import LegalLinks from './LegalLinks';
 import { ChatExtrasMissingError, chatPrivacyService } from '../services/chatPrivacy';
 import { notificationService, NotificationsMissingError } from '../services/notifications';
 import { canPush, onPushChange, onTestPopUp, PushMissingError, pushService, type PushState } from '../services/push';
@@ -62,6 +63,7 @@ export default function SettingsPage({ user, teams, onSaveAccount, beforeLogOut,
       <PasswordCard user={user} onSaveAccount={onSaveAccount} />
       {!user.isGuest && <SessionsCard beforeLogOut={beforeLogOut} />}
       <DeleteCard user={user} teams={teams} beforeLogOut={beforeLogOut} />
+      <LegalLinks />
     </div>
   );
 }

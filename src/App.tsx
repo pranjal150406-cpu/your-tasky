@@ -4,6 +4,7 @@ import { modeOf } from './components/ModeSwitch';
 import { useAuth } from './context/AuthContext';
 import AuthPage from './pages/AuthPage';
 import ForgotPasswordPage from './pages/ForgotPasswordPage';
+import LegalPage from './pages/LegalPage';
 import JoinPage from './pages/JoinPage';
 import ResetPasswordPage from './pages/ResetPasswordPage';
 import TasksPage from './pages/TasksPage';
@@ -32,6 +33,7 @@ export default function App() {
   useEffect(() => {
     // (Not from /reset-password: that would take the page away before the new password is saved, on a refresh.)
     if (!userId || passwordRecovery || pathname === '/reset-password' || pathname.startsWith('/join/')) return;
+    if (pathname === '/privacy' || pathname === '/terms') return; // reading those, in a tab of their own
     const target = afterLogin();
     if (target !== '/') navigate(target, { replace: true });
   }, [userId]); // only when someone logs in
@@ -62,6 +64,9 @@ export default function App() {
       <Route path="/reset-password" element={<ResetPasswordPage />} />
       {/* An invite link. Works logged out too: it shows the team and how to join. */}
       <Route path="/join/:code" element={<JoinPage />} />
+      {/* For everyone, logged in or not. */}
+      <Route path="/privacy" element={<LegalPage page="privacy" />} />
+      <Route path="/terms" element={<LegalPage page="terms" />} />
       {/* Personal mode (/) and Team mode (/team, /team/<id>, …) are one page, so switching keeps the sidebar and tasks loaded.
           TasksPage draws what each address shows, so these have no content of their own (null, not left out:
           left out, React Router warns about an "empty page" in the console). */}

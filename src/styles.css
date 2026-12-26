@@ -707,6 +707,86 @@ textarea.input {
   box-shadow: 0 0 0 3px var(--red-soft);
 }
 
+/* Privacy · Terms: under the log-in and invite cards, and at the end of Settings. */
+.legal-links {
+  display: flex;
+  justify-content: center;
+  gap: 4px 18px;
+  margin: 0;
+  font-size: 13px;
+}
+.legal-links a {
+  padding: 6px 4px;
+  color: var(--text-muted);
+}
+/* The Privacy and Terms pages: a column that's easy to read. */
+.legal {
+  min-height: 100%;
+  padding: 0 20px 64px;
+  background: var(--surface);
+}
+.legal-top,
+.legal-text {
+  max-width: 700px;
+  margin: 0 auto;
+}
+.legal-top {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 16px 0;
+}
+.legal-top nav {
+  display: flex;
+  gap: 4px;
+  margin-left: auto;
+}
+.legal-top nav a {
+  padding: 8px 12px;
+  border-radius: var(--radius-md);
+  color: var(--text-muted);
+  font-size: 14px;
+  font-weight: 600;
+}
+.legal-top nav a[aria-current] {
+  background: var(--accent-soft);
+  color: var(--accent-hover);
+}
+.legal-text {
+  font-size: 15px;
+  line-height: 1.65;
+}
+.legal-text h1 {
+  margin: 20px 0 2px;
+  font-size: 30px;
+}
+.legal-text h2 {
+  margin: 30px 0 8px;
+  font-size: 18px;
+}
+.legal-text p {
+  margin: 0 0 10px;
+}
+.legal-text ul {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin: 0 0 10px;
+  padding-left: 20px;
+}
+.legal-text a {
+  text-decoration: underline;
+}
+.legal-short {
+  margin-top: 20px;
+  padding: 16px 20px 8px;
+  border-radius: var(--radius);
+  background: var(--accent-soft);
+}
+.legal-short h2 {
+  margin-top: 0;
+}
+
 /* Small message under a field: error / ok / heads-up. */
 .field-msg {
   display: flex;

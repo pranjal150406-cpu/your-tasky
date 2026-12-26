@@ -1,6 +1,7 @@
 import { Check } from 'lucide-react';
 import type { MouseEvent, ReactNode } from 'react';
 import { APP_NAME } from '../constants';
+import LegalLinks from './LegalLinks';
 import ThemeToggle from './ThemeToggle';
 
 /** The shared look of the log-in, sign-up and password-reset pages: moving background, logo, theme toggle. */
@@ -30,6 +31,7 @@ export default function AuthLayout({ children }: { children: ReactNode }) {
           <span className="brand-text">{APP_NAME}</span>
         </h1>
         {children}
+        <LegalLinks />
       </div>
     </div>
   );
