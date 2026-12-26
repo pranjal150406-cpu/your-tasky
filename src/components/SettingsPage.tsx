@@ -1,5 +1,5 @@
 import { ArrowRight, Bell, Check, KeyRound, Lock, LogOut, Mail, MonitorSmartphone, Moon, Palette, ShieldCheck, Sun, Trash2, UserRound, X } from 'lucide-react';
-import { Fragment, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { Link, useLocation, useNavigationType } from 'react-router-dom';
 import { NAME_MAX } from '../constants';
 import { useAuth } from '../context/AuthContext';
@@ -13,7 +13,9 @@ import { circleReveal } from '../utils/circleReveal';
 import { shake } from '../utils/dom';
 import { askForPopUps, popUpState, type PopUpState } from '../utils/browserPopUps';
 import { NOTIFICATION_SWITCHES } from '../utils/notifications';
+import { useBackCloses } from '../hooks/useBackCloses';
 import Avatar, { initials } from './Avatar';
+import ConfirmWindow from './ConfirmWindow';
 import FieldMessage from './FieldMessage';
 import GoogleIcon from './GoogleIcon';
 import PasswordInput from './PasswordInput';
@@ -318,7 +320,7 @@ const THEME_CHOICES: { id: ThemeChoice; label: string; icon: ReactNode }[] = [
 function AppearanceCard() {
   const { theme, choice, setChoice } = useTheme();
 
-  function pick(e: MouseEvent<HTMLButtonElement>, next: ThemeChoice) {
+  function pick(button: HTMLButtonElement, next: ThemeChoice) {
     if (next === choice) return;
     const nextTheme = next === 'system' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : next;
     if (nextTheme === theme) {
@@ -326,20 +328,33 @@ function AppearanceCard() {
       return;
     }
     // Like the light/dark button: dark grows out of the button pressed, light pulls back into it.
-    circleReveal(e.currentTarget, () => setChoice(next), { shrink: theme === 'dark' });
+    circleReveal(button, () => setChoice(next), { shrink: theme === 'dark' });
+  }
+
+  // Like any group of round buttons: the arrow keys pick the next one, and Tab goes in and out of the group.
+  function onKeyDown(e: KeyboardEvent<HTMLDivElement>) {
+    const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
+    if (!step || e.ctrlKey || e.metaKey || e.altKey) return;
+    e.preventDefault();
+    const at = THEME_CHOICES.findIndex((c) => c.id === choice);
+    const next = (at + step + THEME_CHOICES.length) % THEME_CHOICES.length;
+    const button = e.currentTarget.querySelectorAll('button')[next];
+    button.focus();
+    pick(button, THEME_CHOICES[next].id);
   }
 
   return (
-    <Card id="settings-appearance" icon={<Palette size={17} />} title="Appearance">
-      <div className="segmented settings-theme" role="radiogroup" aria-labelledby="settings-appearance">
+    <Card id="settings-appearance"  icon={<Palette size={17} />} title="Appearance">
+      <div className="segmented settings-theme" role="radiogroup" aria-labelledby="settings-appearance" onKeyDown={onKeyDown}>
         {THEME_CHOICES.map((c) => (
           <button
             key={c.id}
             type="button"
             role="radio"
             aria-checked={choice === c.id}
+            tabIndex={choice === c.id ? 0 : -1}
             className={choice === c.id ? 'active' : ''}
-            onClick={(e) => pick(e, c.id)}
+            onClick={(e) => pick(e.currentTarget, c.id)}
           >
             {c.icon}
             <span>{c.label}</span>
@@ -843,21 +858,13 @@ function PasswordCard({ user, onSaveAccount }: { user: User; onSaveAccount: () =
 
 function SessionsCard({ beforeLogOut }: Pick<Props, 'beforeLogOut'>) {
   const { signOutEverywhere } = useAuth();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-
-  async function run() {
-    if (!window.confirm('Log out on every phone and computer, this one too?\n\nYou’ll need your password (or Google) to log in again.')) return;
-    setBusy(true);
-    setError('');
-    try {
-      await beforeLogOut();
-      await signOutEverywhere(); // then the log-in page shows
-    } catch (err) {
-      setError(errorText(err));
-      setBusy(false);
-    }
-  }
+  const [asking, setAsking] = useState(false);
+  const closeWindow = useRef<(() => boolean) | null>(null);
+  useBackCloses('logOutEverywhere', asking, () => {
+    if (closeWindow.current) return closeWindow.current();
+    setAsking(false);
+    return true;
+  });
 
   return (
     <Card id="settings-sessions" icon={<MonitorSmartphone size={17} />} title="Logged-in devices">
@@ -865,13 +872,28 @@ function SessionsCard({ beforeLogOut }: Pick<Props, 'beforeLogOut'>) {
         Logs you out on every phone and computer where you’re logged in to Your Tasky, this one too. Handy if you logged in on
         someone else’s device. Others are logged out the next time they open the app.
       </p>
-      <ErrorNote message={error} onClose={() => setError('')} />
       <div className="settings-actions">
-        <button type="button" className="btn btn-ghost" onClick={() => void run()} disabled={busy}>
-          {busy ? <span className="btn-spinner" /> : <LogOut size={16} />}
+        <button type="button" className="btn btn-ghost" onClick={() => setAsking(true)}>
+          <LogOut size={16} />
           <span>Log out everywhere</span>
         </button>
       </div>
+      {asking && (
+        <ConfirmWindow
+          icon={<MonitorSmartphone size={18} />}
+          title="Log out everywhere?"
+          confirmLabel="Log out everywhere"
+          confirmIcon={<LogOut size={16} />}
+          onConfirm={async () => {
+            await beforeLogOut();
+            await signOutEverywhere(); // then the log-in page shows
+          }}
+          onClose={() => setAsking(false)}
+          closeRef={closeWindow}
+        >
+          This logs you out on every phone and computer, this one too. You’ll need your password (or Google) to log in again.
+        </ConfirmWindow>
+      )}
     </Card>
   );
 }
