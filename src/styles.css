@@ -3668,7 +3668,7 @@ kbd {
   color: var(--red-text);
 }
 .btn-danger {
-  background: var(--red);
+  background: var(--count-red); /* (dark mode's --red is too light under white text) */
   color: #ffffff;
   border: 1px solid transparent;
 }
@@ -4371,8 +4371,68 @@ kbd {
 .chat-error {
   margin-top: 12px;
 }
+/* Selecting messages to delete: a tick at the start of each line (a press anywhere on the line ticks it), and a bar
+   with Select all, Delete and Cancel in place of the message box. */
+.chat-pick {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 -8px;
+  padding: 2px 8px;
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+.chat-pick > .chat-msg {
+  margin-top: 3px;
+  margin-bottom: 3px;
+}
+.chat-pick > .chat-msg.mine {
+  align-self: auto;
+  margin-left: auto;
+}
+.chat-pick > input {
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: inherit;
+}
+.chat-pick:hover {
+  background: var(--surface-hover);
+}
+.chat-pick:has(:checked) {
+  background: var(--accent-soft);
+}
+.chat-pick:has(:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.chat-pick-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 63px;
+  padding: 10px 14px;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+/* A question with two ways to do it: the buttons under each other, the red one on top. */
+.modal-footer.stacked {
+  flex-direction: column-reverse;
+  align-items: stretch;
+}
+.modal-footer.stacked .spacer {
+  display: none;
+}
+#confirm-text > p {
+  margin: 0;
+}
+#confirm-text > p + p {
+  margin-top: 8px;
+}
 /* A 🙂 and a ⋯ beside a message when you point at it (phones: press and hold the message), its menu
-   (Copy text, Edit, Delete for me, Delete for everyone), and a deleted message (a dashed outline, no colour). */
+   (Copy text, Edit, Select, Delete for me, Delete for everyone), and a deleted message (a dashed outline, no colour). */
 .chat-msg.has-tools,
 .chat-msg.has-tools .chat-bubble {
   position: relative;
@@ -4828,6 +4888,7 @@ textarea.chat-input {
 /* Wide chats (a big screen): the messages and the box to write in stay in a column you can read. */
 .chat-body,
 .chat-edit,
+.chat-pick-bar,
 .chat-compose {
   padding-left: max(16px, calc((100% - 860px) / 2));
   padding-right: max(16px, calc((100% - 860px) / 2));

@@ -13,6 +13,8 @@ interface Props {
   confirmLabel: string;
   confirmIcon: ReactNode;
   cancelLabel?: string;
+  /** A second way to do it, beside the first, in red ("Delete for everyone"). The buttons are then under each other. */
+  other?: { label: string; icon: ReactNode; onConfirm: () => Promise<void> };
   /** Does it. The window stays open meanwhile, and shows the error if this throws; done, it closes. */
   onConfirm: () => Promise<void>;
   onClose: () => void;
@@ -21,9 +23,10 @@ interface Props {
 }
 
 /** A question in the app's own window, instead of the browser's grey box (Settings review #8 and #11). */
-export default function ConfirmWindow({ icon, title, children, confirmLabel, confirmIcon, cancelLabel = 'Cancel', onConfirm, onClose, closeRef }: Props) {
+export default function ConfirmWindow({ icon, title, children, confirmLabel, confirmIcon, cancelLabel = 'Cancel', other, onConfirm, onClose, closeRef }: Props) {
   useScrollLock(); // the page behind the window doesn't scroll
-  const [busy, setBusy] = useState(false);
+  const [busyWith, setBusyWith] = useState<'main' | 'other' | null>(null);
+  const busy = busyWith !== null;
   const [error, setError] = useState('');
   const confirmRef = useRef<HTMLButtonElement>(null);
   const { closing, close } = useClosing(onClose);
@@ -48,16 +51,16 @@ export default function ConfirmWindow({ icon, title, children, confirmLabel, con
     return () => before?.focus();
   }, []);
 
-  async function confirm() {
+  async function confirm(which: 'main' | 'other' = 'main') {
     if (busy || closing) return;
     setError('');
-    setBusy(true);
+    setBusyWith(which);
     try {
-      await onConfirm();
+      await (which === 'other' ? other!.onConfirm() : onConfirm());
       close();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Something went wrong.');
-      setBusy(false);
+      setBusyWith(null);
     }
   }
 
@@ -81,15 +84,21 @@ export default function ConfirmWindow({ icon, title, children, confirmLabel, con
             </p>
           )}
         </div>
-        <footer className="modal-footer">
+        <footer className={`modal-footer ${other ? 'stacked' : ''}`}>
           <span className="spacer" />
           <button type="button" className="btn btn-ghost" onClick={requestClose} disabled={busy}>
             {cancelLabel}
           </button>
           <button ref={confirmRef} type="button" className="btn btn-primary" onClick={() => void confirm()} disabled={busy}>
-            {busy ? <span className="btn-spinner" /> : confirmIcon}
+            {busyWith === 'main' ? <span className="btn-spinner" /> : confirmIcon}
             <span>{confirmLabel}</span>
           </button>
+          {other && (
+            <button type="button" className="btn btn-danger" onClick={() => void confirm('other')} disabled={busy}>
+              {busyWith === 'other' ? <span className="btn-spinner" /> : other.icon}
+              <span>{other.label}</span>
+            </button>
+          )}
         </footer>
       </div>
     </div>,

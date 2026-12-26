@@ -55,7 +55,7 @@ function chatLastOf(r: TeamTaskRow): ChatLast | null | undefined {
   return {
     at: iso(r.chat_last_at)!,
     body: r.chat_last_body ?? '',
-    kind: r.chat_last_kind === 'file' ? 'file' : 'text',
+    kind: r.chat_last_kind === 'file' || r.chat_last_kind === 'deleted' ? r.chat_last_kind : 'text',
     senderId: r.chat_last_sender_id ?? null,
     senderName: r.chat_last_sender_name ?? 'Someone',
   };
@@ -230,6 +230,7 @@ export const teamTaskService: TeamTaskService | null = supabase ? cloudTeamTasks
  * The message only says that something changed; the app then loads the tasks again.
  * A new chat message comes down the same channel as a "task_message", with the whole message in it:
  * an open chat shows it straight away, and the task lists load again (for the unread numbers).
+ * "task_message_deleted" says which ones were deleted (for everyone, or just for you on another device).
  * A file added to or removed from a task comes as "task_files_changed", with the task's id: its open
  * window loads the files again, and the task lists their numbers.
  * Personal chats use the same channel: "dm_message" (the whole message), "dm_changed" (read on another of your
@@ -249,6 +250,8 @@ interface Listener {
   onChange?: () => void;
   /** A chat message came (the raw message from the database; services/taskChat.ts reads it). */
   onMessage?: (payload: Record<string, unknown>) => void;
+  /** Messages in a task's chat were deleted ({ task_id, ids, just_me }). */
+  onMessagesDeleted?: (payload: Record<string, unknown>) => void;
   /** A task's files changed (its id). */
   onFiles?: (taskId: string) => void;
   /** Your notifications changed (a new one, or read on another device). */
@@ -294,6 +297,10 @@ function connect(userId: string) {
   ch.on('broadcast', { event: 'task_message' }, ({ payload }) => {
     listeners.forEach((l) => l.onMessage?.(payload as Record<string, unknown>));
     tellListeners();
+  });
+  ch.on('broadcast', { event: 'task_message_deleted' }, ({ payload }) => {
+    listeners.forEach((l) => l.onMessagesDeleted?.((payload ?? {}) as Record<string, unknown>));
+    tellListeners(); // (the unread numbers, and the newest message in the list of chats)
   });
   ch.on('broadcast', { event: 'task_files_changed' }, ({ payload }) => {
     const taskId = (payload as { task?: unknown } | undefined)?.task;
@@ -405,6 +412,11 @@ export function watchTaskMessages(
   onResync: () => void,
 ): () => void {
   return watchChannel(userId, { onMessage, onResync });
+}
+
+/** Calls `onDeleted` when messages in a task's chat were deleted. Returns a function that stops it. */
+export function watchDeletedMessages(userId: string, onDeleted: (payload: Record<string, unknown>) => void): () => void {
+  return watchChannel(userId, { onMessagesDeleted: onDeleted });
 }
 
 /**

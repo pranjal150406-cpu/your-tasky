@@ -5,6 +5,7 @@ import { useOnline } from '../hooks/usePresence';
 import { useTaskChat } from '../hooks/useTaskChat';
 import { useUploads } from '../hooks/useTaskFiles';
 import { addFiles } from '../services/fileUploads';
+import { taskChatService } from '../services/taskChat';
 import { taskFileService } from '../services/taskFiles';
 import type { ChatMessage, TaskStatus, TeamTask, User } from '../types';
 import { formatDateTime } from '../utils/dates';
@@ -120,6 +121,24 @@ export default function TaskChat({ task, user, onClose, backLabel = 'Back to the
     </div>
   );
 
+  /** Selected messages, deleted: just for you, or for everyone (files first: each goes from Files too, with its line). */
+  async function deleteMessages(list: ChatMessage[], forEveryone: boolean) {
+    let rest = list;
+    if (forEveryone) {
+      rest = list.filter((m) => !m.file);
+      for (const { file } of list) {
+        if (!file?.id || !file.path) continue;
+        await taskFileService!.remove({ id: file.id, path: file.path });
+        chat.filesGone([file.id]);
+      }
+    }
+    if (rest.length) {
+      await taskChatService!.deleteMessages(rest.map((m) => m.id), forEveryone);
+      rest.forEach((m) => chat.applyDeleted(m.id, !forEveryone));
+    }
+    onRead?.(); // (the list of chats shows the newest message)
+  }
+
   return (
     <ChatView
       chat={chat}
@@ -151,6 +170,7 @@ export default function TaskChat({ task, user, onClose, backLabel = 'Back to the
       // The same rules as in Files: the owner any file, the member their own until the task is Done.
       canDeleteFile={(m) => isOwner || (task.status !== 'done' && m.senderId === user.id)}
       onDeleteFile={(file) => taskFileService!.remove(file)}
+      onDeleteMessages={deleteMessages}
       canAttach={canAttach}
       onAttach={(files) => addFiles(task.id, files, 'chat')}
       onClose={onClose}

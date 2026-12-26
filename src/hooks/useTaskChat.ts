@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { dmDeletedFromEvent, dmMessageFromEvent, dmService } from '../services/dmChat';
 import { dmTarget, onUploadDone } from '../services/fileUploads';
-import { taskChatService, watchChat } from '../services/taskChat';
-import { watchChatEvents, watchDms, watchTaskFiles } from '../services/teamTasks';
+import { deletedFromEvent, taskChatService, watchChat } from '../services/taskChat';
+import { watchChatEvents, watchDeletedMessages, watchDms, watchTaskFiles } from '../services/teamTasks';
 import type { ChatLine, ChatMessage, DmChat, DmMessage, Reaction, TeamTask, User } from '../types';
 import { chatEventFrom, reactedWith, withReaction } from '../utils/chat';
 
@@ -40,7 +40,7 @@ interface ChatSource<M extends ChatLine> {
   /** Its files changed (a file's line added, or marked removed), or one of your uploads finished. */
   watchFiles: (changed: () => void) => () => void;
   /** Messages deleted, live: for everyone (by their sender), or just for you (on another of your devices). */
-  watchDeleted?: (onDeleted: (id: string, justMe: boolean) => void) => () => void;
+  watchDeleted: (onDeleted: (id: string, justMe: boolean) => void) => () => void;
   /** Chat extras: which kind of chat this is, in the live events (with `chatKey`: which one). */
   kind: 'task' | 'dm';
   /** True when `readerId` reading the chat means they've seen your message `m` (in a task's chat: the other one in its conversation). */
@@ -186,7 +186,7 @@ export function useChat<M extends ChatLine>(chatKey: string, source: ChatSource<
     );
     // A file added (its line) or removed (its line says so): load the newest messages again.
     const stopFiles = sourceRef.current.watchFiles(() => void loadNewest(false));
-    const stopDeleted = sourceRef.current.watchDeleted?.(applyDeleted);
+    const stopDeleted = sourceRef.current.watchDeleted(applyDeleted);
     // Chat extras, live: read, typing, reactions, a message changed.
     const stopExtras = watchChatEvents(userId, (event, payload) => {
       const e = chatEventFrom(event, payload);
@@ -211,7 +211,7 @@ export function useChat<M extends ChatLine>(chatKey: string, source: ChatSource<
     return () => {
       stop();
       stopFiles();
-      stopDeleted?.();
+      stopDeleted();
       stopExtras();
       clearTimeout(typingTimer.current);
       // Closing the chat just after a message came in: it was seen, so say "read" now instead of dropping it.
@@ -357,6 +357,8 @@ export function useChat<M extends ChatLine>(chatKey: string, source: ChatSource<
     react,
     edit,
     filesGone,
+    /** You deleted a message: it's gone (just for you), or shows as deleted. */
+    applyDeleted,
     noteTyping,
   };
 }
@@ -393,6 +395,11 @@ export function useTaskChat(task: TeamTask, user: User, onRead?: () => void) {
         stopUploads();
       };
     },
+    watchDeleted: (onDeleted) =>
+      watchDeletedMessages(user.id, (payload) => {
+        const d = deletedFromEvent(payload);
+        if (d?.taskId === task.id) d.ids.forEach((id) => onDeleted(id, d.justMe));
+      }),
     kind: 'task',
     // The owner's message is for the member of its conversation; the member's, for the owner.
     seenBy: (m, readerId) => (task.ownerId === user.id ? m.memberId === readerId : readerId === task.ownerId),

@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { useOnline } from '../hooks/usePresence';
 import { asDeleted, useDmChat } from '../hooks/useTaskChat';
 import { useUploads } from '../hooks/useTaskFiles';
+import { dmService } from '../services/dmChat';
 import { addFiles, dmTarget } from '../services/fileUploads';
 import type { DmChat as DmChatInfo, DmMessage, User } from '../types';
 import ChatView, { firstName } from './ChatView';
@@ -51,6 +52,15 @@ export default function DmChat({ chat, user, onClose, backLabel, onRead, deleted
     [all, deleted],
   );
 
+  /** Selected messages, deleted (the window asked first, so there's no Undo). */
+  async function deleteMessages(list: DmMessage[], forEveryone: boolean) {
+    for (const m of list) {
+      await dmService!.deleteMessage(m, forEveryone);
+      state.applyDeleted(m.id, !forEveryone);
+    }
+    onRead?.(); // (the list of chats shows the newest message)
+  }
+
   return (
     <ChatView
       chat={{ ...state, messages }}
@@ -74,6 +84,7 @@ export default function DmChat({ chat, user, onClose, backLabel, onRead, deleted
       backLabel={backLabel}
       emptyText={closedNote ? 'Nobody can write here now.' : `Say hello to ${first}. Only the two of you can read this chat.`}
       onDeleteMessage={onDeleteMessage}
+      onDeleteMessages={deleteMessages}
       onDeleteChat={onDelete}
       notice={deleteError}
     />

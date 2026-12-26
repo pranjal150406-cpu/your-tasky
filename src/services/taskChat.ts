@@ -34,6 +34,8 @@ interface MessageRow {
   seen?: boolean | null;
   edited_at?: string | null;
   reactions?: unknown;
+  /** Its sender deleted it for everyone (missing until schema.sql is run again: 26 Dec 2026). */
+  deleted?: boolean | null;
 }
 
 function fromRow(r: MessageRow, taskId: string): ChatMessage {
@@ -62,7 +64,15 @@ function fromRow(r: MessageRow, taskId: string): ChatMessage {
     seen: r.seen === true,
     editedAt: r.edited_at ? new Date(r.edited_at).toISOString() : null,
     reactions: reactionsFrom(r.reactions),
+    deleted: r.deleted === true,
   };
+}
+
+/** Messages deleted (the database's 'task_message_deleted'): for everyone, or just for you (on another device). */
+export function deletedFromEvent(payload: Record<string, unknown>): { taskId: string; ids: string[]; justMe: boolean } | null {
+  const { task_id: taskId, ids, just_me: justMe } = payload;
+  if (typeof taskId !== 'string' || !Array.isArray(ids)) return null;
+  return { taskId, ids: ids.filter((id): id is string => typeof id === 'string'), justMe: justMe === true };
 }
 
 /** A message that came in live (the database's 'task_message'), or null if it doesn't look like one. */
@@ -128,6 +138,19 @@ function cloudTaskChat(client: Client) {
       const row = (data as { id: string; body: string; created_at: string }[] | null)?.[0];
       if (!row) throw new Error('The message wasn’t saved. Try again.');
       return { id: row.id, body: row.body, createdAt: new Date(row.created_at).toISOString() };
+    },
+
+    /**
+     * Deletes messages of one task's chat: just for you (anyone's), or for everyone (your own typed ones: "This message
+     * was deleted" shows instead). All of them, or none. A file sent goes with taskFileService.remove().
+     */
+    async deleteMessages(messageIds: string[], forEveryone: boolean): Promise<void> {
+      const { error } = await client.rpc('delete_task_messages', { messages: messageIds, for_everyone: forEveryone });
+      if (!error) return;
+      if (missing(error)) {
+        throw new Error('Deleting messages in task chats isn’t set up in the database yet. Run supabase/schema.sql again in Supabase’s SQL Editor.');
+      }
+      teamFail(error, client);
     },
 
     /** Marks the chat read up to now (your unread number for it goes to 0, on all your devices). */

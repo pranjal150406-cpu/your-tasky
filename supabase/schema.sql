@@ -873,6 +873,22 @@ end;
 $$;
 -- A message its sender changed (they can, for 15 minutes after sending it): when. "edited" shows by its time.
 alter table public.task_messages add column if not exists edited_at timestamptz;
+-- A message its sender deleted for everyone: its text goes, "This message was deleted" shows (delete_task_messages(),
+-- under "Chat extras")…
+alter table public.task_messages add column if not exists deleted_at timestamptz;
+alter table public.task_messages drop constraint if exists task_messages_body_check;
+alter table public.task_messages add constraint task_messages_body_check
+  check (char_length(body) between 1 and 2000 or (deleted_at is not null and body = ''));
+-- …and one you deleted just for you (anyone's): the other person still has it.
+create table if not exists public.task_message_hides (
+  message_id uuid not null references public.task_messages (id) on delete cascade,
+  user_id    uuid not null references auth.users (id) on delete cascade,
+  created_at timestamptz not null default now(),
+  primary key (message_id, user_id)
+);
+create index if not exists task_message_hides_user_idx on public.task_message_hides (user_id);
+alter table public.task_message_hides enable row level security;
+revoke all on public.task_message_hides from anon, authenticated;
 
 -- The reactions there are (the app shows the same six: REACTIONS in src/utils/chat.ts).
 create or replace function public.chat_reaction_ok(emoji text)
@@ -989,13 +1005,14 @@ revoke execute on function public.task_chat_is_open_to(uuid, uuid, uuid) from pu
 -- Chat extras (step 8): seen, on your own messages only (null on theirs): the other person in that conversation
 -- has read it (the member it was for, or the owner), unless either of you switched "Seen" off in Settings;
 -- edited_at: when its sender changed it; reactions: see task_message_reactions_of().
+-- deleted: its sender deleted it for everyone (no text any more). The ones you deleted for yourself aren't in it.
 drop function if exists public.task_chat(uuid, uuid, int);
 create function public.task_chat(task uuid, older_than uuid default null, max_rows int default 50)
 returns table (
   id uuid, member_id uuid, member_name text, sender_id uuid, sender_name text,
   body text, created_at timestamptz, member_sees boolean,
   kind text, file_id uuid, file_path text, file_mime text, file_size bigint,
-  seen boolean, edited_at timestamptz, reactions jsonb
+  seen boolean, edited_at timestamptz, reactions jsonb, deleted boolean
 )
 language plpgsql
 stable
@@ -1029,13 +1046,14 @@ begin
                and r.user_id = case when my_role = 'owner' then m.member_id else task_owner end
                and public.shows_seen(r.user_id)), false)
            end,
-           m.edited_at, public.task_message_reactions_of(m.id)
+           m.edited_at, case when m.deleted_at is null then public.task_message_reactions_of(m.id) end, m.deleted_at is not null
     from public.task_messages m
     left join public.profiles mp on mp.id = m.member_id
     left join public.profiles sp on sp.id = m.sender_id
     left join public.task_files f on f.id = m.file_id
     where m.task_id = task
       and (my_role = 'owner' or public.task_chat_is_open_to(task, me, m.member_id))
+      and not exists (select 1 from public.task_message_hides h where h.message_id = m.id and h.user_id = me)
       and (cursor_id is null or (m.created_at, m.id) < (cursor_at, cursor_id))
     order by m.created_at desc, m.id desc
     limit least(greatest(coalesce(max_rows, 50), 1), 200);
@@ -2310,6 +2328,7 @@ grant execute on function public.my_notifications(int), public.read_notification
 -- How many messages the person doing a task can read (the owner's window offers to share them when giving
 -- the task to someone else), and how many you haven't read yet (the number on the task's chat button).
 -- A file that was deleted doesn't count: its line isn't shown any more (nor is it the newest message, below).
+-- Nor does a message deleted for everyone, or (for your unread ones) one you deleted for yourself.
 -- (Down here, not with the chat, because it reads `kind` and `file_id`, which the files part adds to task_messages.)
 create or replace function public.task_chat_counts(task uuid)
 returns table (total int, unread int)
@@ -2330,10 +2349,12 @@ as $$
       where (me.role = 'owner' or public.task_chat_is_open_to(task, me.id, m.member_id))
         and m.sender_id is distinct from me.id
         and m.created_at > me.read_at
+        and not exists (select 1 from public.task_message_hides h where h.message_id = m.id and h.user_id = me.id)
     )::int
   from me
   join public.task_messages m on m.task_id = task
   where me.role is not null
+    and m.deleted_at is null
     and (m.kind <> 'file' or m.file_id is not null);
 $$;
 
@@ -2353,13 +2374,15 @@ as $$
   with me as (
     select (select auth.uid()) as id, public.task_chat_role(task) as role
   )
-  select m.created_at, left(m.body, 120), m.kind, m.sender_id, coalesce(p.name, 'Someone')
+  select m.created_at, left(m.body, 120), case when m.deleted_at is null then m.kind else 'deleted' end,
+         m.sender_id, coalesce(p.name, 'Someone')
   from me
   join public.task_messages m on m.task_id = task
   left join public.profiles p on p.id = m.sender_id
   where me.role is not null
     and (me.role = 'owner' or coalesce(public.task_chat_is_open_to(task, me.id, m.member_id), false))
     and (m.kind <> 'file' or m.file_id is not null)
+    and not exists (select 1 from public.task_message_hides h where h.message_id = m.id and h.user_id = me.id)
   order by m.created_at desc, m.id desc
   limit 1;
 $$;
@@ -4078,6 +4101,121 @@ as $$
   where m.id = message;
 $$;
 
+-- Deletes messages in one task's chat (asked by the user 26 Dec 2026): just for you (anyone's), or for everyone (only
+-- your own typed ones; a file goes with remove_task_file, and its line with it). All of them, or none if one can't be.
+-- For everyone, the others' "new messages" are counted again without them (none left: that notification goes), and
+-- one they've read that showed the text doesn't any more. Whoever is told hears it live ('task_message_deleted';
+-- just_me: only you stopped seeing them).
+drop function if exists public.delete_task_messages(uuid[], boolean);
+create function public.delete_task_messages(messages uuid[], for_everyone boolean default false)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  me uuid := (select auth.uid());
+  m public.task_messages;
+  task uuid;
+  my_role text;
+  gone uuid[] := '{}';
+  told uuid[] := '{}';
+  person uuid;
+  their_read timestamptz;
+  left_count int;
+  newest text;
+  newest_from uuid;
+begin
+  if me is null then
+    raise exception 'Please log in first.';
+  end if;
+  if coalesce(cardinality(messages), 0) > 500 then
+    raise exception 'That’s a lot at once. Pick 500 messages or fewer.';
+  end if;
+  for m in select * from public.task_messages x where x.id = any (messages) for update loop
+    if task is null then
+      task := m.task_id;
+      my_role := public.task_chat_role(task);
+    elsif task <> m.task_id then
+      raise exception 'Pick messages from one chat.';
+    end if;
+    if my_role is null or (my_role <> 'owner' and not public.task_chat_is_open_to(task, me, m.member_id)) then
+      raise exception 'This message isn’t in a chat of yours any more.';
+    end if;
+    if not coalesce(for_everyone, false) then
+      insert into public.task_message_hides (message_id, user_id) values (m.id, me) on conflict do nothing;
+      gone := gone || m.id;
+      continue;
+    end if;
+    if m.sender_id is distinct from me then
+      raise exception 'Only the person who sent a message can delete it for everyone.';
+    end if;
+    if m.kind = 'file' then
+      raise exception 'Delete the file itself: its message goes with it.';
+    end if;
+    continue when m.deleted_at is not null; -- deleted already
+    told := array(select distinct p from unnest(told || public.task_message_audience(m.id)) as p);
+    update public.task_messages x set deleted_at = now(), body = '' where x.id = m.id;
+    delete from public.task_message_reactions r where r.message_id = m.id;
+    update public.notifications n set body = null
+    where n.task_id = task and n.kind = 'chat' and n.actor_id = me and n.read_at is not null and n.body = left(m.body, 160);
+    gone := gone || m.id;
+  end loop;
+  if cardinality(gone) = 0 then
+    return; -- gone already
+  end if;
+
+  if not coalesce(for_everyone, false) then
+    begin
+      perform realtime.send(jsonb_build_object('task_id', task, 'ids', to_jsonb(gone), 'just_me', true),
+                            'task_message_deleted', 'tasks:' || me::text, true);
+    exception when others then
+      null; -- Realtime isn't there: your other devices see it when they load the chat again
+    end;
+    return;
+  end if;
+
+  foreach person in array told loop
+    if person <> me then
+      their_read := greatest(
+        coalesce((select r.last_read_at from public.task_chat_reads r where r.task_id = task and r.user_id = person), '-infinity'),
+        coalesce((select max(n.read_at) from public.notifications n
+                  where n.user_id = person and n.kind = 'chat' and n.task_id = task), '-infinity'));
+      -- What's still new for them: the same messages task_messages_notify() told them about.
+      select count(*)::int,
+             (array_agg(case when x.kind = 'file' then '📎 ' || x.body else x.body end order by x.created_at desc, x.id desc))[1],
+             (array_agg(x.sender_id order by x.created_at desc, x.id desc))[1]
+      into left_count, newest, newest_from
+      from public.task_messages x
+      join public.tasks t on t.id = x.task_id
+      where x.task_id = task and x.sender_id is distinct from person and x.deleted_at is null and x.created_at > their_read
+        and (x.kind <> 'file' or x.file_id is not null)
+        and (t.user_id = person or x.member_id = person);
+      if left_count = 0 then
+        delete from public.notifications n
+        where n.user_id = person and n.kind = 'chat' and n.task_id = task and n.read_at is null;
+      else
+        update public.notifications n
+        set times = left_count, body = left(newest, 160), actor_id = newest_from,
+            actor_name = coalesce((select p.name from public.profiles p where p.id = newest_from), n.actor_name)
+        where n.user_id = person and n.kind = 'chat' and n.task_id = task and n.read_at is null;
+      end if;
+    end if;
+    begin
+      perform realtime.send(jsonb_build_object('task_id', task, 'ids', to_jsonb(gone)),
+                            'task_message_deleted', 'tasks:' || person::text, true);
+      if person <> me then
+        perform realtime.send(jsonb_build_object('kind', 'chat'), 'notification', 'tasks:' || person::text, true);
+      end if;
+    exception when others then
+      null; -- Realtime isn't there: they see it when they load the chat again
+    end;
+  end loop;
+end;
+$$;
+revoke execute on function public.delete_task_messages(uuid[], boolean) from public, anon;
+grant execute on function public.delete_task_messages(uuid[], boolean) to authenticated;
+
 -- Adds one of your reactions to a task chat message you can read (adding false: takes it off). Returns the
 -- message's reactions now (null: none).
 drop function if exists public.react_to_task_message(uuid, text, boolean);
@@ -4100,6 +4238,9 @@ begin
   end if;
   if my_role is null or (my_role <> 'owner' and not public.task_chat_is_open_to(m.task_id, me, m.member_id)) then
     raise exception 'This message isn’t in a chat of yours any more.';
+  end if;
+  if m.deleted_at is not null then
+    raise exception 'This message was deleted.';
   end if;
   if not coalesce(public.chat_reaction_ok(reaction), false) then
     raise exception 'Pick one of the reactions.';
@@ -4226,6 +4367,9 @@ begin
   select * into m from public.task_messages x where x.id = message;
   if not found or public.task_chat_role(m.task_id) is null then
     raise exception 'This message isn’t in a chat of yours any more.';
+  end if;
+  if m.deleted_at is not null then
+    raise exception 'This message was deleted.';
   end if;
   perform public.check_chat_edit(m.sender_id, m.kind, m.created_at, clean);
   if clean = m.body then

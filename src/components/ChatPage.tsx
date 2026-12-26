@@ -411,7 +411,11 @@ export default function ChatPage(props: Props) {
                                   )}
                                 </span>
                                 <span className="chat-row-line">
-                                  {last ? (
+                                  {last?.kind === 'deleted' ? (
+                                    <span className="chat-row-last none">
+                                      {last.senderId === user.id ? 'You deleted a message' : 'A message was deleted'}
+                                    </span>
+                                  ) : last ? (
                                     <LastMessage who={last.senderId === user.id ? 'You' : firstName(last.senderName)} text={last.body} file={last.kind === 'file'} />
                                   ) : (
                                     // (undefined: the database is older than the chat page, so there's no newest message to show.)
