@@ -45,6 +45,8 @@ interface AuthService {
   updatePassword(password: string): Promise<void>;
   /** Settings: checks the current password first, then sets the new one. */
   changePassword(current: string, next: string): Promise<void>;
+  /** Logs out on every other device; this one stays logged in. */
+  signOutOthers(): Promise<void>;
   /** Logs out on every device (this one too). */
   signOutEverywhere(): Promise<void>;
   /** Deletes the account for good (refused while it owns a team), then logs out. */
@@ -168,6 +170,10 @@ const localAuth: AuthService = {
     user.salt = newId();
     user.passwordHash = await hashPassword(next, user.salt);
     write(USERS_KEY, users);
+  },
+
+  async signOutOthers() {
+    // Browser-only accounts have no other devices.
   },
 
   async signOutEverywhere() {
@@ -391,6 +397,11 @@ function cloudAuth(client: NonNullable<typeof supabase>): AuthService {
         throw friendlyError(check.error);
       }
       const { error } = await client.auth.updateUser({ password: next });
+      if (error) throw friendlyError(error);
+    },
+
+    async signOutOthers() {
+      const { error } = await client.auth.signOut({ scope: 'others' });
       if (error) throw friendlyError(error);
     },
 

@@ -102,6 +102,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       },
       changePassword: (current, next) => authService.changePassword(current, next),
       signOutEverywhere: async () => {
+        // The others first: with no connection it stops here, with nothing changed. Turning the pop-ups off (which only
+        // works while logged in) came first before, so they went off while you stayed logged in (Settings review #3).
+        await authService.signOutOthers();
         await forgetDeviceOnLogOut(true);
         await authService.signOutEverywhere();
         if (user) forgetDrafts(user.id);
