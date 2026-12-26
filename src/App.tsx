@@ -30,7 +30,8 @@ export default function App() {
   // or an email link: take them back to the invite. The invite page forgets it once they're there.
   const userId = user?.id;
   useEffect(() => {
-    if (!userId || passwordRecovery || pathname.startsWith('/join/')) return;
+    // (Not from /reset-password: that would take the page away before the new password is saved, on a refresh.)
+    if (!userId || passwordRecovery || pathname === '/reset-password' || pathname.startsWith('/join/')) return;
     const target = afterLogin();
     if (target !== '/') navigate(target, { replace: true });
   }, [userId]); // only when someone logs in
