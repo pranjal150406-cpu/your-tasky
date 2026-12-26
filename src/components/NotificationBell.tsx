@@ -5,7 +5,7 @@ import { Link } from 'react-router-dom';
 import type { Notifications } from '../hooks/useNotifications';
 import { useNow } from '../hooks/useNow';
 import type { AppNotification } from '../types';
-import { dueWhen, timeAgo } from '../utils/dates';
+import { dueWhen, timeAgo, startOfDay } from '../utils/dates';
 import { NOTIFICATION_FILTERS, targetOf, waitingText, type NotificationFilter } from '../utils/notifications';
 import Avatar from './Avatar';
 
@@ -287,6 +287,8 @@ export default function NotificationBell({ notes, onPick, settingsPath, waiting,
           {shown.map((n) => {
             const isNew = fresh.has(n.id) || !n.read;
             const waits = standOut.has(n.id);
+            // Handed in today: gold. Before today: red, it has waited a day (picked by the user 26 Dec 2026).
+            const late = waits && new Date(n.createdAt) < startOfDay(now);
             const inner = (
               <>
                 {waits ? (
@@ -315,7 +317,7 @@ export default function NotificationBell({ notes, onPick, settingsPath, waiting,
             return (
               <li key={n.id}>
                 {targetOf(n) ? (
-                  <button type="button" className={`notif-item ${isNew ? 'new' : ''} ${waits ? 'waiting' : ''}`} onClick={() => pick(n)}>
+                  <button type="button" className={`notif-item ${isNew ? 'new' : ''} ${waits ? 'waiting' : ''} ${late ? 'late' : ''}`} onClick={() => pick(n)}>
                     {inner}
                   </button>
                 ) : (
