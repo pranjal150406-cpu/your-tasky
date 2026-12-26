@@ -184,6 +184,8 @@ function words(p, now) {
       return line(team, `${who} renamed it (it was “${p.body || 'a team'}”)`);
     case 'team_deleted':
       return line(team, `${who} deleted the team`);
+    case 'app_error':
+      return line('The app broke for someone', [p.body, p.team].filter(Boolean).join(' · '));
     default:
       return line('Your Tasky', 'Something changed');
   }

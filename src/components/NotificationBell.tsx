@@ -1,4 +1,4 @@
-import { AlarmClock, ArrowLeft, ArrowRight, Bell, Check, CircleAlert, Funnel, Send, Settings2, Trash2, X } from 'lucide-react';
+import { AlarmClock, ArrowLeft, ArrowRight, Bell, Check, CircleAlert, Funnel, Send, Settings2, Trash2, TriangleAlert, X } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
@@ -72,6 +72,8 @@ function describe(n: AppNotification, waits: boolean): ReactNode {
       return <>{who} renamed <b>{n.body ?? 'a team'}</b> to {team}</>;
     case 'team_deleted':
       return <>{who} deleted the team {team}</>;
+    case 'app_error': // only for whoever runs the app
+      return <><b>The app broke for someone</b>{n.times > 1 && ` · ${n.times} times`}: {n.body}</>;
     default:
       return <>Something changed</>;
   }
@@ -93,6 +95,13 @@ function Picture({ n }: { n: AppNotification }) {
       </span>
     );
   }
+  if (n.kind === 'app_error') {
+    return (
+      <span className="notif-icon late" aria-hidden="true">
+        <TriangleAlert size={17} />
+      </span>
+    );
+  }
   return <Avatar name={n.actorName ?? '?'} />;
 }
 
@@ -103,7 +112,7 @@ function footer(n: AppNotification, now: number): string {
   if (teamInText) return when;
   if (n.taskPersonal) return `${when} · Personal`;
   if (n.kind === 'dm') return `${when} · Personal chat`;
-  return n.teamName ? `${when} · ${n.teamName}` : when;
+  return n.teamName ? `${when} · ${n.teamName}` : when; // (app_error: the page and the browser are there)
 }
 
 interface Props {

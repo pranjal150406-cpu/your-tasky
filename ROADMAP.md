@@ -226,7 +226,8 @@ Give tasks to friends, they do them, you check them. Planned together on 14 Dec 
 - Custom domain
 - ✅ Custom email sending set up with Gmail (15 Dec 2026); move to Brevo / Resend before a real public launch (Gmail is meant for personal mail, ~500 emails a day)
 - Confirm email: stays off for now (the user, 26 Dec 2026: an extra step makes it harder for people). If it is turned on later: add "Send it again" first, and try saving a guest account
-- Error monitoring and basic analytics
+- 🟡 Error alerts (26 Dec 2026, the user picked: kept in our own database, no other company): a friendly page with Reload when the app breaks, and a note in the app owner’s bell (what broke, page, browser, how many times; never what people wrote; deleted after 30 days). To turn on: run `schema.sql`, then `select public.set_app_owner('…')` once in the SQL Editor
+- Basic analytics
 - 🟡 Privacy policy & terms: `/privacy` and `/terms`, written from what the app really does (26 Dec 2026). Still to add: the contact email in `src/legal.ts` (then publish the Google sign-in app so anyone can use it, not just test users)
 - **Admin panel** at `/admin`, only for the owner: user & task counts, sign-ups over time, list of users, delete/help an account
   - Locked by the database itself (admin role + security rules), not just a hidden page

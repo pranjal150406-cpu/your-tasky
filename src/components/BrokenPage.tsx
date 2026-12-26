@@ -1,8 +1,10 @@
 import { RotateCw, TriangleAlert } from 'lucide-react';
 import { Component, type ReactNode } from 'react';
+import { reportAppError } from '../services/appErrors';
 
 /**
- * Around the whole app: when a mistake in the code stops it, this page shows instead of a blank white one. Asked by the user 26 Dec 2026.
+ * Around the whole app: when a mistake in the code stops it, this page shows instead of a blank white one, and whoever
+ * runs the app hears about it (services/appErrors.ts). Asked by the user 26 Dec 2026.
  * (A class, because React can only catch these in one.)
  */
 export default class BrokenPage extends Component<{ children: ReactNode }, { broken: boolean }> {
@@ -10,6 +12,10 @@ export default class BrokenPage extends Component<{ children: ReactNode }, { bro
 
   static getDerivedStateFromError() {
     return { broken: true };
+  }
+
+  componentDidCatch(error: unknown) {
+    reportAppError(error);
   }
 
   render() {

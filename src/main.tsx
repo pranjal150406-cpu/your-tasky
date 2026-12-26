@@ -8,7 +8,10 @@ import { ThemeProvider } from './context/ThemeContext';
 // At the start: it keeps the browser's "can be installed" offer, which may come before anything is on the screen
 // (the sidebar's "Install app" button uses it later).
 import './services/install';
+import { watchAppErrors } from './services/appErrors';
 import './styles.css';
+
+watchAppErrors();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

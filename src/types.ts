@@ -261,7 +261,8 @@ export type NotificationKind =
   | 'team_handed_over'
   | 'team_new_owner'
   | 'team_renamed'
-  | 'team_deleted';
+  | 'team_deleted'
+  | 'app_error';
 
 /** One line in the bell's list. (Not called Notification: that's the browser's own pop-up notifications.) */
 export interface AppNotification {

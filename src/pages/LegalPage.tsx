@@ -81,6 +81,7 @@ function Privacy() {
           <li><b>Chats:</b> your messages, reactions and files, and when you last read each chat.</li>
           <li><b>Your notifications and settings.</b> If you turn on pop-ups for a device, also the address its browser gives us to send them to.</li>
           <li><b>Technical records:</b> the companies that run our servers note things like your IP address, your browser and the time of each visit, to keep the service safe and working.</li>
+          <li><b>If the app breaks:</b> a short note about what went wrong, on which page and in which browser, so we can fix it. It has no names, tasks, messages or files in it, and it’s deleted after 30 days.</li>
         </ul>
       </Part>
 

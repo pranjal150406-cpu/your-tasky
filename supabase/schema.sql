@@ -1691,7 +1691,8 @@ alter table public.notifications add constraint notifications_kind_check check (
   'due_soon', 'overdue',                                  -- reminders
   'reminder',                                             -- yours, on your own tasks (see "Reminders" at the end)
   'member_joined', 'member_left',                         -- people: to the team owner
-  'removed', 'team_handed_over', 'team_new_owner', 'team_renamed', 'team_deleted' -- teams: to the people in it
+  'removed', 'team_handed_over', 'team_new_owner', 'team_renamed', 'team_deleted', -- teams: to the people in it
+  'app_error'                                             -- the app broke for someone: to whoever runs it (at the end)
 ));
 create index if not exists notifications_user_idx on public.notifications (user_id, created_at desc);
 create index if not exists notifications_actor_idx on public.notifications (actor_id);
@@ -1732,6 +1733,7 @@ as $$
     when what = 'due_soon' then 'due_soon'
     when what = 'overdue' then 'overdue'
     when what = 'reminder' then 'reminder' -- (no switch: you set them yourself, and remove them on the task)
+    when what = 'app_error' then 'app_error' -- (no switch: only whoever runs the app gets them)
     when what in ('member_joined', 'member_left') then 'people'
     else 'teams'
   end;
@@ -4922,5 +4924,122 @@ begin
                         $job$delete from cron.job_run_details where end_time < now() - interval '3 days'$job$);
 exception when others then
   raise notice 'The every-minute job couldn’t be set up: %', sqlerrm;
+end;
+$$;
+
+-- ───────────────────────────────────────────── When the app breaks ─────
+-- Asked by the user 26 Dec 2026. When a mistake in the code stops the app for someone, they see "Something went wrong"
+-- with a Reload button, and the app sends a short note here (src/services/appErrors.ts): what broke, the page, the
+-- browser. Never what people wrote. The same problem again only adds to its count. Whoever runs the app gets a line in
+-- the bell. More about it is in this table (Table Editor → app_errors); it's deleted 30 days after it last happened.
+-- Say once, in the SQL Editor, which account that is (its email in Your Tasky):
+--   select public.set_app_owner('you@example.com');
+create table if not exists public.app_errors (
+  id         uuid primary key default gen_random_uuid(),
+  key        text not null unique, -- the same problem on the same page
+  what       text not null,
+  page       text not null,
+  browser    text not null, -- the last one it happened in
+  code_lines text not null default '',
+  times      int not null default 1,
+  first_at   timestamptz not null default now(),
+  last_at    timestamptz not null default now(),
+  told_at    timestamptz -- when it last came to the bell
+);
+create table if not exists public.app_owner (
+  id      int primary key default 1 check (id = 1),
+  user_id uuid not null references auth.users (id) on delete cascade
+);
+alter table public.app_errors enable row level security;
+alter table public.app_owner enable row level security;
+revoke all on public.app_errors, public.app_owner from anon, authenticated;
+-- A problem's line in the bell goes with it.
+alter table public.notifications add column if not exists app_error_id uuid references public.app_errors (id) on delete cascade;
+create index if not exists notifications_app_error_idx on public.notifications (app_error_id) where app_error_id is not null;
+
+create or replace function public.set_app_owner(account_email text)
+returns text
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  person uuid;
+begin
+  select u.id into person from auth.users u where lower(u.email) = lower(btrim(account_email));
+  if person is null then
+    raise exception 'No account in Your Tasky has that email.';
+  end if;
+  insert into public.app_owner as o (id, user_id) values (1, person) on conflict (id) do update set user_id = excluded.user_id;
+  return 'Done: notes about the app breaking go to this account’s bell.';
+end;
+$$;
+revoke execute on function public.set_app_owner(text) from public, anon, authenticated; -- only from the SQL Editor
+
+-- From the app, logged in or not (the log-in page can break too), so with brakes: short texts, and at most 30 new
+-- problems an hour. A problem comes to the bell at most once an hour; in between, its count goes up.
+create or replace function public.report_app_error(what text, page text, browser text, code_lines text default '')
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+#variable_conflict use_column
+declare
+  w text := left(btrim(coalesce(report_app_error.what, '')), 300);
+  p text := left(btrim(coalesce(report_app_error.page, '')), 100);
+  b text := left(btrim(coalesce(report_app_error.browser, '')), 60);
+  k text;
+  err public.app_errors;
+  boss uuid;
+begin
+  if w = '' then
+    return;
+  end if;
+  k := md5(w || ' @ ' || p);
+  delete from public.app_errors e where e.last_at < now() - interval '30 days';
+  update public.app_errors e set times = e.times + 1, last_at = now(), browser = b where e.key = k returning e.* into err;
+  if not found then
+    if (select count(*) from public.app_errors e where e.first_at > now() - interval '1 hour') >= 30 then
+      return;
+    end if;
+    insert into public.app_errors as e (key, what, page, browser, code_lines)
+    values (k, w, p, b, left(coalesce(report_app_error.code_lines, ''), 1500))
+    on conflict (key) do update set times = e.times + 1, last_at = now()
+    returning e.* into err;
+  end if;
+
+  select o.user_id into boss from public.app_owner o;
+  if boss is null then
+    return;
+  end if;
+  update public.notifications n set times = n.times + 1
+  where n.app_error_id = err.id and n.user_id = boss and n.read_at is null;
+  if found or err.told_at > now() - interval '1 hour' then
+    return;
+  end if;
+  -- (team_name is what the bell shows after the time: here, the page and the browser.)
+  insert into public.notifications (user_id, kind, team_name, body, app_error_id)
+  values (boss, 'app_error', err.page || ' · ' || err.browser, left(err.what, 160), err.id);
+  update public.app_errors e set told_at = now() where e.id = err.id;
+  begin
+    perform realtime.send(jsonb_build_object('kind', 'app_error'), 'notification', 'tasks:' || boss::text, true);
+  exception when others then
+    null; -- Realtime isn't there: the bell shows it when the app loads it again
+  end;
+end;
+$$;
+revoke execute on function public.report_app_error(text, text, text, text) from public;
+grant execute on function public.report_app_error(text, text, text, text) to anon, authenticated;
+
+-- Every day: the ones older than 30 days go, also when nothing new is reported.
+do $$
+begin
+  if to_regnamespace('cron') is not null then
+    perform cron.schedule('your-tasky-tidy-app-errors', '23 3 * * *',
+                          $job$delete from public.app_errors where last_at < now() - interval '30 days'$job$);
+  end if;
+exception when others then
+  raise notice 'The daily clean-up of app errors couldn’t be set up: %', sqlerrm;
 end;
 $$;
