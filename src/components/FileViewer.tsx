@@ -1,6 +1,7 @@
 import { Download, ExternalLink, File as AnyFile, FileImage, FileSpreadsheet, FileText, ImageOff, Presentation, X } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useId, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useBackCloses } from '../hooks/useBackCloses';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import { useScrollLock } from '../hooks/useScrollLock';
 import { taskFileService } from '../services/taskFiles';
@@ -46,6 +47,11 @@ export function useFileOpener() {
   const [viewing, setViewing] = useState<OpenableFile | null>(null);
   const [error, setError] = useState('');
   const close = useCallback(() => setViewing(null), []);
+  // Back closes the file, not what it was opened from.
+  useBackCloses(`file${useId()}`, viewing !== null, () => {
+    close();
+    return true;
+  });
   const open = useCallback((file: OpenableFile) => {
     setError('');
     if (previewOf(file.mime)) setViewing(file);

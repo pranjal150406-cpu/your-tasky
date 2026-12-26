@@ -20,6 +20,9 @@ export function useCloseRef(closeRef: CloseRef | undefined, requestClose: () => 
   );
 }
 
+/** The mark of the step a chat's Files panel adds on phones (the page counts it when it closes the chat). */
+export const FILES_STEP = 'chatFiles';
+
 type Marks = Record<string, unknown> | null;
 /** We asked for our step, and it hasn't landed yet. */
 const ADDING = 'adding';

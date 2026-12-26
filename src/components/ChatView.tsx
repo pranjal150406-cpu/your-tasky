@@ -31,6 +31,7 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from 'react';
+import { FILES_STEP, useBackCloses } from '../hooks/useBackCloses';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import { useScrollLock } from '../hooks/useScrollLock';
 import type { ChatState } from '../hooks/useTaskChat';
@@ -186,6 +187,18 @@ export default function ChatView<M extends ChatLine>({
   const [draft, setDraft] = useState(() => loadDraft(user.id, draftKey));
   const [newBelow, setNewBelow] = useState(false);
   const [filesOpen, setFilesOpen] = useState(false); // the Files panel
+  // Where the chat fills the screen (phones), Back and the ← close the Files panel first, not the chat. Next to the
+  // list of chats (no ← there), the panel is only at the side, so Back does what it did.
+  const backRef = useRef<HTMLButtonElement>(null);
+  const [filesStep, setFilesStep] = useState(false);
+  const toggleFiles = () => {
+    setFilesStep(Boolean(backRef.current?.offsetParent));
+    setFilesOpen((v) => !v);
+  };
+  useBackCloses(FILES_STEP, filesOpen && filesStep, () => {
+    setFilesOpen(false);
+    return true;
+  });
   const bodyRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const atBottom = useRef(true);
@@ -719,7 +732,14 @@ export default function ChatView<M extends ChatLine>({
     <section className={`chat-pane ${drop.over ? 'drop-over' : ''}`} aria-labelledby="chat-title" {...drop.props}>
       <header className="chat-header">
         {/* Phones (and narrow windows, where the list of chats doesn't fit): the way back. */}
-        <button type="button" className="icon-btn chat-back" onClick={onClose} aria-label={backLabel} title={`${backLabel} (Esc)`}>
+        <button
+          ref={backRef}
+          type="button"
+          className="icon-btn chat-back"
+          onClick={filesOpen ? () => setFilesOpen(false) : onClose}
+          aria-label={filesOpen ? 'Back to the chat' : backLabel}
+          title={`${filesOpen ? 'Back to the chat' : backLabel} (Esc)`}
+        >
           <ArrowLeft size={20} />
         </button>
         <span className="avatar-wrap">
@@ -747,7 +767,7 @@ export default function ChatView<M extends ChatLine>({
         <button
           type="button"
           className={`chat-files-btn ${filesOpen ? 'active' : ''}`}
-          onClick={() => setFilesOpen((v) => !v)}
+          onClick={toggleFiles}
           aria-expanded={filesOpen}
           aria-label={`${files.label}${files.count ? ` (${files.count})` : ''}`}
           title={files.title}

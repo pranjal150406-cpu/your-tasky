@@ -33,7 +33,7 @@ import { useNow } from '../hooks/useNow';
 import { useReminders } from '../hooks/useReminders';
 import { useScrollLock } from '../hooks/useScrollLock';
 import { useAnnounceOnline } from '../hooks/usePresence';
-import { useBackCloses } from '../hooks/useBackCloses';
+import { FILES_STEP, useBackCloses } from '../hooks/useBackCloses';
 import { useChatDeletes } from '../hooks/useChatDeletes';
 import { useListMotion, type ListChange, type PrepareMove } from '../hooks/useListMotion';
 import { useTasks } from '../hooks/useTasks';
@@ -91,6 +91,8 @@ type TeamWindow =
 interface ChatState {
   chatOpened?: boolean;
   overList?: boolean;
+  /** Its Files panel is open over it (phones): one step more. */
+  [FILES_STEP]?: boolean;
 }
 
 /** What the owner changed in the task window. */
@@ -251,14 +253,15 @@ export default function TasksPage({ user }: { user: User }) {
   const openChatParam = (param: 'chat' | 'dm', id: string) => {
     // From the list on the chat page: swap chats in place, so Back still goes straight back to the tasks.
     const switching = Boolean(chatTaskId || dmId);
-    const state: ChatState = switching ? ((location.state as ChatState | null) ?? {}) : { chatOpened: true, overList: chatsPage };
+    const state: ChatState = switching ? { ...(location.state as ChatState | null), [FILES_STEP]: undefined } : { chatOpened: true, overList: chatsPage };
     setDmNotice('');
     setSearchParams({ [param]: id }, { replace: switching, state });
   };
   const openChat = (task: TeamTask) => openChatParam('chat', task.id);
   const openDm = (chatId: string) => openChatParam('dm', chatId);
   const closeChat = () => {
-    if ((location.state as ChatState | null)?.chatOpened) navigate(-1);
+    const state = location.state as ChatState | null;
+    if (state?.chatOpened) navigate(state[FILES_STEP] ? -2 : -1);
     else setSearchParams({}, { replace: true }); // opened from a link or after a refresh: nothing to go back to
   };
   // The ← at the top of the chats list: away from the chat page (on the Chats page, back to where you were).
