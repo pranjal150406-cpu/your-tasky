@@ -3225,6 +3225,18 @@ as $$
   end;
 $$;
 
+-- True when you're the only one left in this chat: the other person's account was deleted.
+create or replace function public.dm_last_one(chat uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select public.dm_is_mine(chat) and public.dm_other(chat) is null;
+$$;
+revoke execute on function public.dm_last_one(uuid) from public, anon, authenticated;
+
 -- True when you may open this stored file: it's in your chat (and sent, or it's yours, still uploading).
 create or replace function public.can_open_dm_file(file_path text)
 returns boolean
@@ -3237,7 +3249,7 @@ as $$
     select 1 from public.dm_files f
     where f.path = file_path
       and public.dm_is_mine(f.chat_id)
-      and (f.added_at is not null or f.uploaded_by = (select auth.uid()))
+      and (f.added_at is not null or f.uploaded_by = (select auth.uid()) or public.dm_last_one(f.chat_id))
   );
 $$;
 
@@ -3262,7 +3274,8 @@ as $$
   );
 $$;
 
--- True when you may remove this file: you sent it (in your chat).
+-- True when you may remove this file: you sent it (in your chat), or you're the only one left in the chat (the app
+-- removes them all just before your account goes: see "When both accounts are gone").
 create or replace function public.can_remove_dm_file(file_path text)
 returns boolean
 language sql
@@ -3272,7 +3285,8 @@ set search_path = ''
 as $$
   select exists (
     select 1 from public.dm_files f
-    where f.path = file_path and f.uploaded_by = (select auth.uid()) and public.dm_is_mine(f.chat_id)
+    where f.path = file_path
+      and ((f.uploaded_by = (select auth.uid()) and public.dm_is_mine(f.chat_id)) or public.dm_last_one(f.chat_id))
   );
 $$;
 
@@ -3610,6 +3624,76 @@ $$;
 
 revoke execute on function public.delete_dm_chat(uuid), public.delete_dm_message(uuid, boolean) from public, anon;
 grant execute on function public.delete_dm_chat(uuid), public.delete_dm_message(uuid, boolean) to authenticated;
+
+-- ───────────────────────────────────────────── When both accounts are gone ─────
+-- A personal chat stays with the other person when one of you deletes their account. Once the second account goes too,
+-- nobody can open it, so it's erased (asked by the user 26 Dec 2026). Its files are in Storage, which only the app can
+-- remove from: just before your account goes, it asks for these and removes them.
+-- (Nothing while you own a team: delete_my_account() refuses then, and the files must stay.)
+create or replace function public.my_last_dm_files()
+returns table (path text)
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select f.path from public.dm_files f
+  where public.dm_last_one(f.chat_id)
+    and not exists (select 1 from public.teams t where t.owner_id = (select auth.uid()));
+$$;
+revoke execute on function public.my_last_dm_files() from public, anon;
+grant execute on function public.my_last_dm_files() to authenticated;
+
+-- Erases a chat nobody is in any more. If a file of it is still in Storage (an account deleted in the Supabase
+-- dashboard, say), its messages go and the chat's row stays, so it's still known where that file is.
+create or replace function public.erase_dm_chat_if_empty(chat uuid)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  files_left boolean := false;
+begin
+  if not exists (select 1 from public.dm_chats c where c.id = chat and c.user_a is null and c.user_b is null) then
+    return;
+  end if;
+  begin
+    select exists (
+      select 1 from public.dm_files f
+      join storage.objects o on o.bucket_id = 'task-files' and o.name = f.path
+      where f.chat_id = chat
+    ) into files_left;
+  exception when insufficient_privilege then
+    files_left := false; -- this database may not look into Storage's table: the app has just removed them
+  end;
+  delete from public.dm_messages m where m.chat_id = chat;
+  if not files_left then
+    delete from public.dm_chats c where c.id = chat;
+  end if;
+end;
+$$;
+revoke execute on function public.erase_dm_chat_if_empty(uuid) from public, anon, authenticated;
+
+create or replace function public.dm_chats_erase()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  perform public.erase_dm_chat_if_empty(new.id);
+  return null;
+end;
+$$;
+drop trigger if exists dm_chats_erase on public.dm_chats;
+create trigger dm_chats_erase
+  after update on public.dm_chats
+  for each row when (new.user_a is null and new.user_b is null)
+  execute function public.dm_chats_erase();
+
+-- The ones left from before.
+select public.erase_dm_chat_if_empty(c.id) from public.dm_chats c where c.user_a is null and c.user_b is null;
 
 -- ───────────────────────────────────────────── Reminders (Personal mode) ─────
 -- Reminders you set on your own tasks, as many as 10 a task: at a set time ("Tue 22 Dec, 9:00 am"; "in 30 minutes"

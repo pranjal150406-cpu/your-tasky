@@ -426,6 +426,14 @@ function cloudAuth(client: NonNullable<typeof supabase>): AuthService {
     },
 
     async deleteAccount() {
+      // Personal chats whose other person is gone already: nobody is left in them after this, so the database erases
+      // them. Their files are in Storage, where only the app can remove them. (No such function: an older database.)
+      const last = await client.rpc('my_last_dm_files');
+      const paths = ((last.data ?? []) as { path: string }[]).map((f) => f.path);
+      for (let i = 0; i < paths.length; i += 100) {
+        const removed = await client.storage.from('task-files').remove(paths.slice(i, i + 100));
+        if (removed.error) throw new AuthError('Your account wasn’t deleted: the files in your old chats couldn’t be removed. Try again in a moment.');
+      }
       const { error } = await client.rpc('delete_my_account');
       if (error) {
         if (error.code === 'P0001') throw new AuthError(error.message); // our own message, e.g. "You still own a team…"

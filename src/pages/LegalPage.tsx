@@ -125,7 +125,7 @@ function Privacy() {
         <p>In Settings, choose <b>Delete account</b>. If you own a team, hand it over or delete it first.</p>
         <ul>
           <li><b>Goes for good, at once:</b> your login, name and email address, your personal tasks and reminders, your place in teams, and the chats on tasks given to you.</li>
-          <li><b>Stays, without your account:</b> tasks a team’s owner gave you and the files you added to them stay with the team. Messages and files you sent in personal chats stay with the people you sent them to.</li>
+          <li><b>Stays, without your account:</b> tasks a team’s owner gave you and the files you added to them stay with the team. Messages and files you sent in personal chats stay with the people you sent them to. Once both of you have deleted your accounts, that chat is erased.</li>
           <li>Your name can stay in other people’s older notifications until those go.</li>
         </ul>
         <p>Want one of those gone too? Delete it yourself before you delete your account, or write to us.</p>
