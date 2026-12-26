@@ -3535,9 +3535,6 @@ kbd {
 }
 
 /* ───────── Settings (/settings, /team/settings) ───────── */
-.settings {
-  max-width: 760px;
-}
 .settings-card {
   display: flex;
   flex-direction: column;
