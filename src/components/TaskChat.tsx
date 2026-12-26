@@ -1,5 +1,5 @@
 import { CalendarClock, Check, Play, Send, Undo2 } from 'lucide-react';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useNow } from '../hooks/useNow';
 import { useOnline } from '../hooks/usePresence';
 import { useTaskChat } from '../hooks/useTaskChat';
@@ -33,7 +33,9 @@ interface Props {
  */
 export default function TaskChat({ task, user, onClose, backLabel = 'Back to the tasks', onRead, onOpenTask, onStatus }: Props) {
   const chat = useTaskChat(task, user, onRead);
-  const uploads = useUploads(task.id);
+  // Only what is sent here: files on their way to the Files section show there.
+  const allUploads = useUploads(task.id);
+  const uploads = useMemo(() => allUploads.filter((u) => u.place === 'chat'), [allUploads]);
 
   // Who's on the other side.
   const isOwner = task.ownerId === user.id;
@@ -145,7 +147,7 @@ export default function TaskChat({ task, user, onClose, backLabel = 'Back to the
       notice={stepError}
       closedNote={closedNote}
       canAttach={canAttach}
-      onAttach={(files) => addFiles(task.id, files)}
+      onAttach={(files) => addFiles(task.id, files, 'chat')}
       onClose={onClose}
       backLabel={backLabel}
       emptyText={

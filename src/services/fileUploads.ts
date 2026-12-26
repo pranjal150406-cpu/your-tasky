@@ -3,7 +3,7 @@
 // that shows it (the task window, its chat, its card) sees the same progress.
 import { fileProblem, fitName } from '../utils/files';
 import { dmService } from './dmChat';
-import { taskFileService, type PlacedFile } from './taskFiles';
+import { taskFileService, type FilePlace, type PlacedFile } from './taskFiles';
 
 /** Where a personal chat's files go, for addFiles() and useUploads() (a task's is just its id). */
 export const dmTarget = (chatId: string) => `dm:${chatId}`;
@@ -15,7 +15,7 @@ interface Steps {
   finish: (fileId: string) => Promise<unknown>;
 }
 
-function stepsFor(target: string): Steps | null {
+function stepsFor(target: string, place: FilePlace): Steps | null {
   if (target.startsWith('dm:')) {
     const chatId = target.slice(3);
     return dmService && taskFileService
@@ -26,7 +26,7 @@ function stepsFor(target: string): Steps | null {
     ? {
         start: (name, size) => taskFileService!.start(target, name, size),
         put: (placed, file, onProgress, signal) => taskFileService!.put(placed, file, onProgress, signal),
-        finish: taskFileService.finish,
+        finish: (fileId) => taskFileService!.finish(fileId, place),
       }
     : null;
 }
@@ -36,6 +36,8 @@ export interface Upload {
   key: string;
   /** Where it goes: a task's id, or dmTarget(chat id) for a personal chat. */
   target: string;
+  /** Where it was added: only files sent in the chat show in the chat. */
+  place: FilePlace;
   name: string;
   size: number;
   /** Bytes sent so far. */
@@ -70,6 +72,7 @@ function changed() {
   snapshot = entries.map((e) => ({
     key: e.key,
     target: e.target,
+    place: e.place,
     name: e.name,
     size: e.size,
     loaded: e.loaded,
@@ -91,7 +94,7 @@ const drop = (e: Entry) => {
 };
 
 async function run(e: Entry) {
-  const service = stepsFor(e.target);
+  const service = stepsFor(e.target, e.place);
   if (!service) return;
   e.error = '';
   e.loaded = 0;
@@ -132,16 +135,17 @@ async function run(e: Entry) {
 
 /**
  * Starts uploading files to a task (its id) or a personal chat (dmTarget(chat id)). Files that can't go (type, size)
- * show straight away as failed.
+ * show straight away as failed. `place`: where they were added (a personal chat's always show in it).
  */
-export function addFiles(target: string, files: File[]): void {
-  if (!stepsFor(target)) return;
+export function addFiles(target: string, files: File[], place: FilePlace): void {
+  if (!stepsFor(target, place)) return;
   const started: Entry[] = [];
   for (const file of files) {
     const problem = fileProblem(file);
     const e: Entry = {
       key: `u${nextKey++}`,
       target,
+      place,
       name: fitName(file.name) || 'file',
       size: file.size,
       loaded: 0,

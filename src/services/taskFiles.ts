@@ -1,7 +1,8 @@
 // Team mode: files on team tasks (see "Files on tasks" in supabase/schema.sql). The files are in a private
 // Supabase Storage bucket; the database decides who may add, open or remove each one, these are just the calls.
 // An upload takes three steps: start() makes its place (and checks the type, size and limits), put() sends the
-// file there (reporting progress), finish() shows it to the people on the task and puts a line in the chat.
+// file there (reporting progress), finish() shows it to the people on the task
+// (with a line in the chat, if it was sent there).
 import type { TaskFile } from '../types';
 import { FILE_TYPES_TEXT } from '../utils/files';
 import { supabase, supabaseKey, supabaseUrl } from './supabase';
@@ -14,6 +15,12 @@ const BUCKET = 'task-files';
 const LINK_SECONDS = 10 * 60;
 const NOT_SET_UP = 'Files aren’t set up in the database yet. Run supabase/schema.sql again in Supabase’s SQL Editor.';
 const OFFLINE = 'Can’t reach the server. Check your internet connection and try again.';
+
+/**
+ * Where a file was added: the task's chat (it shows there and in Files), its Files section, or the window for giving
+ * a new task (these two: only in Files).
+ */
+export type FilePlace = 'chat' | 'files' | 'new_task';
 
 /** Where a file goes: made by start(). */
 export interface PlacedFile {
@@ -142,15 +149,18 @@ function cloudTaskFiles(client: Client) {
       });
     },
 
-    /** Step 3: shows the file to the people on the task. Resolves to its chat line (null when nobody does the task). */
-    async finish(fileId: string): Promise<{ messageId: string; createdAt: string } | null> {
-      const { data, error } = await client.rpc('task_file_added', { file: fileId });
+    /** Step 3: shows the file to the people on the task. Resolves to its chat line (null without one). */
+    async finish(fileId: string, place: FilePlace): Promise<{ messageId: string; createdAt: string } | null> {
+      const plain = { file: fileId }; // without a place, it goes in the chat too
+      let { data, error } = await client.rpc('task_file_added', place === 'chat' ? plain : { ...plain, place });
+      // The database is from before places (schema.sql hasn't been run since): the file still goes up, with a chat line.
+      if (error && missing(error.code) && place !== 'chat') ({ data, error } = await client.rpc('task_file_added', plain));
       if (error) fail(error, client);
       const row = (data as { message_id: string; created_at: string }[] | null)?.[0];
       return row ? { messageId: row.message_id, createdAt: new Date(row.created_at).toISOString() } : null;
     },
 
-    /** Removes a file: from Storage first, then the database forgets it (its chat line stays, marked removed). */
+    /** Removes a file: from Storage first, then the database forgets it (a chat line of it stays, marked removed). */
     async remove(file: Pick<TaskFile, 'id' | 'path'>): Promise<void> {
       await unstore(file.path);
       const forget = await client.rpc('remove_task_file', { file: file.id });

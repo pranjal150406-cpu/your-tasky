@@ -69,7 +69,7 @@ export default function DmChat({ chat, user, onClose, backLabel, onRead, deleted
       }}
       closedNote={closedNote}
       canAttach={!closedNote}
-      onAttach={(files) => addFiles(target, files)}
+      onAttach={(files) => addFiles(target, files, 'chat')}
       onClose={onClose}
       backLabel={backLabel}
       emptyText={closedNote ? 'Nobody can write here now.' : `Say hello to ${first}. Only the two of you can read this chat.`}

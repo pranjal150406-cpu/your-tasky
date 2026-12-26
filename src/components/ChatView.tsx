@@ -802,7 +802,7 @@ export default function ChatView<M extends ChatLine>({
                   )}
                 </div>
               ))}
-              {/* Your files on their way (from here, the task window or the Give window), or that failed. */}
+              {/* Your files on their way (sent from here), or that failed. */}
               {uploads.map((u) => (
                 <div key={u.key} className={`chat-msg mine chat-upload ${u.error ? 'failed' : 'sending'}`}>
                   <div className="chat-bubble chat-file-bubble">

@@ -1260,12 +1260,13 @@ create trigger task_messages_tell_people
 -- and who added them, and the Storage rules further down check it before anyone uploads, opens or removes one.
 -- Who sees what follows the chat: the owner sees every file; the member doing the task sees the owner's files,
 -- their own, and the ones shared with them when the task was given to them ("…see the chat and files so far").
--- Adding a file also puts a line in the chat ("<name> added report.pdf"), so the other person hears about it.
+-- A file sent in the chat also gets a line there ("<name> added report.pdf"). One given with the task, or added in
+-- its Files section, shows only in Files (asked by the user, 26 Dec 2026).
 --
 -- Supabase's database can't delete a stored file by itself (only the Storage service can), so before a task
 -- or a team is deleted, the app removes its files first (task_file_paths() below says which).
 -- An upload takes three steps: new_task_file() (checks, and says where to put it), the upload to Storage
--- (allowed only for that place, by that person, for an hour), then task_file_added() (shows it, chat line).
+-- (allowed only for that place, by that person, for an hour), then task_file_added() (shows it).
 
 -- The bucket: private (no public links), 10 MB a file, only these kinds of files.
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
@@ -1301,7 +1302,7 @@ create index if not exists task_files_member_idx on public.task_files (member_id
 alter table public.task_files enable row level security;
 revoke all on public.task_files from anon, authenticated;
 
--- A chat line for each file added: kind 'file', the file's name as the text, and the file (null once removed).
+-- A chat line for each file sent in the chat: kind 'file', the file's name as the text, and the file (null once removed).
 alter table public.task_messages add column if not exists kind text not null default 'text';
 alter table public.task_messages drop constraint if exists task_messages_kind_check;
 alter table public.task_messages add constraint task_messages_kind_check check (kind in ('text', 'file'));
@@ -1481,10 +1482,15 @@ begin
 end;
 $$;
 
--- Step 3 of an upload: the file is in Storage, so show it to the people on the task, and say so in the chat
--- (when someone is doing the task). Returns that chat message (nothing without one). Safe to call twice.
+-- Step 3 of an upload: the file is in Storage, so show it to the people on the task. Safe to call twice.
+-- `place` is where it was added:
+--   'chat'      in the task's chat: it gets a line there too (when someone is doing the task), which is returned
+--   'files'     in the Files section: only there. The owner's: the person doing the task hears it changed
+--   'new_task'  picked while giving the task: only in Files ("gave you a task" already told them)
+-- (An app from before this leaves `place` out, and gets the chat line as it always did.)
 drop function if exists public.task_file_added(uuid);
-create function public.task_file_added(file uuid)
+drop function if exists public.task_file_added(uuid, text);
+create function public.task_file_added(file uuid, place text default 'chat')
 returns table (message_id uuid, created_at timestamptz)
 language plpgsql
 security definer
@@ -1493,8 +1499,8 @@ as $$
 declare
   me uuid := (select auth.uid());
   f public.task_files;
-  doer uuid;
-  team uuid;
+  t public.tasks;
+  doer uuid; -- the person doing the task, if they're still in the team
   msg_id uuid;
   msg_at timestamptz;
 begin
@@ -1509,11 +1515,15 @@ begin
     raise exception 'You can’t add files to this task any more.';
   end if;
   update public.task_files x set added_at = now() where x.id = f.id;
-  select t.assignee_id, t.team_id into doer, team from public.tasks t where t.id = f.task_id;
-  if doer is not null and exists (select 1 from public.team_members m where m.team_id = team and m.user_id = doer) then
+  select * into t from public.tasks x where x.id = f.task_id;
+  doer := (select m.user_id from public.team_members m where m.team_id = t.team_id and m.user_id = t.assignee_id);
+  if doer is not null and coalesce(place, 'chat') = 'chat' then
     insert into public.task_messages as m (task_id, member_id, sender_id, body, kind, file_id)
     values (f.task_id, doer, me, f.name, 'file', f.id)
     returning m.id, m.created_at into msg_id, msg_at;
+  elsif doer is not null and place = 'files' and f.from_owner and t.status <> 'done' then
+    perform public.send_notification(doer, 'task_edited', me, t.team_id, t.id,
+      (select tm.name from public.teams tm where tm.id = t.team_id), t.title);
   end if;
   perform public.tell_about_task_files(f.task_id);
   if msg_id is not null then
@@ -1648,10 +1658,10 @@ as $$
 $$;
 
 revoke execute on function public.can_open_task_file(text), public.can_upload_task_file(text), public.can_remove_task_file(text),
-  public.new_task_file(uuid, text, bigint), public.task_file_added(uuid), public.remove_task_file(uuid),
+  public.new_task_file(uuid, text, bigint), public.task_file_added(uuid, text), public.remove_task_file(uuid),
   public.task_files(uuid), public.task_file_counts(uuid), public.task_file_paths(uuid[], uuid) from public, anon;
 grant execute on function public.can_open_task_file(text), public.can_upload_task_file(text), public.can_remove_task_file(text),
-  public.new_task_file(uuid, text, bigint), public.task_file_added(uuid), public.remove_task_file(uuid),
+  public.new_task_file(uuid, text, bigint), public.task_file_added(uuid, text), public.remove_task_file(uuid),
   public.task_files(uuid), public.task_file_counts(uuid), public.task_file_paths(uuid[], uuid) to authenticated;
 
 -- ───────────────────────────────────────────── Notifications (Team mode, step 7) ─────
@@ -2536,7 +2546,7 @@ create trigger tasks_unhide
   when (old.status is distinct from new.status or old.assignee_id is distinct from new.assignee_id)
   execute function public.tasks_unhide();
 
--- Back on the list: the other person wrote in its chat (a message, or a file added). The owner writing brings it
+-- Back on the list: the other person wrote in its chat (a message, or a file sent there). The owner writing brings it
 -- back for the member doing it; that member writing brings it back for the owner.
 create or replace function public.task_messages_unhide()
 returns trigger

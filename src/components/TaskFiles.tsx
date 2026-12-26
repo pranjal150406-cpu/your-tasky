@@ -350,7 +350,7 @@ function FilesPanel<F extends StoredFile>({ id, userId, list, uploads, canAdd, f
 
 /**
  * A team task's files, in its window (the owner's and the member's) and in the chat's Files panel. Uploads carry
- * on if the window is closed; they show here, in the chat and on the card. `onClose`: in the chat's panel, an ✕.
+ * on if the window is closed; they show here and on the card (one sent in the chat, there too). `onClose`: in the chat's panel, an ✕.
  */
 export default function TaskFiles({ task, user, onClose, groups }: { task: TeamTask; user: User; onClose?: () => void; groups?: FileGroup<TaskFile>[] }) {
   const list = useTaskFiles(task.id, user.id);
@@ -367,7 +367,7 @@ export default function TaskFiles({ task, user, onClose, groups }: { task: TeamT
         canAdd={isOwner || task.status !== 'done'}
         full={(list.files?.length ?? 0) + uploads.filter((u) => !u.error).length >= TASK_FILES_MAX}
         fullTitle={`A task holds ${TASK_FILES_MAX} files at most`}
-        onAdd={(picked) => addFiles(task.id, picked)}
+        onAdd={(picked) => addFiles(task.id, picked, 'files')}
         confirmText={(file) => {
           const whose = isOwner && !file.fromOwner && file.uploadedBy !== user.id ? ` It’s ${file.uploaderName}’s work.` : '';
           return `Remove “${file.name}”?${whose}\n\nNobody on the task will see it any more. This can’t be undone.`;
@@ -426,7 +426,7 @@ export function DmFiles({ chat, user, onClose }: { chat: DmChat; user: User; onC
         canAdd={chat.canWrite}
         full={(list.files?.length ?? 0) + uploads.filter((u) => !u.error).length >= DM_FILES_MAX}
         fullTitle={`A chat holds ${DM_FILES_MAX} files at most. Remove one you sent to send another.`}
-        onAdd={(picked) => addFiles(dmTarget(chat.id), picked)}
+        onAdd={(picked) => addFiles(dmTarget(chat.id), picked, 'chat')}
         confirmText={(file) => `Remove “${file.name}”?\n\n${firstName(chat.otherName)} won’t see it any more. This can’t be undone.`}
         onClose={onClose}
       />

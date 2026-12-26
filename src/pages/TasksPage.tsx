@@ -1328,7 +1328,7 @@ export default function TasksPage({ user }: { user: User }) {
               throw err;
             });
             // The files picked in the window upload now (the task exists); they show on its card while they go.
-            if (choice!.files?.length) addFiles(id, choice!.files);
+            if (choice!.files?.length) addFiles(id, choice!.files, 'new_task');
           }}
         />
       )}
