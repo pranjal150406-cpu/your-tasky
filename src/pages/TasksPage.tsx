@@ -2,6 +2,7 @@ import { ArrowUpDown, Check, ChevronsRight, ClipboardList, Inbox, ListChecks, Li
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useMatch, useNavigate, useSearchParams } from 'react-router-dom';
 import ChatPage from '../components/ChatPage';
+import ConfirmWindow from '../components/ConfirmWindow';
 import FilterMenu from '../components/FilterMenu';
 import { modeOf, type Mode } from '../components/ModeSwitch';
 import NotificationBell from '../components/NotificationBell';
@@ -125,7 +126,7 @@ const EMPTY_MESSAGES: Record<View, string> = {
 };
 
 export default function TasksPage({ user }: { user: User }) {
-  const { signOut } = useAuth();
+  const { signOut, updateName } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -387,6 +388,21 @@ export default function TasksPage({ user }: { user: User }) {
   useBackCloses('teamWindow', teamWindow !== null, () => {
     if (closeTeamWindow.current) return closeTeamWindow.current();
     setTeamWindow(null);
+    return true;
+  });
+  // Left Settings (any way: the sidebar, Back, a notification) with a new name typed but not saved: ask about it then,
+  // over the page you went to, instead of losing it without a word (Settings review #8).
+  const nameDraft = useRef<string | null>(null);
+  const [unsavedName, setUnsavedName] = useState<string | null>(null);
+  useEffect(() => {
+    if (onSettings || !nameDraft.current) return;
+    setUnsavedName(nameDraft.current);
+    nameDraft.current = null;
+  }, [onSettings]);
+  const closeUnsavedName = useRef<(() => boolean) | null>(null);
+  useBackCloses('unsavedName', unsavedName !== null, () => {
+    if (closeUnsavedName.current) return closeUnsavedName.current();
+    setUnsavedName(null);
     return true;
   });
   const closeNewTeam = useRef<(() => boolean) | null>(null);
@@ -685,7 +701,7 @@ export default function TasksPage({ user }: { user: User }) {
       const typing = el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable;
       // (The bell's list too: it lives in the sidebar, so it's looked for on the page.)
       const windowOpen =
-        modalTask || savingAccount || newTeamOpen || teamWindow || chatPageOpen || document.querySelector('.notif-panel, .reminder-popover, .add-all');
+        modalTask || savingAccount || newTeamOpen || teamWindow || chatPageOpen || document.querySelector('.modal-overlay, .notif-panel, .reminder-popover, .add-all');
       if (!typing && !windowOpen && e.key.toLowerCase() === 'n' && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault();
         if (mode === 'personal') setModalTask('new');
@@ -1036,7 +1052,7 @@ export default function TasksPage({ user }: { user: User }) {
         )}
 
         {onSettings ? (
-          <SettingsPage user={user} teams={teams} onSaveAccount={() => setSavingAccount(true)} beforeLogOut={finishDeletes} />
+          <SettingsPage user={user} teams={teams} onSaveAccount={() => setSavingAccount(true)} beforeLogOut={finishDeletes} onNameDraft={(name) => (nameDraft.current = name)} />
         ) : mode === 'team' ? (
           !teamService ? (
             <div className="empty">
@@ -1232,6 +1248,20 @@ export default function TasksPage({ user }: { user: User }) {
         )}
       </main>
 
+      {unsavedName !== null && (
+        <ConfirmWindow
+          icon={<UserRound size={18} />}
+          title="Save your new name?"
+          confirmLabel="Save"
+          confirmIcon={<Check size={16} />}
+          cancelLabel="Don’t save"
+          onConfirm={() => updateName(unsavedName)}
+          onClose={() => setUnsavedName(null)}
+          closeRef={closeUnsavedName}
+        >
+          You typed “{unsavedName}” in Settings, but didn’t press Save. Without it, you stay “{user.name}”.
+        </ConfirmWindow>
+      )}
       {modalTask && (
         <TaskModal
           // A new window for each task (one opened while the last one is still closing doesn't take its place).

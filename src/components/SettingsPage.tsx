@@ -29,13 +29,15 @@ interface Props {
   onSaveAccount: () => void;
   /** Sends what's still waiting (a task just deleted, with its Undo showing) while you're logged in. */
   beforeLogOut: () => Promise<unknown>;
+  /** The name typed but not saved yet (null: none), so the page can ask about it when you leave Settings. */
+  onNameDraft: (name: string | null) => void;
 }
 
 /**
  * Settings: your profile, the look, notifications, chat privacy, your password, logging out everywhere, and deleting
  * the account.
  */
-export default function SettingsPage({ user, teams, onSaveAccount, beforeLogOut }: Props) {
+export default function SettingsPage({ user, teams, onSaveAccount, beforeLogOut, onNameDraft }: Props) {
   // It opens at its top: the page you came from may have been scrolled down (Settings review #6). Not when you come
   // back to it with Back or refresh it: then the browser puts it where it was.
   const how = useNavigationType();
@@ -51,7 +53,7 @@ export default function SettingsPage({ user, teams, onSaveAccount, beforeLogOut 
 
   return (
     <div className="team-home settings">
-      <ProfileCard user={user} />
+      <ProfileCard user={user} onNameDraft={onNameDraft} />
       <AppearanceCard />
       {notificationService && <NotificationsCard userId={user.id} />}
       {chatPrivacyService && <PrivacyCard />}
@@ -189,7 +191,7 @@ function LoadFailed({ message, onRetry }: { message: string; onRetry: () => void
 
 // ─────────────────────────────────────────────────────────────── Profile ────
 
-function ProfileCard({ user }: { user: User }) {
+function ProfileCard({ user, onNameDraft }: Pick<Props, 'user' | 'onNameDraft'>) {
   const { updateName } = useAuth();
   const [name, setName] = useState(user.name);
   const [submitted, setSubmitted] = useState(false);
@@ -201,6 +203,9 @@ function ProfileCard({ user }: { user: User }) {
   const trimmed = name.trim();
   const nameError = trimmed ? '' : 'Please enter your name.';
   const changed = trimmed !== user.name;
+
+  const draft = changed && trimmed && !saving ? trimmed : null;
+  useEffect(() => onNameDraft(draft), [draft]);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
