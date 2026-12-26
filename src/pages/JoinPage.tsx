@@ -76,8 +76,13 @@ export default function JoinPage() {
     setError('');
     setBusy('join');
     try {
-      if (trimmed !== user.name) await updateName(trimmed);
-      const teamId = await teamService.join(code);
+      // The name first, so the owner hears "<new name> joined". It didn't work: the old name goes back.
+      const renamed = trimmed !== user.name;
+      if (renamed) await updateName(trimmed);
+      const teamId = await teamService.join(code).catch(async (err: unknown) => {
+        if (renamed) await updateName(user.name).catch(() => {});
+        throw err;
+      });
       navigate(`/team/${teamId}`, { replace: true });
     } catch (err) {
       setError(errorText(err));
@@ -213,6 +218,7 @@ export default function JoinPage() {
         <FieldMessage id="join-name-msg" message={shownNameError} />
         <p id="join-name-hint" className="field-hint">
           Everyone in the team sees this name{user && !user.isGuest ? '. Your email stays private.' : '.'}
+          {user && trimmed && trimmed !== user.name && ' This changes your name everywhere in Your Tasky, in your other teams too.'}
         </p>
       </div>
     );
