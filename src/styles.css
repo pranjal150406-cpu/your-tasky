@@ -719,6 +719,39 @@ textarea.input {
   padding: 6px 4px;
   color: var(--text-muted);
 }
+/* Instead of a blank page when the app breaks. */
+.broken {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 32px 24px;
+  text-align: center;
+}
+.broken-icon {
+  display: grid;
+  place-items: center;
+  width: 60px;
+  height: 60px;
+  border-radius: 50%;
+  background: var(--amber-soft);
+  color: var(--amber-text);
+}
+.broken h1 {
+  margin: 0;
+  font-size: 22px;
+}
+.broken p {
+  max-width: 380px;
+  margin: 0 0 6px;
+  color: var(--text-muted);
+}
+.broken a {
+  padding: 8px;
+  font-size: 14px;
+}
 /* The Privacy and Terms pages: a column that's easy to read. */
 .legal {
   min-height: 100%;
