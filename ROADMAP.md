@@ -45,7 +45,7 @@ The basic framework everything else builds on.
 - ✅ Falls back to browser-only mode until the Supabase keys are added
 - ✅ Supabase project connected and tested: sign up + email confirmation, cloud tasks, two-account privacy test (14/14 passed)
 - ✅ **Forgot password** / reset by email (tested 15 Dec 2026: email sent through Gmail, link opened on a phone, password changed)
-- ✅ "Continue with Google" sign-in (Google app in Testing mode: add friends as test users until we publish it)
+- ✅ "Continue with Google" sign-in (works for any Google account: tried by the user with one that is not a test user, 26 Dec 2026)
 - ✅ Log in / sign up polish (12 Dec 2026): each box checks itself as you type (green tick, "passwords match", hints), Caps Lock warning, Google button shown straight away with an account picker, clear messages when Google is cancelled or an email link has expired, "Check your inbox" screen with an Open Gmail button, no zoom-in on phones
 - ✅ **Continue as guest** (14 Dec 2026): one click, no email. A guest's tasks are saved in the cloud; a banner offers "Save account" (add name, email, password) and keeps every task. Guests are warned before logging out. Tested on the live site with Supabase "Allow anonymous sign-ins" on
   - Before a public launch: turn on CAPTCHA for sign-ins so bots can't create piles of guest accounts
@@ -225,7 +225,7 @@ Give tasks to friends, they do them, you check them. Planned together on 14 Dec 
 - ✅ Deploy on Vercel — live at https://your-tasky.vercel.app (auto-deploys on every push to `main`; done early, 2026-12-07)
 - Custom domain
 - ✅ Custom email sending set up with Gmail (15 Dec 2026); move to Brevo / Resend before a real public launch (Gmail is meant for personal mail, ~500 emails a day)
-- Turn "Confirm email" back on
+- Confirm email: stays off for now (the user, 26 Dec 2026: an extra step makes it harder for people). If it is turned on later: add "Send it again" first, and try saving a guest account
 - Error monitoring and basic analytics
 - 🟡 Privacy policy & terms: `/privacy` and `/terms`, written from what the app really does (26 Dec 2026). Still to add: the contact email in `src/legal.ts` (then publish the Google sign-in app so anyone can use it, not just test users)
 - **Admin panel** at `/admin`, only for the owner: user & task counts, sign-ups over time, list of users, delete/help an account
