@@ -6662,7 +6662,7 @@ button.notif-item:hover .notif-check {
 .show-all-row {
   display: flex;
   justify-content: center;
-  margin: 2px 0 4px;
+  margin: 12px 0 2px;
 }
 .btn.show-all {
   gap: 6px;
