@@ -1,4 +1,4 @@
-import { ArrowRight, CircleCheck, KeyRound } from 'lucide-react';
+import { ArrowRight, CircleCheck, KeyRound, ShieldCheck } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import AuthLayout from '../components/AuthLayout';
@@ -11,10 +11,11 @@ import { hasFinePointer, shake } from '../utils/dom';
 
 /**
  * Step 2 of resetting a password: the page the emailed link opens.
- * Opening the link logs the user in for a short time, which is what lets them set a new password here.
+ * Opening the link logs the user in, which is what lets them set a new password here. Only after that link: anyone
+ * else who is logged in is sent to Settings, which asks for the current password first (small pages review #1).
  */
 export default function ResetPasswordPage() {
-  const { user, updatePassword } = useAuth();
+  const { user, passwordRecovery, updatePassword } = useAuth();
   const navigate = useNavigate();
   /** Set when the link itself failed (expired or already used). */
   const [linkError] = useState(getRedirectError);
@@ -84,6 +85,30 @@ export default function ResetPasswordPage() {
           </Link>
           <Link to={user ? '/' : '/login'} className="auth-back">
             {user ? 'Back to my tasks' : 'Back to log in'}
+          </Link>
+        </div>
+      </AuthLayout>
+    );
+  }
+
+  // Logged in, but not through a reset link. (Saving ends the "recovery", just before `done`.)
+  if (!passwordRecovery && !submitting && !done) {
+    return (
+      <AuthLayout>
+        <div className="auth-card">
+          <div className="auth-success">
+            <span className="success-icon muted-icon">
+              <ShieldCheck size={26} />
+            </span>
+            <h2>Change your password in Settings</h2>
+            <p className="muted">This page only opens from the link in a reset email. In Settings you can change it with your current password.</p>
+          </div>
+          <Link to="/settings" replace className="btn btn-primary btn-block auth-submit">
+            Open Settings
+            <ArrowRight size={16} className="btn-arrow" />
+          </Link>
+          <Link to="/" replace className="auth-back">
+            Back to my tasks
           </Link>
         </div>
       </AuthLayout>

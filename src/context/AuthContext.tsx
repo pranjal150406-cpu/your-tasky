@@ -30,12 +30,35 @@ interface AuthContextValue {
   deleteAccount: () => Promise<void>;
 }
 
+// Who opened a password-reset link in this tab: kept through a refresh of /reset-password, dropped anywhere else (so
+// it doesn't pull someone who left that page back to it) and once the tab is closed.
+const RECOVERY_KEY = 'tm.passwordRecovery';
+
+function savedRecovery(): string | null {
+  try {
+    if (window.location.pathname !== '/reset-password') sessionStorage.removeItem(RECOVERY_KEY);
+    return sessionStorage.getItem(RECOVERY_KEY);
+  } catch {
+    return null; // storage blocked: a refresh needs a new link
+  }
+}
+
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
-  const [passwordRecovery, setPasswordRecovery] = useState(false);
+  const [recoveryFor, setRecoveryFor] = useState(savedRecovery); // that person's id
+  const passwordRecovery = Boolean(user && recoveryFor === user.id);
+  const keepRecovery = (id: string | null) => {
+    setRecoveryFor(id);
+    try {
+      if (id) sessionStorage.setItem(RECOVERY_KEY, id);
+      else sessionStorage.removeItem(RECOVERY_KEY);
+    } catch {
+      // storage blocked: it works until the page is refreshed
+    }
+  };
 
   useEffect(() => {
     authService.getCurrentUser().then((u) => {
@@ -60,7 +83,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           ? prev
           : u,
       );
-      if (recovery) setPasswordRecovery(true);
+      if (recovery && u) keepRecovery(u.id);
     });
     return () => {
       document.removeEventListener('visibilitychange', onVisible);
@@ -98,7 +121,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       sendPasswordReset: (email) => authService.sendPasswordReset(email),
       updatePassword: async (password) => {
         await authService.updatePassword(password);
-        setPasswordRecovery(false);
+        keepRecovery(null);
       },
       changePassword: (current, next) => authService.changePassword(current, next),
       signOutEverywhere: async () => {
