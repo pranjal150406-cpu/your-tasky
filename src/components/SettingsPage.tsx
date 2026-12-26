@@ -1,5 +1,5 @@
 import { ArrowRight, Bell, Check, KeyRound, Lock, LogOut, Mail, MonitorSmartphone, Moon, Palette, ShieldCheck, Sun, Trash2, UserRound, X } from 'lucide-react';
-import { useEffect, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from 'react';
+import { Fragment, useEffect, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { NAME_MAX } from '../constants';
 import { useAuth } from '../context/AuthContext';
@@ -84,9 +84,12 @@ function useFlash(): [string, (message: string) => void] {
 }
 
 function ErrorNote({ message, onClose }: { message: string; onClose: () => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  // Just off the screen: the page moves the little that's needed to show it.
+  useEffect(() => ref.current?.scrollIntoView({ block: 'nearest' }), [message]);
   if (!message) return null;
   return (
-    <div className="form-error page-error" role="alert">
+    <div ref={ref} className="form-error page-error" role="alert">
       <span>{message}</span>
       <button type="button" className="icon-btn" onClick={onClose} aria-label="Dismiss">
         <X size={16} />
@@ -345,7 +348,12 @@ function NotificationsCard({ userId }: { userId: string }) {
     (groups) => notificationService!.setSwitchedOff(groups),
     (err) => err instanceof NotificationsMissingError,
   );
-  const toggle = (group: NotificationGroup, on: boolean) => off && change(on ? off.filter((g) => g !== group) : [...off, group]);
+  const [pressed, setPressed] = useState<NotificationGroup | null>(null); // the last one: "Not saved" shows under it
+  const toggle = (group: NotificationGroup, on: boolean) => {
+    if (!off) return;
+    setPressed(group);
+    change(on ? off.filter((g) => g !== group) : [...off, group]);
+  };
 
   return (
     <Card id="settings-notifications" anchor="notifications" icon={<Bell size={17} />} title="Notifications">
@@ -368,25 +376,32 @@ function NotificationsCard({ userId }: { userId: string }) {
             <h3 className="notif-settings-heading">{section.heading}</h3>
             <ul className="notif-settings-list">
               {section.items.map((item) => (
-                <li key={item.group} className="notif-setting">
-                  <span className="notif-setting-text">
-                    <span className="notif-setting-label">{item.label}</span>
-                    <span id={`notif-hint-${item.group}`} className="field-hint">
-                      {item.hint}
+                <Fragment key={item.group}>
+                  <li className="notif-setting">
+                    <span className="notif-setting-text">
+                      <span className="notif-setting-label">{item.label}</span>
+                      <span id={`notif-hint-${item.group}`} className="field-hint">
+                        {item.hint}
+                      </span>
                     </span>
-                  </span>
-                  <label className="switch">
-                    <input
-                      type="checkbox"
-                      role="switch"
-                      checked={!off.includes(item.group)}
-                      onChange={(e) => toggle(item.group, e.target.checked)}
-                      aria-label={item.label}
-                      aria-describedby={`notif-hint-${item.group}`}
-                    />
-                    <span className="switch-track" aria-hidden="true" />
-                  </label>
-                </li>
+                    <label className="switch">
+                      <input
+                        type="checkbox"
+                        role="switch"
+                        checked={!off.includes(item.group)}
+                        onChange={(e) => toggle(item.group, e.target.checked)}
+                        aria-label={item.label}
+                        aria-describedby={`notif-hint-${item.group}`}
+                      />
+                      <span className="switch-track" aria-hidden="true" />
+                    </label>
+                  </li>
+                  {error && pressed === item.group && (
+                    <li>
+                      <ErrorNote message={error} onClose={dismiss} />
+                    </li>
+                  )}
+                </Fragment>
               ))}
             </ul>
           </div>
@@ -394,7 +409,6 @@ function NotificationsCard({ userId }: { userId: string }) {
       )}
       {/* The older pop-ups (only while the app is open): where pop-ups with the app closed can't be. */}
       {(!pushService || (!canPush() && popUpState() !== 'none')) && <PopUpsSetting />}
-      <ErrorNote message={error} onClose={dismiss} />
     </Card>
   );
 }
