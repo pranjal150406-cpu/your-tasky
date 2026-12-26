@@ -10,7 +10,7 @@ import { NOTIFICATION_FILTERS, targetOf, waitingText, type NotificationFilter } 
 import Avatar from './Avatar';
 
 /** What a notification says. Names and titles are in bold. */
-function describe(n: AppNotification): ReactNode {
+function describe(n: AppNotification, waits: boolean): ReactNode {
   const who = <b>{n.actorName ?? 'Someone'}</b>;
   const task = <b>{n.taskTitle ?? 'a task'}</b>;
   const team = <b>{n.teamName ?? 'a team'}</b>;
@@ -25,7 +25,7 @@ function describe(n: AppNotification): ReactNode {
     case 'task_started':
       return <>{who} started {task}</>;
     case 'task_submitted':
-      return <>{who} handed in {task}: it’s waiting for your check</>;
+      return waits ? <>{who} handed in {task}: it’s waiting for your check</> : <>{who} handed in {task}</>;
     case 'task_unsubmitted':
       return <>{who} took {task} back to work on it more</>;
     case 'task_done':
@@ -300,7 +300,7 @@ export default function NotificationBell({ notes, onPick, settingsPath, waiting,
                   <Picture n={n} />
                 )}
                 <span className="notif-text">
-                  <span className="notif-says">{describe(n)}</span>
+                  <span className="notif-says">{describe(n, waits)}</span>
                   <span className="notif-when">{footer(n, now.getTime())}</span>
                   {/* Only a look: the whole notification is the button (it goes to the task's card). */}
                   {waits && (
