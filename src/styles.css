@@ -8816,7 +8816,8 @@ button.notif-item:hover .notif-check {
   top: 18px;
   left: 0;
   transform: translateX(calc(50cqw - 142px)); /* (standing still: in the middle) */
-  animation: isles-fly 12s linear -1s infinite;
+  /* It's all in the picture from the first moment (asked by the user). Once it has flown out, it comes in from the left. */
+  animation: isles-first 8s linear, isles-fly 12s linear 8s infinite;
 }
 .isles-flight svg {
   display: block;
@@ -8840,6 +8841,10 @@ button.notif-item:hover .notif-check {
 @keyframes isles-float {
   from { transform: translateY(-3px) rotate(-24deg); }
   to { transform: translateY(3px) rotate(-12deg); }
+}
+@keyframes isles-first {
+  from { transform: translateX(4px); }
+  to { transform: translateX(100cqw); }
 }
 @keyframes isles-fly {
   from { transform: translateX(-290px); }
