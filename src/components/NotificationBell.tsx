@@ -1,16 +1,20 @@
-import { AlarmClock, ArrowLeft, ArrowRight, Bell, Check, CircleAlert, Funnel, Send, Settings2, Trash2, TriangleAlert, X } from 'lucide-react';
+import { ArrowLeft, Bell, Check, Funnel, Settings2, Trash2 } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
+import { sweepAway, useNotificationMotion } from '../hooks/useNotificationMotion';
 import type { Notifications } from '../hooks/useNotifications';
 import { useNow } from '../hooks/useNow';
 import type { AppNotification } from '../types';
-import { dueWhen, timeAgo, startOfDay } from '../utils/dates';
-import { NOTIFICATION_FILTERS, targetOf, waitingText, type NotificationFilter } from '../utils/notifications';
-import Avatar from './Avatar';
+import { dueWhen, timeAgo } from '../utils/dates';
+import { NOTIFICATION_FILTERS, waitingText, type NotificationFilter } from '../utils/notifications';
 import { hint } from './MenuTip';
+import NotificationList from './NotificationList';
 
-/** What a notification says. Names and titles are in bold. */
+/**
+ * What a notification says, in a sentence: what screen readers read out (you see it in short, in its box:
+ * NotificationList), and the same words as its pop-up (public/sw.js: change both together).
+ */
 function describe(n: AppNotification, waits: boolean): ReactNode {
   const who = <b>{n.actorName ?? 'Someone'}</b>;
   const task = <b>{n.taskTitle ?? 'a task'}</b>;
@@ -80,32 +84,6 @@ function describe(n: AppNotification, waits: boolean): ReactNode {
   }
 }
 
-/** The picture on the left: the person who did it, or a clock for reminders. */
-function Picture({ n }: { n: AppNotification }) {
-  if (n.kind === 'due_soon' || n.kind === 'reminder') {
-    return (
-      <span className="notif-icon soon" aria-hidden="true">
-        <AlarmClock size={17} />
-      </span>
-    );
-  }
-  if (n.kind === 'overdue') {
-    return (
-      <span className="notif-icon late" aria-hidden="true">
-        <CircleAlert size={17} />
-      </span>
-    );
-  }
-  if (n.kind === 'app_error') {
-    return (
-      <span className="notif-icon late" aria-hidden="true">
-        <TriangleAlert size={17} />
-      </span>
-    );
-  }
-  return <Avatar name={n.actorName ?? '?'} />;
-}
-
 /** "5 min ago · Study group" (the team, when the sentence doesn't already say it). */
 function footer(n: AppNotification, now: number): string {
   const when = timeAgo(n.createdAt, now);
@@ -127,28 +105,29 @@ interface Props {
    * newest hand-in of each stands out in the list (a box with "Check it"). Both stop once you've checked them.
    */
   waiting: ReadonlySet<string>;
+  /** Asked before something is cleared: false says it can't be now (no internet; the page says so). */
+  mayClear: () => boolean;
   /** In the open phone menu: the gear's page takes the menu's step in the history (see useBackCloses). */
   replace?: boolean;
   /** It's in the small menu (only icons). */
   small?: boolean;
 }
 
-/** "3 chat notifications", "1 notification". */
-const howMany = (n: number, what: string) => `${n} ${what ? `${what} ` : ''}notification${n === 1 ? '' : 's'}`;
-
 /**
  * The bell next to "Your Tasky" in the sidebar, with the number of notifications you haven't read.
  * Pressing it opens the list beside the sidebar (on phones: the whole screen). What's new when you open it is
  * marked read straight away (the number goes), but stays highlighted until you close the list.
- * At the top: a filter (All, Tasks, Chats, Reminders, Teams & people) and a bin that clears what's shown; each
- * notification has a ✕ (when you point at it; always on phones).
+ * At the top: a filter (All, Tasks, Chats, Reminders, Teams & people) and a bin that clears what's shown. What's
+ * cleared, all or one, goes at once, with "… cleared · Undo" at the bottom of the list for a few seconds (the page's
+ * note), instead of asking first.
  */
-export default function NotificationBell({ notes, onPick, settingsPath, waiting, replace = false, small }: Props) {
-  const { items, unread, error, missing, markRead, clear } = notes;
+export default function NotificationBell({ notes, onPick, settingsPath, waiting, mayClear, replace = false, small }: Props) {
+  const { items, unread, error, missing, markRead, clear, cleared } = notes;
   const [open, setOpen] = useState(false);
   const [fresh, setFresh] = useState<Set<string>>(() => new Set());
   const [filter, setFilter] = useState<NotificationFilter>('all');
   const [menuOpen, setMenuOpen] = useState(false);
+  const [leaving, setLeaving] = useState(false); // a cleared one is sliding away: room for the note is made meanwhile
   const button = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const funnel = useRef<HTMLButtonElement>(null);
@@ -168,6 +147,7 @@ export default function NotificationBell({ notes, onPick, settingsPath, waiting,
     return !kinds || kinds.includes(n.kind);
   };
   const shown = (items ?? []).filter((n) => inFilter(n, filter));
+  useNotificationMotion(panel, open ? shown.map((n) => n.id) : null, filter);
 
   const close = (focusBell = false) => {
     setOpen(false);
@@ -196,20 +176,19 @@ export default function NotificationBell({ notes, onPick, settingsPath, waiting,
     all[next]?.focus();
   };
 
-  // The bin: clears what's shown (all, or the filter's kind), after asking once.
-  const clearShown = () => {
-    if (!shown.length) return;
-    const what = howMany(shown.length, choice.what);
-    const question = filter === 'all' ? `Clear all ${what}?` : `Clear these ${what}?`;
-    if (!window.confirm(`${question}\n\nThey can’t be brought back.`)) return;
-    clear(shown, { kinds: choice.kinds, upTo: shown[0].createdAt });
+  // Clear on one, and the bin (what's shown: all, or the filter's kind). They slide away, then they're off the list.
+  const startClear = () => {
+    if (!mayClear()) return false;
+    setLeaving(true);
+    return true;
+  };
+  const endClear = (gone: AppNotification[], sweep?: { kinds: string[] | null }) => {
+    setLeaving(false);
+    clear(gone, sweep);
     panel.current?.focus();
   };
-
-  // The ✕ on one.
-  const clearOne = (n: AppNotification) => {
-    clear([n], { ids: [n.id] });
-    panel.current?.focus();
+  const clearShown = () => {
+    if (shown.length && startClear()) sweepAway(panel.current!, () => endClear(shown, { kinds: choice.kinds }));
   };
 
   // While the list is open, everything in it counts as seen.
@@ -232,9 +211,9 @@ export default function NotificationBell({ notes, onPick, settingsPath, waiting,
       else close(true);
     };
     const onDown = (e: PointerEvent) => {
-      const t = e.target as Node;
+      const t = e.target as Element;
       if (menuOpenRef.current && !menu.current?.contains(t) && !funnel.current?.contains(t)) setMenuOpen(false);
-      if (panel.current?.contains(t) || button.current?.contains(t)) return;
+      if (panel.current?.contains(t) || button.current?.contains(t) || t.closest('.toast-area')) return; // (Undo)
       close();
     };
     document.addEventListener('keydown', onKey, true);
@@ -295,53 +274,20 @@ export default function NotificationBell({ notes, onPick, settingsPath, waiting,
     content = (
       <>
         {error && <p className="notif-note">{error}</p>}
-        <ul className="notif-list">
-          {shown.map((n) => {
-            const isNew = fresh.has(n.id) || !n.read;
-            const waits = standOut.has(n.id);
-            // Handed in today: gold. Before today: red, it has waited a day (picked by the user 26 Dec 2026).
-            const late = waits && new Date(n.createdAt) < startOfDay(now);
-            const inner = (
-              <>
-                {waits ? (
-                  <span className="notif-pic">
-                    <Picture n={n} />
-                    <span className="notif-badge" aria-hidden="true">
-                      <Send size={10} strokeWidth={2.6} />
-                    </span>
-                  </span>
-                ) : (
-                  <Picture n={n} />
-                )}
-                <span className="notif-text">
-                  <span className="notif-says">{describe(n, waits)}</span>
-                  <span className="notif-when">{footer(n, now.getTime())}</span>
-                  {/* Only a look: the whole notification is the button (it goes to the task's card). */}
-                  {waits && (
-                    <span className="btn btn-primary btn-sm notif-check">
-                      Check it <ArrowRight size={14} />
-                    </span>
-                  )}
-                </span>
-                {isNew && <span className="notif-dot" role="img" aria-label="New" />}
-              </>
-            );
-            return (
-              <li key={n.id}>
-                {targetOf(n) ? (
-                  <button type="button" className={`notif-item ${isNew ? 'new' : ''} ${waits ? 'waiting' : ''} ${late ? 'late' : ''}`} onClick={() => pick(n)}>
-                    {inner}
-                  </button>
-                ) : (
-                  <div className={`notif-item ${isNew ? 'new' : ''}`}>{inner}</div>
-                )}
-                <button type="button" className="notif-x" onClick={() => clearOne(n)} aria-label="Clear this notification" title="Clear">
-                  <X size={14} />
-                </button>
-              </li>
-            );
-          })}
-        </ul>
+        <NotificationList
+          shown={shown}
+          now={now}
+          isNew={(n) => fresh.has(n.id) || !n.read}
+          standOut={standOut}
+          describe={(n, waits) => (
+            <>
+              {describe(n, waits)} {footer(n, now.getTime())}
+            </>
+          )}
+          onPick={pick}
+          startClear={startClear}
+          onClear={(n) => endClear([n])}
+        />
       </>
     );
   }
@@ -368,7 +314,7 @@ export default function NotificationBell({ notes, onPick, settingsPath, waiting,
       </button>
       {open &&
         createPortal(
-          <div ref={panel} className={`notif-panel ${menuOpen ? 'menu-open' : ''}`} role="dialog" aria-labelledby={titleId} tabIndex={-1}>
+          <div ref={panel} className={`notif-panel ${menuOpen ? 'menu-open' : ''} ${cleared || leaving ? 'has-note' : ''}`} role="dialog" aria-labelledby={titleId} tabIndex={-1}>
             <header className="notif-head">
               <button type="button" className="icon-btn notif-back" onClick={() => close(true)} aria-label="Close the notifications">
                 <ArrowLeft size={20} />

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 /** A short note at the bottom of the screen with one button: "Deleted “Buy milk” · Undo". */
 export interface ToastNote {
@@ -15,6 +15,8 @@ export interface ToastNote {
   bar?: boolean;
   /** Ctrl+Z (⌘Z on a Mac) presses the button too, outside text boxes. */
   undoKey?: boolean;
+  /** It stands at the bottom of this box, if it's open (a selector: the bell's list), and not of the page. */
+  near?: string;
 }
 
 /** How long it takes to slide away (the same as .toast.leaving in styles.css). */
@@ -79,8 +81,33 @@ export default function Toast({ note }: { note: ToastNote | null }) {
     return () => window.removeEventListener('keydown', onKey);
   }, [undoKey]);
 
+  // At the bottom of a box: it goes along when that grows or gets shorter. When the box closes, the note stays there.
+  const area = useRef<HTMLDivElement>(null);
+  const near = shown?.near;
+  const shownKey = shown?.key; // (still there while it slides away)
+  useLayoutEffect(() => {
+    const el = area.current;
+    const box = near ? document.querySelector<HTMLElement>(near) : null;
+    if (!el || !box) return;
+    const place = () => {
+      if (!box.offsetWidth) return; // (closed)
+      el.style.left = `${box.offsetLeft + box.offsetWidth / 2}px`;
+      el.style.bottom = `calc(${Math.max(0, window.innerHeight - box.offsetTop - box.offsetHeight) + 12}px + env(safe-area-inset-bottom, 0px))`;
+      el.style.width = `min(440px, ${box.offsetWidth - 24}px)`;
+    };
+    place();
+    const watch = new ResizeObserver(place);
+    watch.observe(box);
+    window.addEventListener('resize', place);
+    return () => {
+      watch.disconnect();
+      window.removeEventListener('resize', place);
+      el.style.left = el.style.bottom = el.style.width = '';
+    };
+  }, [near, shownKey]);
+
   return (
-    <div className="toast-area" role="status" aria-live="polite">
+    <div ref={area} className="toast-area" role="status" aria-live="polite">
       {shown && (
         <div
           key={shown.key}

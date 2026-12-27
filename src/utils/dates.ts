@@ -44,9 +44,11 @@ export function formatDate(iso: string): string {
   });
 }
 
+/** "5:00 PM". */
+export const clockTime = (iso: string): string => new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+
 export function formatDateTime(iso: string): string {
-  const time = new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
-  return `${formatDate(iso)}, ${time}`;
+  return `${formatDate(iso)}, ${clockTime(iso)}`;
 }
 
 /** A date at a given local hour, `daysFromToday` days from now. */

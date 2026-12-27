@@ -52,9 +52,20 @@ export function useUndoDelete<T extends { id: string }>(deleteTasks: (tasks: T[]
     [commit],
   );
 
+  /** Like `remove`, but what's waiting already waits on, together with these: one note, and Undo brings all back. */
+  const join = useCallback((tasks: T[], text: (all: T[]) => string) => {
+    const all = [...(now.current?.tasks ?? []), ...tasks];
+    const p = { tasks: all, text: text(all), n: ++count.current };
+    now.current = p;
+    setPending(p);
+  }, []);
+
+  /** Returns what came back. */
   const undo = useCallback(() => {
+    const back = now.current?.tasks ?? [];
     now.current = null;
     setPending(null);
+    return back;
   }, []);
 
   // The app goes to the background, or the page closes: deleted now, not left waiting on a note no one sees.
@@ -74,5 +85,5 @@ export function useUndoDelete<T extends { id: string }>(deleteTasks: (tasks: T[]
   }, [commit]);
 
   const hidden = useMemo(() => new Set(pending?.tasks.map((t) => t.id)), [pending]);
-  return { pending, hidden, remove, undo, commit };
+  return { pending, hidden, remove, join, undo, commit };
 }

@@ -326,11 +326,10 @@ export default function TasksPage({ user }: { user: User }) {
     chatDeletes.deleteChat(chat);
     closeChat();
   };
-  /** Before a delete in a chat: the note at the bottom is for one thing at a time, so what's waiting there goes now. */
+  /** The note at the bottom is for one thing at a time: what still waits there for its Undo is deleted for real now. */
   const oneNote = () => {
     setAdded(null);
-    void deleting.commit();
-    void teamDeleting.commit();
+    void finishDeletes();
   };
 
   // The open task was deleted (by the owner, on another device) or you left the team: close its window or chat.
@@ -706,9 +705,7 @@ export default function TasksPage({ user }: { user: User }) {
 
   // Delete, "Delete all" (the owner) and "Remove from my list" / "Clear all" (the member): gone at once, with Undo.
   const removeTeamTasks = (list: TeamTask[], text: string) => {
-    void deleting.commit(); // a personal task still waiting for its Undo: one note at a time, so it goes now
-    void chatDeletes.commit();
-    setAdded(null);
+    oneNote();
     list.forEach((t) => deletedHere.current.add(t.id)); // its chat, if it's open, closes without "isn't there any more"
     moveTeamCards({ kind: 'delete' });
     teamDeleting.remove(list, text);
@@ -796,7 +793,7 @@ export default function TasksPage({ user }: { user: User }) {
 
   // Something just deleted (its Undo still showing) is deleted first, while you're still logged in: before logging out,
   // here or everywhere, and before deleting the account.
-  const finishDeletes = () => Promise.all([deleting.commit(), teamDeleting.commit(), chatDeletes.commit()]);
+  const finishDeletes = () => Promise.all([deleting.commit(), teamDeleting.commit(), chatDeletes.commit(), notes.finishClear()]);
 
   // A guest has no email or password, so once they log out there's no way back into their tasks.
   const handleSignOut = () => {
@@ -813,9 +810,7 @@ export default function TasksPage({ user }: { user: User }) {
   // first (asked by the user 24 Dec 2026). The card's bin, the window's Delete button, and the Completed list's bin.
   const handleDelete = (task: Task) => {
     if (locked()) return;
-    setAdded(null); // the new note takes its place
-    void teamDeleting.commit(); // (and a team task waiting for its Undo goes now)
-    void chatDeletes.commit();
+    oneNote();
     moveCards({ kind: 'delete' });
     deleting.remove([task], `Deleted “${shortName(task.title)}”`);
   };
@@ -823,11 +818,18 @@ export default function TasksPage({ user }: { user: User }) {
     if (locked()) return;
     const done = tasks.filter((task) => task.status === 'done');
     if (!done.length) return;
-    setAdded(null);
-    void teamDeleting.commit();
-    void chatDeletes.commit();
+    oneNote();
     moveCards({ kind: 'delete' });
     deleting.remove(done, done.length === 1 ? 'Deleted 1 completed task' : `Deleted ${done.length} completed tasks`);
+  };
+  // Clearing a notification (or all, with the bin): with Undo in the same note.
+  const mayClearNotes = () => {
+    if (locked()) return false;
+    setAdded(null);
+    void deleting.commit();
+    void teamDeleting.commit();
+    void chatDeletes.commit();
+    return true;
   };
   const { undo, commit } = deleting;
   // A new task that went to another list, or that the search or filters hide: a note says where it went, and Show
@@ -851,9 +853,7 @@ export default function TasksPage({ user }: { user: User }) {
       : home === 'all'
         ? 'Added to All tasks (it has no due date)'
         : `Added to ${label} (${home === 'overdue' ? 'it was due' : 'due'} ${dueWhen(task.dueDate!)})`;
-    void commit(); // a delete still waiting for Undo: its note goes, so it's deleted now
-    void teamDeleting.commit();
-    void chatDeletes.commit();
+    oneNote();
     setAdded({ task, home, text, n: ++addedCount.current });
   };
   const showAdded = () => {
@@ -881,8 +881,10 @@ export default function TasksPage({ user }: { user: User }) {
       ? { key: `team-deleted-${teamPending.n}`, text: teamPending.text, action: 'Undo', onAction: undoTeamDelete, time: UNDO_MS, onTimeUp: commitTeam, bar: true, undoKey: true }
       : chatDeletes.pending
       ? { key: `chat-deleted-${chatDeletes.pending.n}`, text: chatDeletes.pending.text, action: 'Undo', onAction: chatDeletes.undo, time: UNDO_MS, onTimeUp: chatDeletes.commit, bar: true, undoKey: true }
+      : notes.cleared
+      ? { key: `cleared-${notes.cleared.n}`, text: notes.cleared.text, action: 'Undo', onAction: notes.undoClear, time: UNDO_MS, onTimeUp: notes.finishClear, bar: true, undoKey: true, near: '.notif-panel' }
       : lockedNote
-      ? { key: `offline-${lockedNote}`, text: 'You’re offline. You can change your tasks once the internet is back.', action: 'OK', onAction: () => setLockedNote(0), time: ADDED_MS, onTimeUp: () => setLockedNote(0) }
+      ? { key: `offline-${lockedNote}`, text: 'You’re offline. You can change your tasks once the internet is back.', action: 'OK', onAction: () => setLockedNote(0), time: ADDED_MS, onTimeUp: () => setLockedNote(0), near: '.notif-panel' }
       : added
       ? { key: `added-${added.n}`, text: added.text, action: 'Show', onAction: showAdded, time: ADDED_MS, onTimeUp: () => setAdded(null) }
       : null;
@@ -936,7 +938,7 @@ export default function TasksPage({ user }: { user: User }) {
         onClose={() => setSidebarOpen(false)}
         onTick={pressTick}
         onSignOut={handleSignOut}
-        bell={notificationService ? <NotificationBell notes={notes} onPick={openNotification} settingsPath={settingsPath} waiting={waiting} replace={sidebarOpen} small={onlyIcons} /> : undefined}
+        bell={notificationService ? <NotificationBell notes={notes} onPick={openNotification} settingsPath={settingsPath} waiting={waiting} mayClear={mayClearNotes} replace={sidebarOpen} small={onlyIcons} /> : undefined}
       />
       {!isMobile && (
         <BoxEdge

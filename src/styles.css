@@ -6619,16 +6619,28 @@ button.chat-file:hover {
   right: 4px;
 }
 /* While a task you gave waits for your check (handed in), the bell fills with red and empties again, until you've
-   checked them all (Mark done or Send back); not while its list is open. No 0% / 100%: it starts from its own look. */
-.bell-btn.waiting:not(.active) {
+   checked them all (Mark done or Send back); not while its list is open. The red lies on the bell and only fades in and
+   out: the graphics chip does that by itself. (Colours or shadows that change have to be painted 60 times a second,
+   for as long as work waits: that kept phones busy.) The same goes for the dot below, and a late hand-in's ring. */
+.bell-btn.waiting:not(.active)::before {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border-radius: 50%;
+  background: #ff3d63;
+  box-shadow: 0 0 16px rgba(255, 61, 99, 0.6);
+  opacity: 0;
+  animation: bell-waiting 1.6s ease-in-out infinite;
+}
+.bell-btn.waiting:not(.active) svg {
+  position: relative;
+  color: #ffffff;
+  opacity: 0.72;
   animation: bell-waiting 1.6s ease-in-out infinite;
 }
 @keyframes bell-waiting {
   50% {
-    background: #ff3d63;
-    border-color: #ff3d63;
-    color: #ffffff;
-    box-shadow: 0 0 16px rgba(255, 61, 99, 0.6);
+    opacity: 1;
   }
 }
 /* A dark ring keeps the red number apart from the red bell. */
@@ -6639,19 +6651,43 @@ button.chat-file:hover {
 .bell-dot.waiting {
   animation: online-pop 0.3s cubic-bezier(0.3, 1.5, 0.5, 1), bell-dot-waiting 1.6s ease-in-out infinite;
 }
-@keyframes bell-dot-waiting {
+.bell-dot.waiting::after { /* its ring */
+  content: '';
+  position: absolute;
+  inset: -6px;
+  border: 4px solid rgba(255, 61, 99, 0.35);
+  border-radius: 50%;
+  animation: bell-dot-ring 1.6s ease-in-out infinite;
+}
+@keyframes bell-dot-waiting { /* (`scale`, as online-pop has `transform`: two on the same one stay with the processor) */
   50% {
-    box-shadow: 0 0 0 2px var(--bg, #ffffff), 0 0 0 6px rgba(255, 61, 99, 0.35);
-    transform: scale(1.15);
+    scale: 1.15;
+  }
+}
+@keyframes bell-dot-ring {
+  from, to {
+    opacity: 0;
+    transform: scale(0.65);
+  }
+  50% {
+    opacity: 1;
+    transform: none;
   }
 }
 @media (prefers-reduced-motion: reduce) {
   /* No blinking: a steady red bell. */
   .bell-btn.waiting:not(.active) {
-    animation: none;
     background: rgba(255, 61, 99, 0.2);
     border-color: #ff3d63;
+  }
+  .bell-btn.waiting:not(.active) svg {
+    animation: none;
     color: #ff8da2;
+    opacity: 1;
+  }
+  .bell-btn.waiting::before,
+  .bell-dot.waiting::after {
+    display: none;
   }
   .bell-dot.waiting {
     animation: none;
@@ -6699,49 +6735,171 @@ button.chat-file:hover {
 .notif-body {
   flex: 1;
   min-height: 0;
+  background: var(--bg);
   overflow-y: auto;
   overscroll-behavior: contain;
+  transition: padding-bottom 0.26s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
-/* Each one is a box of its own, with room between them: touching, their round corners left notches at the edges. */
+/* Room for "Notification cleared · Undo" (Toast.tsx puts it at the bottom of this list while it's open). */
+.notif-panel.has-note .notif-body {
+  padding-bottom: 76px;
+}
+/* The list, by day. Each notification is a box in its kind's colour (picked by the user from pictures and films,
+   27 Dec 2026): full of it, with white words, while it's new; pale once you've seen it. --c1 is the bright one, in the
+   corner behind the logo; it runs into --c2 and --c3, deep enough for the white words on them (4.5 or more). */
+.notif-days {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 12px;
+}
+.notif-day {
+  margin: 0 4px 8px;
+  font-size: 12.5px;
+  font-weight: 650;
+  color: var(--text-muted);
+}
 .notif-list {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 9px;
   margin: 0;
-  padding: 10px;
+  padding: 0;
   list-style: none;
 }
+.notif {
+  --c1: #7c6bf5;
+  --c2: #6d5ae4;
+  --c3: #4a36c2;
+  --ink: var(--c3); /* the words that say what kind it is */
+  --faint: color-mix(in srgb, var(--text-muted), var(--text) 35%); /* when, and the smaller words */
+  --clear: linear-gradient(145deg, #d42f54, #b3173c);
+  position: relative;
+  flex-shrink: 0;
+  border-radius: 18px;
+  touch-action: pan-y pinch-zoom; /* (to the left is ours: a finger pushes it away) */
+}
+[data-theme='dark'] .notif {
+  --ink: color-mix(in srgb, var(--c1), #fff 38%);
+}
+.notif[data-look='chat'] {
+  --c1: #0f949a;
+  --c2: #0a7b83;
+  --c3: #1c4fb2;
+}
+.notif[data-look='done'] {
+  --c1: #12a679;
+  --c2: #0a7d56;
+  --c3: #046045;
+}
+.notif[data-look='soon'] {
+  --c1: #f08a35;
+  --c2: #bc460b;
+  --c3: #a83b06;
+}
+.notif[data-look='late'] {
+  --c1: #f2506a;
+  --c2: #d63755;
+  --c3: #a31438;
+}
+.notif[data-look='people'] {
+  --c1: #d9529f;
+  --c2: #c23e8b;
+  --c3: #8f2368;
+}
 .notif-item {
+  --bubble: var(--c3);
+  position: relative;
+  z-index: 1;
   display: flex;
   align-items: flex-start;
   gap: 11px;
   width: 100%;
-  padding: 10px;
-  border: none;
-  border-radius: var(--radius);
-  background: none;
+  padding: 12px 14px 13px 13px;
+  border-radius: inherit;
+  /* Two soft bubbles in the corner, over the colour. */
+  background:
+    radial-gradient(circle 46px at calc(100% - 22px) 12px, color-mix(in srgb, var(--bubble) 9%, transparent) 98%, transparent),
+    radial-gradient(circle 22px at calc(100% - 64px) -3px, color-mix(in srgb, var(--bubble) 7%, transparent) 98%, transparent),
+    linear-gradient(145deg, color-mix(in srgb, var(--c1) 24%, var(--surface)), color-mix(in srgb, var(--c3) 15%, var(--surface)));
   color: var(--text);
-  font: inherit;
-  font-size: 14px;
-  line-height: 1.42;
   text-align: left;
+  overflow: hidden;
 }
-button.notif-item {
-  cursor: pointer;
-  transition: background-color 0.15s;
-}
-button.notif-item:hover {
-  background: var(--surface-2);
+.notif-item.new:not(.waiting) {
+  --ink: #ffffff;
+  --faint: #ffffff;
+  background:
+    radial-gradient(circle 46px at calc(100% - 22px) 12px, rgba(255, 255, 255, 0.07) 98%, transparent),
+    radial-gradient(circle 22px at calc(100% - 64px) -3px, rgba(255, 255, 255, 0.07) 98%, transparent),
+    linear-gradient(145deg, var(--c1), var(--c2) 15%, var(--c3));
+  color: #ffffff;
 }
 button.notif-item:focus-visible {
   outline: 2px solid var(--accent);
-  outline-offset: -2px;
+  outline-offset: 2px;
 }
-.notif-item.new {
-  background: var(--accent-soft);
+.notif-text {
+  flex: 1;
+  min-width: 0;
 }
-.notif-item.new:hover {
-  background: color-mix(in srgb, var(--accent-soft), var(--accent) 8%);
+.notif-top {
+  display: flex;
+  align-items: center;
+  height: 18px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink);
+}
+.notif-line {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+}
+.notif-line:has(> .notif-who) { /* (what the name pushes out of it fades at the end) */
+  mask: linear-gradient(to left, transparent, #000 14px);
+}
+.notif-kind {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 18px;
+  white-space: nowrap;
+}
+.notif-kind svg {
+  flex-shrink: 0;
+}
+.notif-when {
+  flex-shrink: 0;
+  padding-left: 6px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--faint);
+  white-space: nowrap;
+}
+.notif-says,
+.notif-more {
+  display: block;
+  margin-top: 2px;
+  overflow-wrap: anywhere;
+}
+.notif-says {
+  font-size: 14.5px;
+  font-weight: 600;
+  line-height: 1.38;
+}
+.notif-more {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--faint);
+}
+/* On the left: the logo of who did it, or the kind's icon. */
+.notif .avatar {
+  position: relative;
+  transition: transform 0.42s cubic-bezier(0.3, 1.9, 0.45, 1);
+}
+.notif-item.new:not(.waiting) .avatar {
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.42);
 }
 .notif-icon {
   display: grid;
@@ -6750,61 +6908,152 @@ button.notif-item:focus-visible {
   width: 34px;
   height: 34px;
   border-radius: 50%;
+  background: color-mix(in srgb, var(--c3) 20%, var(--surface));
+  color: var(--ink);
 }
-.notif-icon.soon {
-  background: var(--amber-soft);
-  color: var(--amber-text);
+[data-theme='dark'] .notif-icon {
+  background: color-mix(in srgb, var(--c1) 30%, transparent);
 }
-.notif-icon.late {
-  background: var(--red-soft);
-  color: var(--red-text);
+.notif-item.new:not(.waiting) .notif-icon {
+  background: rgba(255, 255, 255, 0.22);
 }
-.notif-text {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-.notif-says {
-  overflow-wrap: anywhere;
-}
-.notif-says b {
-  font-weight: 650;
-}
-.notif-when {
-  font-size: 12px;
-  color: var(--text-muted);
-}
-/* The newest hand-in of a task that waits for your check: a box with "Check it", until you've checked it. */
-button.notif-item.waiting:hover {
-  background: color-mix(in srgb, var(--accent) 15%, var(--surface));
-}
-.notif-pic {
+/* The name slides out of the logo and pushes the kind along: while the mouse is on the box, or it has the keyboard.
+   The two are one piece as wide as the name, with the kind on its right edge: moved to the left by its own width, only
+   the kind is to be seen. Nothing but `transform` moves, so it's smooth on slow phones too (the graphics chip does it). */
+.notif-who {
   position: relative;
-  display: inline-flex;
-  flex-shrink: 0;
+  display: block;
+  width: fit-content;
+  max-width: 150px;
+  transform: translateX(-100%);
+  transition: transform 0.36s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
-.notif-badge {
+.notif-who b {
+  display: block;
+  padding-right: 9px;
+  font-size: 13px;
+  font-weight: 750;
+  line-height: 18px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.notif-who .notif-kind {
   position: absolute;
-  right: -4px;
-  bottom: -4px;
+  top: 0;
+  left: 100%;
+}
+.notif.named .notif-who,
+.notif-item:focus-visible .notif-who {
+  transform: none;
+}
+.notif.named .avatar {
+  transform: rotate(-9deg) scale(1.08);
+}
+@media (hover: hover) {
+  .notif:hover .notif-who {
+    transform: none;
+  }
+  .notif:hover .avatar {
+    transform: rotate(-9deg) scale(1.08);
+  }
+}
+@media (max-width: 480px) {
+  .notif-who { /* (a long name leaves room for the kind) */
+    max-width: 118px;
+  }
+}
+/* Phones: no mouse, so the names come out one after the other as the list opens, and go back in. A touch on the logo
+   brings one out again (.named). */
+@media (hover: none) and (prefers-reduced-motion: no-preference) {
+  .wave .notif-who {
+    animation: notif-who 2.1s cubic-bezier(0.2, 0.8, 0.2, 1) calc(0.25s + var(--at) * 0.09s) backwards;
+  }
+}
+@media (hover: none) {
+  .notif .avatar::before { /* (easier to hit) */
+    content: '';
+    position: absolute;
+    inset: -8px;
+  }
+}
+@keyframes notif-who {
+  from, to { transform: translateX(-100%); }
+  18%, 82% { transform: none; }
+}
+/* Clear: over the right part of the box. It's only there while the mouse is on that part, or it has the keyboard. */
+.notif-x {
+  position: absolute;
+  inset: 0 0 0 auto;
+  z-index: 2;
+  width: 28%;
+  min-width: 92px;
+  border-radius: 0 18px 18px 0;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+  overflow: hidden;
+  outline: none;
+}
+.notif-x > span {
   display: grid;
-  place-items: center;
-  width: 19px;
-  height: 19px;
-  border: 2px solid var(--surface);
-  border-radius: 50%;
-  background: var(--accent);
-  color: var(--accent-contrast);
+  align-content: center;
+  justify-items: center;
+  gap: 3px;
+  height: 100%;
+  border-radius: 18px 0 0 18px;
+  background: var(--clear);
+  box-shadow: inset 1.5px 0 0 rgba(255, 255, 255, 0.38); /* its edge, on a red box too */
+  transform: translateX(102%);
+  transition: transform 0.24s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
-.notif-check {
-  align-self: flex-start;
-  height: 30px;
-  margin-top: 8px;
+.notif-x svg,
+.notif-behind svg {
+  transition: transform 0.3s cubic-bezier(0.3, 1.9, 0.45, 1);
 }
-button.notif-item:hover .notif-check {
-  filter: brightness(1.08);
+.notif-x:hover > span,
+.notif-x:focus-visible > span {
+  transform: none;
+}
+.notif-x:hover svg,
+.notif-x:focus-visible svg {
+  transform: rotate(-12deg) scale(1.12);
+}
+.notif-x:focus-visible > span {
+  box-shadow: inset 0 0 0 2px #ffffff;
+}
+.quiet .notif-x { /* one has just been cleared (see NotificationList) */
+  pointer-events: none;
+}
+@media (hover: none) {
+  .notif-x:not(:focus-visible) {
+    pointer-events: none;
+  }
+}
+/* Phones: behind a box that a finger pushes to the left. */
+.notif-behind {
+  position: absolute;
+  inset: 1px; /* (or it would shine through at the round corners) */
+  display: none;
+  align-content: center;
+  justify-content: end;
+  justify-items: center;
+  gap: 3px;
+  padding-right: 26px;
+  border-radius: 17px;
+  background: var(--clear);
+  color: #ffffff;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+.notif[data-push] {
+  overflow: hidden;
+}
+.notif[data-push] .notif-behind {
+  display: grid;
+}
+.notif[data-push='far'] .notif-behind svg {
+  transform: rotate(-12deg) scale(1.3);
 }
 /* Work that waits for your check (picked by the user 26 Dec 2026). Handed in today: gold, and a shine runs across it.
    Since yesterday or longer (.late): red, with a ring that pulses. */
@@ -6812,9 +7061,8 @@ button.notif-item:hover .notif-check {
   --wait: #eab308;
   --wait-button: #f5b301;
   --wait-on-button: #3d2c00;
-  --wait-text: #75570c;
-  position: relative;
-  overflow: hidden;
+  --faint: #75570c;
+  --ink: #75570c;
   background: linear-gradient(100deg, #fff1c9, #fff8e6);
   box-shadow: inset 0 0 0 1.5px var(--wait);
 }
@@ -6822,32 +7070,44 @@ button.notif-item:hover .notif-check {
   --wait: #ff3d63;
   --wait-button: #d92b4e;
   --wait-on-button: #ffffff;
-  --wait-text: #8f3348;
+  --faint: #8f3348;
+  --ink: #b3264a;
   background: #fff0f3;
+}
+.notif.late::after { /* its ring */
+  content: '';
+  position: absolute;
+  inset: -5px;
+  border: 5px solid rgba(255, 61, 99, 0.22);
+  border-radius: 23px;
+  opacity: 0;
+  pointer-events: none;
   animation: notif-late 1.8s ease-in-out infinite;
 }
+.notif.late[inert]::after { /* (it's sliding away) */
+  display: none;
+}
 [data-theme='dark'] .notif-item.waiting {
-  --wait-text: #e3c88a;
+  --faint: #e3c88a;
+  --ink: #f5c13d;
   background: linear-gradient(100deg, #40330f, #2e2715);
 }
 [data-theme='dark'] .notif-item.waiting.late {
-  --wait-text: #f0b3c0;
+  --faint: #f0b3c0;
+  --ink: #ff9db2;
   background: #3a1a26;
 }
-.notif-item.waiting .notif-when {
-  color: var(--wait-text);
+.notif-check {
+  height: 30px;
+  margin-top: 8px;
 }
 .notif-item.waiting .notif-check {
   background: var(--wait-button);
   color: var(--wait-on-button);
   box-shadow: none;
 }
-.notif-item.waiting .notif-badge {
-  background: var(--wait-button);
-  color: var(--wait-on-button);
-}
-.notif-item.waiting .notif-dot {
-  background: var(--wait);
+button.notif-item:hover .notif-check {
+  filter: brightness(1.08);
 }
 .notif-item.waiting:not(.late)::after {
   content: '';
@@ -6869,25 +7129,34 @@ button.notif-item:hover .notif-check {
 }
 @keyframes notif-late {
   50% {
-    box-shadow: inset 0 0 0 1.5px var(--wait), 0 0 0 5px rgba(255, 61, 99, 0.22);
+    opacity: 1;
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .notif-item.waiting.late {
+  .notif.late::after {
+    inset: -3px;
+    border-width: 3px;
+    border-radius: 21px;
+    opacity: 1;
     animation: none;
-    box-shadow: inset 0 0 0 1.5px var(--wait), 0 0 0 3px rgba(255, 61, 99, 0.2);
   }
   .notif-item.waiting:not(.late)::after {
     display: none;
   }
+  .notif *,
+  .notif-body {
+    transition: none !important;
+  }
+  .notif .avatar,
+  .notif svg {
+    transform: none !important;
+  }
 }
-.notif-dot {
-  flex-shrink: 0;
-  width: 8px;
-  height: 8px;
-  margin-top: 6px;
-  border-radius: 50%;
-  background: var(--accent);
+/* …and on phones with "reduce motion", the names just stand there. */
+@media (hover: none) and (prefers-reduced-motion: reduce) {
+  .notif-who {
+    transform: none;
+  }
 }
 .notif-loading {
   display: grid;
@@ -6942,9 +7211,6 @@ button.notif-item:hover .notif-check {
   }
   .notif-back {
     display: inline-grid;
-  }
-  .notif-item {
-    font-size: 14px;
   }
 }
 @keyframes notif-in-phone {
@@ -8436,7 +8702,7 @@ button.notif-item:hover .notif-check {
   color: var(--red-text);
 }
 
-/* ───────────── Notifications: the filter (funnel ▸ menu), the bin, and ✕ on each ───────────── */
+/* ───────────── Notifications: the filter (funnel ▸ menu) and the bin ───────────── */
 .notif-head .icon-btn.on {
   color: var(--accent);
   background: var(--accent-soft);
@@ -8500,50 +8766,8 @@ button.notif-item:hover .notif-check {
   color: var(--text-muted);
   font-weight: 500;
 }
-/* ✕ on each: top right, over the room kept free for it; shows when you point at the notification (always on phones). */
-.notif-list li {
-  position: relative;
-}
-.notif-list .notif-item {
-  padding-right: 38px;
-}
-.notif-x {
-  position: absolute;
-  top: 9px;
-  right: 9px;
-  display: grid;
-  place-items: center;
-  width: 26px;
-  height: 26px;
-  border-radius: 50%;
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--text-muted);
-  box-shadow: 0 2px 6px -2px rgba(30, 20, 70, 0.18);
-  opacity: 0;
-  transform: scale(0.7);
-  transition: opacity 0.12s, transform 0.18s cubic-bezier(0.3, 1.5, 0.5, 1), color 0.12s, border-color 0.12s;
-}
-.notif-list li:hover .notif-x,
-.notif-list li:focus-within .notif-x {
-  opacity: 1;
-  transform: none;
-}
-.notif-x:hover,
-.notif-x:focus-visible {
-  color: var(--red-text);
-  border-color: var(--red);
-  outline: none;
-}
-@media (hover: none) {
-  .notif-x {
-    opacity: 1;
-    transform: none;
-  }
-}
 @media (prefers-reduced-motion: reduce) {
   .notif-menu { animation: none; }
-  .notif-x { transition: none; }
 }
 
 /* ───────────── Team task lists: search + filters (like your own tasks page), and "Show all N tasks" ───────────── */
@@ -8568,7 +8792,7 @@ button.notif-item:hover .notif-check {
   position: fixed;
   left: 50%;
   bottom: calc(20px + env(safe-area-inset-bottom, 0px));
-  z-index: 47; /* over the reminder boxes (46), under windows (50) */
+  z-index: 49; /* over the bell's list (48), under windows (50) */
   width: min(440px, calc(100vw - 24px));
   transform: translateX(-50%);
   pointer-events: none;

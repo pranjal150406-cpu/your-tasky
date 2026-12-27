@@ -28,8 +28,8 @@ const TASK_KINDS: NotificationKind[] = [
 export type NotificationFilter = 'all' | 'tasks' | 'chats' | 'reminders' | 'teams';
 
 /**
- * The filter's choices, with the kinds each shows (null: all of them). `what` names them in "Clear these 3 chat
- * notifications?". Every kind is in exactly one.
+ * The filter's choices, with the kinds each shows (null: all of them). `what` names them in "No chat notifications"
+ * and on the bin. Every kind is in exactly one.
  */
 export const NOTIFICATION_FILTERS: { id: NotificationFilter; label: string; kinds: NotificationKind[] | null; what: string }[] = [
   { id: 'all', label: 'All', kinds: null, what: '' },
