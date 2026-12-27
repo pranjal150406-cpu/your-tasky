@@ -229,6 +229,13 @@ a:hover {
 }
 
 button {
+  /* Every browser gives a button some room of its own inside, and that pushed the icon of a small round button off its
+     centre: the ✕ on a notification (seen by the user). An iPhone gives the most, and where a button has a plain colour,
+     only "appearance: none" takes it away. */
+  -webkit-appearance: none;
+  appearance: none;
+  margin: 0;
+  padding: 0;
   font: inherit;
   color: inherit;
   cursor: pointer;
