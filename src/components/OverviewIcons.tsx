@@ -1,6 +1,6 @@
 import { useId, type ReactNode } from 'react';
 
-export type OverviewIconKind = 'check' | 'late' | 'today' | 'chat' | 'crown';
+export type OverviewIconKind = 'check' | 'late' | 'today' | 'chat' | 'crown' | 'plan' | 'cup';
 
 /** Colours that run from one corner to the other: [light, dark]. */
 const COLOURS: Record<OverviewIconKind, [string, string][]> = {
@@ -9,11 +9,15 @@ const COLOURS: Record<OverviewIconKind, [string, string][]> = {
   today: [['#ff9d4a', '#e2560c'], ['#ffffff', '#ffeedd']],
   chat: [['#ffffff', '#c9f1f5'], ['#9aa5ff', '#5a55ec']],
   crown: [['#ffe07a', '#f0a10a'], ['#ff9db0', '#e23a5b']],
+  plan: [['#8fd8ff', '#3b7ff0'], ['#ffffff', '#dcecff'], ['#ffe9a8', '#ffb52e']],
+  cup: [['#ffe894', '#f0a10a'], ['#ffd24d', '#c97a00']],
 };
 
 /**
  * The Overview's icons (picked by the user 27 Dec 2026), drawn for this page on a 64 x 64 sheet. The parts that move
  * when the mouse comes onto their box have a class of their own (styles.css, "act-…"). `day`: the calendar's number.
+ * Two of them, with `plan` and `cup`, are also the pictures of Personal's pages: Today, Upcoming, Overdue and
+ * Completed (DayTop.tsx), where they move once as the page opens.
  */
 export default function OverviewIcon({ kind, day }: { kind: OverviewIconKind; day?: number }) {
   // The same icon can be on the page more than once: each has its own names for its colours.
@@ -115,6 +119,38 @@ export default function OverviewIcon({ kind, day }: { kind: OverviewIconKind; da
         <circle cx="21" cy="39" r="2.9" fill="#fff" opacity=".85" />
         <circle cx="43.5" cy="39" r="2.9" fill="#fff" opacity=".85" />
       </>
+    ),
+    // A calendar, and a paper plane that's on its way there
+    plan: () => (
+      <>
+        <rect x="13" y="6" width="42" height="42" rx="11" fill="#fff" opacity=".4" transform="rotate(9 34 27)" />
+        <rect x="7" y="12" width="46" height="45" rx="11" fill={c(1)} />
+        <path d="M7 27v-4a11 11 0 0 1 11-11h24a11 11 0 0 1 11 11v4Z" fill={c(0)} />
+        <g fill="#1c4fb2">
+          <rect x="16" y="7" width="5.5" height="11" rx="2.7" />
+          <rect x="38.5" y="7" width="5.5" height="11" rx="2.7" />
+        </g>
+        <g fill="#9dc0ee">
+          <rect x="14" y="33" width="7" height="6" rx="2" />
+          <rect x="26.5" y="33" width="7" height="6" rx="2" />
+          <rect x="14" y="44" width="7" height="6" rx="2" />
+        </g>
+        <g className="icon-plane">
+          <path d="M61 30 33 41l10 4 4 11Z" fill={c(2)} stroke="#fff" strokeWidth="2.4" />
+          <path d="m43 45 18-15" stroke="#b86d00" strokeWidth="2" />
+        </g>
+      </>
+    ),
+    // A cup
+    cup: () => (
+      <g className="icon-cup">
+        <path d="M19 13h-8a3 3 0 0 0-3 3c0 9 6 15 14 16M45 13h8a3 3 0 0 1 3 3c0 9-6 15-14 16" stroke={c(1)} strokeWidth="5" />
+        <path d="M17 7h30v17a15 15 0 0 1-30 0Z" fill={c(0)} />
+        <path d="M21.5 11v12" stroke="#fff" strokeWidth="3.4" opacity=".7" />
+        <path d="M28.5 38h7v8h-7Z" fill="#c97a00" />
+        <rect x="18" y="45" width="28" height="11" rx="4" fill={c(1)} />
+        <path className="icon-star" d="m32 14.5 2.6 5.3 5.9.8-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.8Z" fill="#fff" />
+      </g>
     ),
   };
   return (

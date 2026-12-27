@@ -6,6 +6,9 @@ export type SortKey = 'due' | 'priority' | 'created';
 
 export const isActive = (t: Task) => t.status !== 'done';
 
+/** A task's name inside a short note: at most 40 characters. */
+export const shortName = (title: string, most = 40) => (title.length > most ? `${title.slice(0, most - 1).trimEnd()}…` : title);
+
 export function isOverdue(t: Task, now: Date = new Date()): boolean {
   return isActive(t) && !!t.dueDate && new Date(t.dueDate) < now;
 }
@@ -48,7 +51,8 @@ function compareDates(a: string | null, b: string | null): number {
   return a.localeCompare(b);
 }
 
-export function sortTasks(tasks: Task[], key: SortKey): Task[] {
+/** `finished`: what was finished last comes first (the Completed page; the days there are the days you finished them). */
+export function sortTasks(tasks: Task[], key: SortKey | 'finished'): Task[] {
   return [...tasks].sort((a, b) => {
     // Finished tasks always sink to the bottom.
     const doneDiff = Number(a.status === 'done') - Number(b.status === 'done');
@@ -60,6 +64,8 @@ export function sortTasks(tasks: Task[], key: SortKey): Task[] {
         return PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority] || compareDates(a.dueDate, b.dueDate);
       case 'created':
         return b.createdAt.localeCompare(a.createdAt);
+      case 'finished':
+        return (b.completedAt ?? '').localeCompare(a.completedAt ?? '');
     }
   });
 }

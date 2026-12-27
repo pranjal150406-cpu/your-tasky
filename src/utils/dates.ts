@@ -1,5 +1,6 @@
 const pad = (n: number) => String(n).padStart(2, '0');
 const DAY_MS = 24 * 60 * 60 * 1000;
+const NEAR_DAYS = ['Yesterday', 'Today', 'Tomorrow'];
 
 export function startOfDay(date: Date = new Date()): Date {
   const d = new Date(date);
@@ -7,10 +8,15 @@ export function startOfDay(date: Date = new Date()): Date {
   return d;
 }
 
+/** Whole days from today to a date: 0 is today, 1 tomorrow, -3 three days ago. */
+export function daysAway(iso: string, now: Date = new Date()): number {
+  // (rounded: a day with a clock change is 23 or 25 hours long)
+  return Math.round((startOfDay(new Date(iso)).getTime() - startOfDay(now).getTime()) / DAY_MS);
+}
+
 /** Which day a date is on, counted from today: 'today', 'tomorrow', or null (any other day). */
 export function dayFromToday(iso: string, now: Date = new Date()): 'today' | 'tomorrow' | null {
-  // Whole days between the two dates (rounded: a day with a clock change is 23 or 25 hours long).
-  const days = Math.round((startOfDay(new Date(iso)).getTime() - startOfDay(now).getTime()) / DAY_MS);
+  const days = daysAway(iso, now);
   return days === 0 ? 'today' : days === 1 ? 'tomorrow' : null;
 }
 
@@ -26,16 +32,10 @@ export function fromInputValue(value: string): string | null {
   return value ? new Date(value).toISOString() : null;
 }
 
-function dayDiff(d: Date): number {
-  return Math.round((startOfDay(d).getTime() - startOfDay().getTime()) / DAY_MS);
-}
-
 export function formatDate(iso: string): string {
   const d = new Date(iso);
-  const diff = dayDiff(d);
-  if (diff === 0) return 'Today';
-  if (diff === 1) return 'Tomorrow';
-  if (diff === -1) return 'Yesterday';
+  const days = daysAway(iso);
+  if (days >= -1 && days <= 1) return NEAR_DAYS[days + 1];
   const sameYear = d.getFullYear() === new Date().getFullYear();
   return d.toLocaleDateString(undefined, {
     month: 'short',
@@ -46,6 +46,14 @@ export function formatDate(iso: string): string {
 
 /** "5:00 PM". */
 export const clockTime = (iso: string): string => new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+
+/** "5:00" and what stands after it ("PM") or, in some languages, before it ("下午"), to write that smaller. "17:00" has neither. */
+export function clockParts(iso: string): { before: string; time: string; after: string } {
+  const all = clockTime(iso);
+  // (\p{Nd}: a digit in any script)
+  const [, before, time, after] = /^(\P{Nd}*?)\s*(\p{Nd}.*\p{Nd})\s*(\P{Nd}*)$/u.exec(all) ?? [all, '', all, ''];
+  return { before, time, after };
+}
 
 export function formatDateTime(iso: string): string {
   return `${formatDate(iso)}, ${clockTime(iso)}`;
@@ -80,11 +88,49 @@ export function timeAgo(iso: string, now: number = Date.now()): string {
   return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', ...(sameYear ? {} : { year: 'numeric' }) });
 }
 
+/** A day inside a sentence: "today", "yesterday", but "Friday" and "Dec 26". */
+export const inSentence = (day: string): string => (/^(Today|Tomorrow|Yesterday|Some)\b/.test(day) ? day[0].toLowerCase() + day.slice(1) : day);
+
 /** A due date inside a sentence: "today, 5:00 pm", "tomorrow, 9:00 am", "26 Dec, 9:00 am". */
-export function dueWhen(iso: string): string {
-  const s = formatDateTime(iso);
-  return /^(Today|Tomorrow|Yesterday)\b/.test(s) ? s[0].toLowerCase() + s.slice(1) : s;
-}
+export const dueWhen = (iso: string): string => inSentence(formatDateTime(iso));
 
 /** A moment that has been, inside a sentence: "5:42 pm" (today), "yesterday, 5:42 pm", "24 Dec, 5:42 pm". */
 export const pastWhen = (ms: number): string => dueWhen(new Date(ms).toISOString()).replace(/^today, /, '');
+
+/** A day as a heading over its tasks: "Tomorrow", "Wednesday, December 30". */
+export function dayHeading(iso: string, now: Date = new Date()): string {
+  const days = daysAway(iso, now);
+  if (days >= -1 && days <= 1) return NEAR_DAYS[days + 1];
+  const d = new Date(iso);
+  // The year only where it needs saying: not for a day in January, a week from now.
+  const year = Math.abs(days) > 90 && d.getFullYear() !== now.getFullYear();
+  return d.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', ...(year ? { year: 'numeric' } : {}) });
+}
+
+/** The day on a big card, or beside the line: "Tomorrow", "Wednesday" (at most a week away), "Tue, Jan 12". */
+export function dayShort(iso: string, now: Date = new Date()): string {
+  const days = daysAway(iso, now);
+  if (days >= -1 && days <= 1) return NEAR_DAYS[days + 1];
+  const d = new Date(iso);
+  if (Math.abs(days) < 7) return d.toLocaleDateString(undefined, { weekday: 'long' });
+  const sameYear = d.getFullYear() === now.getFullYear() || Math.abs(days) <= 90;
+  return d.toLocaleDateString(undefined, sameYear ? { weekday: 'short', month: 'short', day: 'numeric' } : { month: 'short', day: 'numeric', year: 'numeric' });
+}
+
+/** How long: "20 min", "1 h 40 min", "7 h" (from 3 hours on, whole hours). */
+function hoursText(ms: number): string {
+  const min = Math.max(1, Math.ceil(ms / 60_000));
+  if (min < 60) return `${min} min`;
+  if (min >= 180) return `${Math.round(min / 60)} h`;
+  return min % 60 ? `${Math.floor(min / 60)} h ${min % 60} min` : `${min / 60} h`;
+}
+
+/** Until a time later today: "in 1 h 40 min". */
+export const timeLeft = (iso: string, now: Date): string => `in ${hoursText(new Date(iso).getTime() - now.getTime())}`;
+
+/** How late a task is: "5 h" (it was due earlier today), "1 day", "3 days". */
+export function lateBy(iso: string, now: Date): string {
+  const days = -daysAway(iso, now);
+  if (days < 1) return hoursText(now.getTime() - new Date(iso).getTime());
+  return days === 1 ? '1 day' : `${days} days`;
+}

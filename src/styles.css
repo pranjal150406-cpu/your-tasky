@@ -1944,6 +1944,7 @@ html:not(.reveal-shrink)::view-transition-new(root) {
   --overdue-bg: #ffe9ee;
   --overdue-border: #f5b1c0;
   --overdue-glow: rgba(226, 58, 91, 0.14);
+  --card-grey: color-mix(in srgb, var(--text) 40%, var(--text-muted)); /* the grey words: darker, the lines run behind them */
   animation: fade-in 0.2s ease, overdue-pulse 2.8s ease-in-out infinite;
 }
 [data-theme='dark'] .task.is-overdue {
@@ -2047,7 +2048,7 @@ html:not(.reveal-shrink)::view-transition-new(root) {
 }
 .task-desc {
   margin-top: 2px;
-  color: var(--text-muted);
+  color: var(--card-grey, var(--text-muted));
   /* The lines you typed in Details stay lines (still 2 at most on the card; asked by the user 24 Dec 2026). */
   white-space: pre-line;
   overflow-wrap: anywhere;
@@ -2123,7 +2124,7 @@ html:not(.reveal-shrink)::view-transition-new(root) {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  color: var(--text-muted);
+  color: var(--card-grey, var(--text-muted));
 }
 .meta.overdue {
   color: var(--red-text);
@@ -2133,7 +2134,7 @@ html:not(.reveal-shrink)::view-transition-new(root) {
   color: var(--green-text);
 }
 .meta.subtle {
-  color: var(--text-subtle);
+  color: var(--card-grey, var(--text-subtle));
 }
 
 .badge {
@@ -2211,14 +2212,6 @@ html:not(.reveal-shrink)::view-transition-new(root) {
 .empty svg {
   color: var(--text-subtle);
 }
-/* Everything due today finished: the party popper in the accent colour. */
-.empty.all-done svg {
-  color: var(--accent);
-}
-.empty.all-done p {
-  color: var(--text);
-  font-weight: 600;
-}
 
 /* A small burst of confetti (utils/confetti.ts): over the page, under windows, never in the way of a click. */
 .confetti {
@@ -2256,6 +2249,899 @@ kbd {
   border-bottom-width: 2px;
   border-radius: 4px;
   background: var(--surface);
+}
+
+/* ───────── Today, Upcoming, Overdue, Completed ─────────
+   Each page has a colour of its own, and two looks with a switch between them (asked by the user 27 Dec 2026, picked
+   from pictures): "list", a coloured top (DayTop.tsx) over the tasks on a line, and "cards", every task as a big card in
+   its priority's colour (BigCard.tsx). From --day-a to --day-b is the page's colour and --day-on the words on it, the
+   same in dark mode; --day-text is that colour for words on the page itself. */
+[data-page='today'] { --day-a: #ffbd80; --day-b: #ff8f3f; --day-on: #4a2000; --day-text: #a84805; }
+[data-page='upcoming'] { --day-a: #0a7d86; --day-b: #225dcb; --day-on: #ffffff; --day-text: #1c4fb2; }
+[data-page='overdue'] { --day-a: #d63a59; --day-b: #a5143a; --day-on: #ffffff; --day-text: #a31438; }
+[data-page='completed'] { --day-a: #0a8460; --day-b: #04664a; --day-on: #ffffff; --day-text: #046045; }
+[data-theme='dark'] [data-page='today'] { --day-text: #ffb37f; }
+[data-theme='dark'] [data-page='upcoming'] { --day-text: #93c2ff; }
+[data-theme='dark'] [data-page='overdue'] { --day-text: #ff98ab; }
+[data-theme='dark'] [data-page='completed'] { --day-text: #63d6ab; }
+
+/* The switch, where All tasks has "New task": in the same place in both looks, so it stays under the mouse. */
+.look-switch {
+  position: relative;
+  display: flex;
+  flex-shrink: 0;
+  align-self: flex-start;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+/* On computers the light/dark button is in the corner of the window: where the page has little room beside it, the switch
+   stands to the left of that. (100cqw: how wide the page is.) */
+@media (min-width: 861px) {
+  .look-switch { margin-right: max(0px, 70px - (100vw - var(--menu-w) - 100cqw) / 2); }
+  .menu-small .look-switch { --menu-w: 66px; }
+}
+.look-pill,
+.look-switch button {
+  width: 40px;
+  height: 32px;
+  border-radius: 9px;
+}
+/* The pill slides under the one that's on. */
+.look-pill {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  background: linear-gradient(145deg, var(--day-a), var(--day-b));
+  transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+}
+.look-switch.cards .look-pill {
+  transform: translateX(100%);
+}
+.look-switch button {
+  position: relative; /* above the pill */
+  display: grid;
+  place-items: center;
+  color: var(--text-muted);
+  transition: color 0.2s;
+}
+.look-switch button:hover {
+  color: var(--text);
+}
+.look-switch button[aria-pressed='true'] {
+  color: var(--day-on);
+}
+
+/* With the coloured top, only the greeting is over the search box: the page's name is in the top. */
+.page-header.only-greeting {
+  align-items: center;
+  margin-bottom: 18px;
+}
+.only-greeting .eyebrow {
+  margin: 0;
+}
+.heading-date {
+  display: none; /* (phones: below) */
+}
+
+/* ── The coloured top ── */
+.day-top {
+  display: flex;
+  align-items: center;
+  gap: 14px 22px;
+  margin-bottom: 16px;
+  padding: 20px 26px;
+  border-radius: 26px;
+  color: var(--day-on);
+  --shade: 13%; /* how pale its two circles are */
+  background: radial-gradient(circle 110px at calc(100% - 60px) 10px, rgb(255 255 255 / var(--shade)) 98%, transparent),
+    radial-gradient(circle 60px at calc(100% - 190px) -10px, rgb(255 255 255 / var(--shade)) 98%, transparent),
+    linear-gradient(135deg, var(--day-a), var(--day-b));
+  box-shadow: 0 18px 30px -20px var(--day-b);
+  animation: fade-in 0.25s ease;
+}
+.day-pic {
+  flex-shrink: 0;
+  width: 92px;
+  height: 92px;
+  rotate: -7deg;
+  filter: drop-shadow(0 8px 9px rgba(0, 0, 0, 0.2));
+}
+.day-words {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.day-words h1 {
+  font-size: 27px;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+}
+.day-words p {
+  margin-top: 4px;
+  font-size: 14px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  text-wrap: balance; /* (on narrow phones: not one word alone on the second line) */
+}
+.day-words .day-more {
+  font-weight: 500;
+}
+.day-narrow {
+  display: none;
+}
+/* Today: the ring. */
+.day-ring {
+  flex-shrink: 0;
+  width: 92px;
+  height: 92px;
+}
+.day-ring circle {
+  stroke: rgba(255, 255, 255, 0.42);
+  stroke-width: 10;
+}
+.day-ring .day-ring-done {
+  stroke: #8a3700;
+  stroke-linecap: round;
+  transition: stroke-dasharray 0.6s cubic-bezier(0.2, 0.8, 0.2, 1);
+  animation: day-ring 0.9s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+}
+@keyframes day-ring {
+  from { stroke-dasharray: 0 1; }
+}
+.day-ring text {
+  fill: currentColor;
+  font: 800 19px var(--font);
+  text-anchor: middle;
+}
+.day-ring .long {
+  font-size: 15px;
+}
+.day-ring .small {
+  font: 700 10.5px var(--font);
+}
+/* Upcoming: the next seven days. A day with tasks is a white sheet; the others are only there. */
+.day-week {
+  display: flex;
+  flex-shrink: 0;
+  gap: 7px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.day-week li {
+  width: 42px;
+}
+.day-week li > * {
+  display: block;
+  position: relative;
+  width: 100%;
+}
+.day-week button {
+  transition: transform 0.2s cubic-bezier(0.3, 1.5, 0.5, 1);
+}
+.day-week button:focus-visible {
+  outline-color: var(--day-on);
+}
+@media (hover: hover) {
+  .day-week button:hover { transform: translateY(-3px); }
+}
+.day-inside {
+  display: grid;
+  justify-items: center;
+  font-size: 11px;
+  font-weight: 700;
+}
+.day-box {
+  border-radius: 13px;
+  background: #ffffff;
+  color: #1c4fb2;
+}
+.day-box.free {
+  background: rgba(5, 25, 75, 0.16);
+  color: var(--day-on);
+}
+.day-box .day-inside {
+  gap: 4px;
+  padding: 8px 0;
+}
+.day-box b {
+  font-size: 17px;
+  line-height: 1;
+}
+.day-dots {
+  display: flex;
+  gap: 3px;
+  height: 6px;
+}
+.day-dots i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #d97300;
+}
+/* Completed: a column for each of the last seven days, the best one in gold. */
+.day-week.bars {
+  gap: 5px;
+}
+.day-week.bars li {
+  width: 36px;
+}
+.day-bar .day-inside {
+  gap: 6px;
+}
+.day-column {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  height: 66px;
+}
+.day-column b {
+  font-size: 13px;
+  line-height: 1;
+}
+.day-column i {
+  width: 20px;
+  height: calc(4px + var(--part) * 44px);
+  border-radius: 5px 5px 0 0;
+  background: #ffffff;
+}
+.day-bar.none i {
+  opacity: 0.45;
+}
+.day-bar.best i {
+  background: #ffdf85;
+}
+/* Overdue: how late the oldest one is. */
+.day-oldest {
+  flex-shrink: 0;
+  text-align: right;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+.day-oldest b {
+  display: block;
+  font-size: 34px;
+  line-height: 1.05;
+  letter-spacing: -0.03em;
+}
+/* Not enough room beside the words: the seven days go under them, over the whole width. */
+@container (max-width: 760px) {
+  .day-top:is(.with-upcoming, .with-completed) {
+    flex-wrap: wrap;
+  }
+  .day-week {
+    flex: 1 0 100%;
+  }
+  .day-week li,
+  .day-week.bars li {
+    flex: 1;
+    width: 0;
+  }
+}
+@container (max-width: 560px) {
+  .day-top {
+    --shade: 6%; /* (here they're behind the words, which have to stay easy to read) */
+    gap: 12px 14px;
+    margin-bottom: 14px;
+    padding: 15px 16px;
+    border-radius: 22px;
+  }
+  .day-pic {
+    width: 66px;
+    height: 66px;
+  }
+  .day-words h1 {
+    font-size: 22px;
+  }
+  .day-words p {
+    margin-top: 2px;
+  }
+  .day-ring {
+    width: 76px;
+    height: 76px;
+  }
+  .day-week,
+  .day-week.bars {
+    gap: 5px;
+  }
+  .day-column {
+    height: 50px;
+  }
+  .day-column i {
+    height: calc(4px + var(--part) * 28px);
+  }
+  .day-wide {
+    display: none;
+  }
+  .day-narrow {
+    display: inline;
+  }
+}
+
+/* ── The tasks under it, on a line (DayLine.tsx) ──
+   From left to right: the times, the line with the circles you tick on it, and the cards in their priority's colour. The
+   line is one piece behind them all, so the cards slide along it when one goes. */
+[data-page] .task-area {
+  --time: 92px;
+  --line: 40px;
+  --mid: calc(var(--time) + var(--line) / 2); /* where the line runs */
+}
+.day-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--mid) - 2px);
+  width: 4px;
+  background: linear-gradient(var(--day-a), var(--day-b));
+  /* It begins and ends softly; after "Now" or a day's sheet it's there at once. */
+  -webkit-mask-image: linear-gradient(transparent, #000 34px, #000 calc(100% - 44px), transparent);
+  mask-image: linear-gradient(transparent, #000 34px, #000 calc(100% - 44px), transparent);
+  transform-origin: top;
+  animation: line-draw 0.8s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+}
+@keyframes line-draw {
+  from { transform: scaleY(0); }
+}
+.day-line:is(.from-now, .from-day) {
+  -webkit-mask-image: linear-gradient(#000 calc(100% - 44px), transparent);
+  mask-image: linear-gradient(#000 calc(100% - 44px), transparent);
+}
+.day-line.from-now { top: 13px; }
+.day-line.from-day { top: 22px; }
+[data-page='overdue'] .day-line {
+  background: repeating-linear-gradient(var(--day-a) 0 7px, transparent 7px 13px);
+}
+.day-group + .day-group {
+  margin-top: 12px;
+}
+.day-line + .task-list,
+.day-group .task-list {
+  gap: 12px;
+}
+/* Today: where the day is now. */
+.day-now {
+  position: relative; /* (over the line, like the days and the cards) */
+  display: flex;
+  align-items: center;
+  height: 26px;
+  font-size: 13.5px;
+  font-weight: 800;
+  color: var(--day-text);
+}
+.day-now b {
+  flex: 0 0 var(--time);
+  text-align: right;
+  white-space: nowrap;
+}
+.day-now i {
+  position: relative;
+  width: 16px;
+  height: 16px;
+  margin: 0 calc((var(--line) - 16px) / 2);
+  border-radius: 50%;
+  background: var(--day-b);
+  box-shadow: 0 0 0 5px color-mix(in srgb, var(--day-b) 28%, var(--bg));
+}
+.day-now i::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: inherit;
+  animation: now-ring 1.8s 0.7s ease-out 3 both;
+}
+@keyframes now-ring {
+  from { opacity: 0.5; }
+  to { opacity: 0; transform: scale(3.4); }
+}
+/* A day, with its calendar sheet on the line. */
+.day-heading {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  height: 44px;
+  margin: 0 0 12px calc(var(--mid) - 22px);
+  font-size: 16px;
+  font-weight: 800;
+  line-height: 1.25;
+  animation: fade-in 0.2s ease; /* (with its cards) */
+}
+.day-leaf {
+  display: grid;
+  flex: 0 0 44px;
+  place-content: center;
+  justify-items: center;
+  height: 44px;
+  border-radius: 13px;
+  background: linear-gradient(145deg, var(--day-a), var(--day-b));
+  box-shadow: 0 0 0 4px var(--bg);
+  color: var(--day-on);
+  font-size: 18px;
+  line-height: 1;
+}
+.day-group:first-of-type .day-leaf {
+  box-shadow: 0 4px 0 var(--bg); /* (the line starts here: only under it, not over the shadow of the coloured top) */
+}
+.day-leaf small {
+  margin-bottom: 2px;
+  font-size: 9.5px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+/* A task. The card itself is the ::before: the time and the circle are beside it. */
+.task.on-line {
+  align-items: center;
+  gap: 0;
+  min-height: 84px;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  --pale1: color-mix(in srgb, var(--c1) 15%, var(--surface));
+  --pale2: color-mix(in srgb, var(--c1) 30%, var(--surface));
+  --shade: rgba(255, 255, 255, 0.34);
+  --chip: rgba(255, 255, 255, 0.72);
+  --card-grey: color-mix(in srgb, var(--text) 62%, var(--deep));
+  animation: line-in 0.4s calc(var(--at) * 45ms) cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+}
+@keyframes line-in {
+  from { opacity: 0; transform: translateX(16px); }
+}
+[data-theme='dark'] .task.on-line {
+  --pale1: color-mix(in srgb, var(--c1) 26%, var(--surface));
+  --pale2: color-mix(in srgb, var(--c1) 40%, var(--surface));
+  --shade: rgba(255, 255, 255, 0.05);
+  --chip: rgba(0, 0, 0, 0.3);
+}
+/* --deep: words in that colour, easy to read on the pale card. --ring: the circle. */
+.on-line.priority-edge-high { --c1: #d63a5c; --c2: #9c1236; --ring: var(--c1); --deep: #8f1534; }
+.on-line.priority-edge-medium { --c1: #ffc873; --c2: #f79a2b; --ring: #dd8213; --deep: #7d4300; }
+.on-line.priority-edge-low { --c1: #0a7d86; --c2: #0a5a80; --ring: var(--c1); --deep: #0a5563; }
+.on-line.is-done { --c1: #0b8d66; --c2: #04664a; --ring: var(--c1); --deep: #046045; }
+[data-theme='dark'] .on-line.priority-edge-high { --deep: #ffb3c1; }
+[data-theme='dark'] .on-line.priority-edge-medium { --c1: #f58f22; --deep: #ffcf8f; }
+[data-theme='dark'] .on-line.priority-edge-low { --deep: #8fdbe2; }
+[data-theme='dark'] .on-line.is-done { --c1: #0b8d66; --deep: #7fe0bb; }
+.task.on-line:hover {
+  box-shadow: none;
+  transform: none;
+}
+.task.on-line::before {
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: calc(var(--time) + var(--line));
+  width: auto;
+  border-radius: 20px;
+  background: radial-gradient(circle 92px at calc(100% - 46px) 4px, var(--shade) 98%, transparent),
+    radial-gradient(circle 46px at calc(100% - 158px) -8px, var(--shade) 98%, transparent), linear-gradient(110deg, var(--pale2), var(--pale1));
+  box-shadow: 0 12px 18px -14px var(--c2);
+  transition: box-shadow 0.2s;
+}
+.task.on-line:hover::before {
+  box-shadow: 0 14px 20px -11px var(--c2);
+}
+.task.on-line::after {
+  content: none; /* (no lines on it, as on the white cards) */
+}
+.when {
+  /* A wide time ("17 h 00" in Canadian French, on a phone) reaches a little further out on the left: it never pushes the circle. */
+  display: flex;
+  flex: 0 0 var(--time);
+  flex-direction: column;
+  align-items: flex-end;
+  min-width: 0;
+  text-align: right;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--day-text);
+}
+.when.late {
+  color: var(--red-text);
+}
+.when b {
+  display: flex;
+  gap: 2px;
+  align-items: baseline;
+  font-size: 19px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+  color: var(--text);
+}
+.when small {
+  font-size: 12px;
+  letter-spacing: 0;
+}
+.when-more {
+  display: none;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--deep);
+}
+/* (On a card in colour, the red needs a little more.) */
+.when-more.late {
+  color: color-mix(in srgb, var(--red-text) 80%, #000);
+}
+[data-theme='dark'] .when-more.late {
+  color: color-mix(in srgb, var(--red-text) 55%, #fff);
+}
+.on-line > .check {
+  width: 28px;
+  height: 28px;
+  margin: 0 calc((var(--line) - 28px) / 2);
+  border: 3px solid var(--ring);
+  background: var(--surface);
+  box-shadow: 0 0 0 5px var(--bg); /* (a little air between the line and the circle) */
+}
+.on-line > .check:hover {
+  border-color: var(--ring);
+  background: color-mix(in srgb, var(--ring) 28%, var(--surface));
+}
+.on-line > .check.checked {
+  border-color: var(--c1);
+  background: var(--c1);
+}
+.on-line > .check svg {
+  width: 16px;
+  height: 16px;
+}
+.on-line > .task-body {
+  padding: 14px 18px 14px 20px;
+  border-radius: 20px;
+  outline-offset: -5px;
+}
+/* The card points at its circle. */
+.on-line > .task-body::before {
+  content: '';
+  position: absolute;
+  top: calc(50% - 9px);
+  left: -8px;
+  width: 9px;
+  height: 18px;
+  background: var(--pale2);
+  clip-path: polygon(0 50%, 100% 0, 100% 100%);
+  pointer-events: none; /* (its tip lies on the circle: pressed there, the circle is meant) */
+}
+.task.is-done.on-line :is(.task-body, .check) {
+  opacity: 1;
+}
+.on-line .task-title {
+  font-size: 16.5px;
+  font-weight: 700;
+}
+.on-line.is-done .task-title {
+  color: var(--text);
+}
+.on-line .badge {
+  background: var(--chip);
+  color: var(--deep);
+}
+.task.on-line :is(.task-more, .reminder-meta) {
+  color: var(--deep);
+}
+.on-line > .task-actions {
+  margin-right: 16px;
+}
+.task.on-line > .reminder-popover {
+  top: calc(50% + 24px); /* (under its button, which is in the middle here) */
+}
+/* Pointed at from a notification or a day in the top: the card glows (see .task.flash). */
+.task.on-line.flash::before {
+  animation: task-flash 2.4s ease-out;
+}
+@container (max-width: 560px) {
+  [data-page] .task-area {
+    --time: 54px;
+    --line: 38px;
+  }
+  .day-now b {
+    font-size: 12px;
+  }
+  /* The time takes two lines; how long is left stands on the card. */
+  .when > span {
+    display: none;
+  }
+  .when b {
+    flex-direction: column;
+    gap: 0;
+    align-items: flex-end;
+    font-size: 17px;
+  }
+  .when small {
+    font-size: 11px;
+  }
+  .when-more {
+    display: inline;
+  }
+  .on-line > .task-body {
+    padding: 13px 14px 13px 16px;
+  }
+  /* No room for the small buttons: press the card for them, as on the big cards. */
+  .on-line > .task-actions {
+    display: none;
+  }
+}
+
+/* ── Big cards ── */
+.task-list.big-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(250px, 100%), 1fr));
+  gap: 20px 18px;
+  padding: 5px 3px;
+}
+.big-card {
+  --shade: rgba(255, 255, 255, 0.13);
+  position: relative;
+  display: flex;
+  min-height: 174px;
+  color: var(--ink);
+  animation: big-in 0.4s calc(var(--at) * 45ms) cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+}
+@keyframes big-in {
+  from { opacity: 0; transform: translateY(18px) scale(0.94); }
+}
+.big-high { --c1: #d63a5c; --c2: #9c1236; --ink: #ffffff; }
+.big-medium { --c1: #ffc873; --c2: #f79a2b; --ink: #432400; --shade: rgba(255, 255, 255, 0.24); }
+.big-low { --c1: #0a7d86; --c2: #0a5a80; --ink: #ffffff; }
+/* The plate lies a little crooked, each card its own way. The words on it stay straight, so they stay sharp. */
+.big-plate {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: 24px;
+  background: radial-gradient(circle 70px at calc(100% - 30px) 16px, var(--shade) 98%, transparent),
+    radial-gradient(circle 38px at calc(100% - 108px) -8px, var(--shade) 98%, transparent), linear-gradient(145deg, var(--c1), var(--c2));
+  box-shadow: 0 18px 26px -18px var(--c2);
+  rotate: var(--tilt);
+  transition: rotate 0.3s cubic-bezier(0.2, 0.8, 0.2, 1), scale 0.3s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.big-card .task-body {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 17px 18px 16px;
+  border-radius: 24px;
+}
+.big-card .task-body:focus-visible {
+  outline: 2.5px solid currentColor;
+  outline-offset: -7px;
+}
+.big-top {
+  min-height: 19px;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+.big-time {
+  font-size: 27px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1.15;
+}
+.big-name {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  margin-top: 11px;
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.32;
+}
+.big-card .task-title {
+  color: inherit;
+  font: inherit;
+  background-size: 0 2px;
+}
+.big-card.is-done .task-title {
+  background-size: 100% 2px;
+}
+.big-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 11px;
+  margin-top: auto;
+  padding: 14px 46px 0 0; /* (the tick is on the right) */
+  font-size: 12px;
+  font-weight: 700;
+}
+.big-foot > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+/* How late it is, like a rubber stamp. */
+.big-stamp {
+  position: absolute;
+  top: 14px;
+  right: 13px;
+  padding: 4px 9px;
+  border: 2.5px solid currentColor;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--c2) 45%, transparent);
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1.25;
+  rotate: 8deg;
+}
+.big-card .check {
+  position: absolute;
+  right: 16px;
+  bottom: 15px;
+  width: 34px;
+  height: 34px;
+  margin: 0;
+  border: 2.5px solid currentColor;
+  color: inherit;
+}
+.big-card .check:hover {
+  border-color: currentColor;
+  background: color-mix(in srgb, currentColor 24%, transparent);
+}
+.big-card .check svg {
+  width: 21px;
+  height: 21px;
+}
+/* Finished: pale green, with a green seal. */
+.big-card.is-done:not(.ticked) {
+  --c1: color-mix(in srgb, #12a679 24%, var(--surface));
+  --c2: color-mix(in srgb, #047a55 19%, var(--surface));
+  --ink: var(--text);
+  --shade: rgba(255, 255, 255, 0.2);
+}
+[data-theme='dark'] .big-card.is-done:not(.ticked) {
+  --shade: rgba(255, 255, 255, 0.05);
+}
+.big-card.is-done:not(.ticked) .big-plate {
+  box-shadow: none;
+}
+.big-card.is-done .big-foot {
+  padding-top: 22px; /* (the seal is bigger than the empty circle: a long name ends above it) */
+}
+.big-card .check.checked {
+  right: 13px;
+  bottom: 12px;
+  width: 44px;
+  height: 44px;
+  border: 4px solid #ffffff;
+  background: #0b9268;
+  color: #ffffff;
+}
+/* Just ticked, on its way out (a copy of the card, see useListMotion): it turns green. */
+.big-plate::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(145deg, #0b8d66, #04664a);
+  opacity: 0;
+}
+.big-card.ticked {
+  --ink: #ffffff;
+}
+.big-card.ticked .big-plate::after {
+  opacity: 1;
+}
+@media (hover: hover) {
+  .big-card:hover .big-plate { rotate: 0deg; scale: 1.02; }
+}
+.big-card:active .big-plate {
+  scale: 0.99;
+}
+/* Pointed at from a notification. */
+.big-card.flash .big-plate {
+  animation: big-flash 2.4s ease-out;
+}
+@keyframes big-flash {
+  0%,
+  22%,
+  50% { box-shadow: 0 0 0 4px var(--bg), 0 0 0 8px var(--accent); }
+  36% { box-shadow: 0 0 0 4px var(--bg), 0 0 0 6px color-mix(in srgb, var(--accent) 45%, var(--bg)); }
+}
+@container (max-width: 560px) {
+  .task-list.big-cards {
+    gap: 15px;
+  }
+  .big-card {
+    min-height: 142px;
+  }
+}
+.app-shell.offline .big-card .check {
+  cursor: not-allowed;
+}
+
+/* ── Nothing on the page: a drawing (NothingHere.tsx) ── */
+.empty.nothing-here {
+  gap: 6px;
+  padding: 26px 20px 40px;
+  border: 1px solid var(--border);
+  border-radius: 26px;
+  background: radial-gradient(circle 150px at 50% 110px, color-mix(in srgb, var(--day-b) 13%, var(--surface)) 99%, transparent), var(--surface);
+}
+.nothing-here svg {
+  width: 190px;
+  height: 170px;
+  overflow: visible;
+}
+.nothing-here p {
+  text-wrap: balance; /* (on phones: not one word alone on the second line) */
+}
+.nothing-here h2 {
+  margin-top: 6px;
+  font-size: 21px;
+  letter-spacing: -0.02em;
+  color: var(--text);
+}
+
+/* What moves once as a page opens: the picture in the top, the columns, and the drawing. */
+.day-top.with-overdue .icon-sound {
+  opacity: 1;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .day-pic .icon-page { animation: act-page 1.05s 0.45s both; transform-origin: 54px 26px; }
+  .day-pic .icon-rings { animation: act-hop 0.5s 0.45s both; }
+  .day-pic .icon-plane { animation: day-plane 0.8s 0.1s cubic-bezier(0.2, 0.8, 0.3, 1) backwards; }
+  .with-overdue .icon-clock { animation: act-ring 1s 0.35s both; transform-origin: 32px 40px; }
+  .with-overdue .icon-sound { animation: day-sound 0.5s 0.35s backwards; transform-origin: 32px 35px; }
+  .day-pic .icon-cup { animation: day-cup 0.8s 0.2s both; transform-origin: 32px 56px; }
+  .day-pic .icon-star { animation: day-star 0.7s 0.5s backwards; transform-origin: 32px 24px; }
+  .day-column i { animation: day-column 0.5s 0.1s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; transform-origin: bottom; }
+  .none-shades { animation: none-shades 0.6s 0.3s cubic-bezier(0.3, 1.4, 0.5, 1) backwards; }
+  .none-cloud { animation: none-cloud 0.9s 0.1s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
+  .none-cloud.right { --from: 16px; }
+  .none-plane { animation: none-plane 0.9s 0.2s cubic-bezier(0.2, 0.8, 0.3, 1) backwards; }
+  .none-z path { animation: none-z 0.5s 0.4s ease-out backwards; transform-box: fill-box; transform-origin: 0 100%; }
+  .none-z path + path { animation-delay: 0.75s; }
+  .none-spark { animation: none-spark 0.6s 0.7s ease-out backwards; transform-origin: 95px 61px; }
+  .none-tick { stroke-dasharray: 1; animation: none-tick 0.45s 0.45s ease-out backwards; }
+}
+@keyframes day-plane { from { opacity: 0; transform: translate(-34px, 26px) rotate(14deg); } }
+@keyframes day-sound { from { opacity: 0; transform: scale(0.8); } }
+@keyframes day-cup {
+  0% { transform: none; }
+  30% { transform: translateY(-6px) rotate(-5deg); }
+  55% { transform: translateY(0) rotate(3deg); }
+  75% { transform: rotate(-1.5deg); }
+  100% { transform: none; }
+}
+@keyframes day-star {
+  from { transform: scale(0.2) rotate(-70deg); opacity: 0; }
+  60% { transform: scale(1.3) rotate(8deg); opacity: 1; }
+}
+@keyframes day-column { from { transform: scaleY(0); } }
+@keyframes none-shades { from { opacity: 0; transform: translateY(-34px) rotate(-10deg); } }
+@keyframes none-cloud { from { opacity: 0; transform: translateX(var(--from, -16px)); } }
+@keyframes none-plane { from { opacity: 0; transform: translate(-52px, 44px) rotate(16deg); } }
+@keyframes none-z { from { opacity: 0; transform: translate(-5px, 8px) scale(0.4); } }
+@keyframes none-spark { from { opacity: 0; transform: scale(0.72); } }
+@keyframes none-tick { from { stroke-dashoffset: 1; } }
+
+@media (max-width: 560px) {
+  .heading-date {
+    display: inline;
+  }
+  /* The line under the page's name goes on under the switch, to the end of the page. */
+  [data-page] .page-heading .muted {
+    width: max-content;
+    max-width: calc(100cqw - 50px);
+    text-wrap: balance;
+  }
+}
+/* The narrowest phones: only the button for the other look, so the page's name has room. */
+@media (max-width: 380px) {
+  .look-pill,
+  .look-switch button[aria-pressed='true'] {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .look-pill, .day-top, .day-line, .task.on-line, .day-now i::after, .day-heading, .day-ring-done, .day-week button, .big-card, .big-plate { animation: none !important; transition: none !important; }
+  .big-card.flash .big-plate { box-shadow: 0 0 0 4px var(--bg), 0 0 0 8px var(--accent); }
 }
 
 /* ───────── Modal ───────── */
@@ -3821,8 +4707,9 @@ kbd {
 /* The glow says the priority, like the card's edge and lines (--task-line: red, amber or teal; asked by the user
    25 Dec 2026), and how soon it's due sets how strong it is: due today strong, due tomorrow softer, later ones stay
    plain (late, handed-in and done cards have their own looks: dueSoon() in utils/teamTasks.ts, and TaskItem). Team
-   and Personal cards, but not on the Today list, where every card would glow (onToday in TaskItem). The glow fades out to the right (the card's own colour shows through,
-   also when it flashes). The due date becomes a pill: orange today, gold tomorrow, whatever the priority. */
+   and Personal cards, but not on the pages with a colour (their cards are on a line: DayLine). The glow fades out to the
+   right (the card's own colour shows through, also when it flashes). The due date becomes a pill: orange today, gold
+   tomorrow, whatever the priority. */
 .task.due-today {
   background-image: linear-gradient(100deg, color-mix(in srgb, var(--task-line) 20%, transparent), transparent 60%);
   border-color: color-mix(in srgb, var(--task-line) 70%, transparent);
@@ -3953,7 +4840,7 @@ kbd {
   padding: 4px 10px;
   border-radius: 14px;
   background: color-mix(in srgb, var(--text) 7%, transparent);
-  color: var(--text-muted);
+  color: var(--card-grey, var(--text-muted));
   font-size: 12.5px;
   font-weight: 600;
 }
@@ -4239,12 +5126,12 @@ kbd {
 /* A narrow page (a phone, a small window). Every task card: the text gets its whole width, and the buttons a row of
    their own under it, on the right. */
 @container (max-width: 560px) {
-  .task:not(.team-task) {
+  .task:not(.team-task, .on-line) {
     flex-wrap: wrap;
     row-gap: 8px;
     padding-bottom: 10px;
   }
-  .task:not(.team-task) .task-body {
+  .task:not(.team-task, .on-line) .task-body {
     flex: 1 1 calc(100% - 34px);
   }
   .task > .task-actions {

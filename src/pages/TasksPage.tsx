@@ -1,11 +1,16 @@
-import { ArrowUpDown, Check, ClipboardList, ListChecks, ListFilter, Menu, PartyPopper, Plus, Search, Send, ShieldCheck, Trash2, UserRound, UsersRound, WifiOff, X } from 'lucide-react';
+import { ArrowUpDown, Check, ClipboardList, ListChecks, ListFilter, Menu, Plus, Search, Send, ShieldCheck, Trash2, UserRound, UsersRound, WifiOff, X } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useMatch, useNavigate, useSearchParams } from 'react-router-dom';
+import BigCard from '../components/BigCard';
 import BoxEdge from '../components/BoxEdge';
 import ChatPage from '../components/ChatPage';
 import ConfirmWindow from '../components/ConfirmWindow';
+import DayLine from '../components/DayLine';
+import DayTop from '../components/DayTop';
 import FilterMenu from '../components/FilterMenu';
+import LookSwitch from '../components/LookSwitch';
 import { modeOf, type Mode } from '../components/ModeSwitch';
+import NothingHere from '../components/NothingHere';
 import NotificationBell from '../components/NotificationBell';
 import OfflineBar from '../components/OfflineBar';
 import OfflineTeam from '../components/OfflineTeam';
@@ -60,9 +65,10 @@ import { noteBeforeDone, statusBeforeDone } from '../utils/beforeDone';
 import { firstTimeSeen, popUp } from '../utils/browserPopUps';
 import { confetti } from '../utils/confetti';
 import { dueWhen, greeting, pastWhen } from '../utils/dates';
+import { doneToday, pageLine, type Beside, type DayView, type Look } from '../utils/dayPages';
 import { targetOf, waitingText } from '../utils/notifications';
 import { dueLine, reminderAlertKey } from '../utils/reminders';
-import { isDueToday, matchesView, sortTasks, type SortKey, type View } from '../utils/taskFilters';
+import { matchesView, shortName, sortTasks, type SortKey, type View } from '../utils/taskFilters';
 import { teamTaskState } from '../utils/teamTasks';
 
 const MOBILE_QUERY = '(max-width: 860px)';
@@ -87,6 +93,8 @@ const savedSort = (): SortKey => {
   const v = read<string>('sort', 'due');
   return SORTS.includes(v as SortKey) ? (v as SortKey) : 'due';
 };
+/** The look of Today, Upcoming, Overdue and Completed (one for all four), picked with the switch at the top right. */
+const savedLook = (): Look => (read<string>('look', 'list') === 'cards' ? 'cards' : 'list');
 
 /**
  * Team mode's open window: giving a new task, or one task (the owner edits it, the member sees it).
@@ -134,16 +142,6 @@ const statusMove = (id: string, from: TaskStatus, to?: TaskStatus): ListChange =
 const UNDO_MS = 6000;
 /** How long "Added to Upcoming · Show" stays. */
 const ADDED_MS = 6000;
-/** A task's name inside a short note: at most 40 characters. */
-const shortName = (title: string) => (title.length > 40 ? `${title.slice(0, 39).trimEnd()}…` : title);
-
-const EMPTY_MESSAGES: Record<View, string> = {
-  all: 'No tasks yet. Add your first one to get started.',
-  today: 'Nothing due today. Enjoy the calm, or plan something.',
-  upcoming: 'No upcoming tasks with a due date.',
-  overdue: 'You’re all caught up. Nothing is overdue.',
-  completed: 'Tasks you finish will show up here.',
-};
 
 export default function TasksPage({ user }: { user: User }) {
   const { signOut, updateName } = useAuth();
@@ -208,7 +206,7 @@ export default function TasksPage({ user }: { user: User }) {
     if (done) noteBeforeDone(task.id, task.status);
     // The last task due today: a small burst of confetti from its card (asked by the user 24 Dec 2026, idea E).
     if (done && counts.today === 1 && matchesView(task, 'today', now)) {
-      const box = document.querySelector(`.task-list > li.task[data-id="${task.id}"]`)?.getBoundingClientRect();
+      const box = document.querySelector(`.task-list > li[data-id="${task.id}"]`)?.getBoundingClientRect();
       confetti(box ? box.left + box.width / 2 : window.innerWidth / 2, box ? box.top + box.height / 2 : window.innerHeight / 3);
     }
     moveCards({ kind: done ? 'tick' : 'untick', id: task.id });
@@ -403,8 +401,10 @@ export default function TasksPage({ user }: { user: User }) {
   const [statusFilter, setStatusFilter] = useState<TaskStatus | 'any'>('any');
   const [priorityFilter, setPriorityFilter] = useState<Priority | 'any'>('any');
   const [sort, setSort] = useState<SortKey>(savedSort);
+  const [look, setLook] = useState<Look>(savedLook);
   useEffect(() => write('view', view), [view]);
   useEffect(() => write('sort', sort), [sort]);
+  useEffect(() => write('look', look), [look]);
   const [modalTask, setModalTask] = useState<Task | 'new' | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false); // phone drawer
   const [menuSmall, setMenuSmall] = useState(() => localStorage.getItem(SMALL_KEY) === '1'); // desktop: only icons
@@ -747,8 +747,7 @@ export default function TasksPage({ user }: { user: User }) {
   }, [tasks, now]);
 
   // Finished tasks that were due today: with none left to do, "All done for today 🎉" (instead of "0 tasks left").
-  const doneToday = useMemo(() => tasks.filter((t) => t.status === 'done' && isDueToday(t, now)).length, [tasks, now]);
-  const allDoneToday = counts.today === 0 && doneToday > 0;
+  const allDoneToday = useMemo(() => counts.today === 0 && doneToday(tasks, now) > 0, [counts, tasks, now]);
 
   const showStatusFilter = view !== 'completed' && view !== 'upcoming' && view !== 'overdue';
 
@@ -766,10 +765,14 @@ export default function TasksPage({ user }: { user: User }) {
       );
     };
   }, [search, statusFilter, showStatusFilter, priorityFilter]);
+  // (On Completed, the order "by date" is by the day you finished them, the last one first.)
   const visibleTasks = useMemo(
-    () => sortTasks(tasks.filter((t) => matchesView(t, view, now) && passes(t)), sort),
+    () => sortTasks(tasks.filter((t) => matchesView(t, view, now) && passes(t)), sort === 'due' && view === 'completed' ? 'finished' : sort),
     [tasks, view, passes, sort, now],
   );
+  // Today, Upcoming, Overdue and Completed have a colour and two looks of their own (asked by the user 27 Dec 2026).
+  const dayPage: DayView | null = mode === 'personal' && !onSettings && view !== 'all' ? view : null;
+  const dayTop = dayPage !== null && look === 'list'; // (the page's name is in it, not in the heading)
 
   // Press "N" anywhere (outside a text field) to add a task. In Team mode: to give one, where you can.
   useEffect(() => {
@@ -916,6 +919,53 @@ export default function TasksPage({ user }: { user: User }) {
   const bellDot = (notes.unread > 0 || waiting.size > 0) && <span className={`bell-dot ${waiting.size ? 'waiting' : ''}`} aria-hidden="true" />;
   const onlyIcons = !isMobile && menuSmall;
 
+  // What a page of tasks says while they aren't there: nothing for a moment, or that they wait for the internet.
+  const waitingFor = nothingHere ? 'Waiting for the internet' : loading ? '\u00a0' : undefined;
+  // Under the page's name, over the big cards (the coloured top has its own words).
+  const dayLine = dayPage && (waitingFor ?? pageLine(dayPage, tasks, now));
+  const dayLate = view === 'today' ? counts.overdue : 0;
+  /** A task of yours on a list; `beside`, `at`: on the line of a page with a colour (DayLine). */
+  const taskCard = (task: Task, beside?: Beside, at?: number) => (
+    <TaskItem
+      key={task.id}
+      now={now}
+      task={task}
+      beside={beside}
+      at={at}
+      showAdded={sort === 'created'}
+      onToggle={() => locked() || setDone(task, task.status !== 'done')}
+      onEdit={() => setModalTask(task)}
+      onDelete={() => handleDelete(task)}
+      flash={flash?.id === task.id ? flash.n : 0}
+      reminders={remindersKnown ? (reminders.byTask.get(task.id) ?? []) : undefined}
+      onReminders={() => locked() || setReminderFor((open) => (open === task.id ? null : task.id))}
+      remindersPanel={
+        reminderFor === task.id
+          ? (button) => (
+              <ReminderPopover
+                task={task}
+                reminders={reminders.byTask.get(task.id) ?? []}
+                missing={reminders.missing}
+                onAdd={async (when) => {
+                  await reminderService!.add(task.id, when);
+                  await reminders.reload();
+                }}
+                onRemove={async (id) => {
+                  await reminderService!.remove(id);
+                  await reminders.reload();
+                }}
+                onAddToAll={addToAll}
+                onClose={(byKey) => {
+                  setReminderFor(null);
+                  if (byKey) button?.focus();
+                }}
+              />
+            )
+          : undefined
+      }
+    />
+  );
+
   return (
     <div className={`app-shell ${onlyIcons ? 'menu-small' : ''} ${menuSliding ? 'menu-sliding' : ''} ${offline ? 'offline' : ''} ${offline && !teamAway ? 'has-offline-bar' : ''}`}>
       <Sidebar
@@ -980,8 +1030,8 @@ export default function TasksPage({ user }: { user: User }) {
       <ThemeToggle className="page-theme" />
 
       {/* While the chat page covers it, the page under it can't be reached with the keyboard either. */}
-      <main className="main" inert={chatPageOpen}>
-        <header className="page-header">
+      <main className="main" data-page={dayPage ?? undefined} inert={chatPageOpen}>
+        <header className={`page-header ${dayTop ? 'only-greeting' : ''}`}>
           {isMobile && (
             <button className="icon-btn menu-btn" onClick={() => setSidebarOpen(true)} aria-label={newNotes ? `Open menu (${newNotes})` : 'Open menu'}>
               <Menu size={20} />
@@ -992,7 +1042,7 @@ export default function TasksPage({ user }: { user: User }) {
             {/* On phones only the greeting shows (the date is hidden there, see .eyebrow-date in styles.css). */}
             <p className="eyebrow">
               {greeting()}, {firstName}
-              <span className="eyebrow-date"> · {today}</span>
+              {!(dayTop && view === 'today') && <span className="eyebrow-date"> · {today}</span>}
             </p>
             {onSettings ? (
               <>
@@ -1045,12 +1095,30 @@ export default function TasksPage({ user }: { user: User }) {
                 <h1>Team mode</h1>
                 <p className="muted">Give tasks to friends, they do them, you check them.</p>
               </>
+            ) : dayTop ? null : dayPage ? (
+              <>
+                <h1>{currentView.label}</h1>
+                <p className="muted">
+                  {/* (On phones the greeting has no date.) */}
+                  {view === 'today' && (
+                    <span className="heading-date">
+                      {now.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}
+                      {(dayLine || dayLate > 0) && ' · '}
+                    </span>
+                  )}
+                  {dayLine}
+                  {dayLate > 0 && (
+                    <span className="heading-overdue">
+                      {dayLine && ' · '}
+                      {dayLate} overdue
+                    </span>
+                  )}
+                </p>
+              </>
             ) : (
               <>
                 <h1>
-                  {view !== 'all'
-                    ? currentView.label
-                    : nothingHere
+                  {nothingHere
                     ? 'Your tasks'
                     : allDoneToday
                       ? 'All done for today 🎉'
@@ -1060,12 +1128,15 @@ export default function TasksPage({ user }: { user: User }) {
                   {nothingHere ? 'Waiting for the internet' : activeCount === 0 ? 'No open tasks' : `${activeCount} open task${activeCount === 1 ? '' : 's'}`}
                   {/* "1 task left today" counts only what's due today: the overdue ones are said here (asked by
                       the user 24 Dec 2026; here, not in the heading, which would wrap on phones). */}
-                  {counts.overdue > 0 && view !== 'overdue' && <span className="heading-overdue"> · {counts.overdue} overdue</span>}
+                  {counts.overdue > 0 && <span className="heading-overdue"> · {counts.overdue} overdue</span>}
                 </p>
               </>
             )}
           </div>
-          {mode === 'personal' && !onSettings && (
+          {/* New task is on All tasks only; the other pages have the switch between their two looks in its place (asked
+              by the user 27 Dec 2026). The N key works on all of them. */}
+          {dayPage && <LookSwitch look={look} onLook={setLook} />}
+          {mode === 'personal' && !onSettings && !dayPage && (
             <button className="btn btn-primary" onClick={() => locked() || setModalTask('new')} aria-disabled={offline || undefined} title="New task (N)">
               <Plus size={18} />
               <span>New task</span>
@@ -1136,7 +1207,7 @@ export default function TasksPage({ user }: { user: User }) {
                   setSort(key);
                 }}
                 options={[
-                  { value: 'due', label: 'Sort: Due date' },
+                  { value: 'due', label: view === 'completed' ? 'Sort: Finished' : 'Sort: Due date' },
                   { value: 'priority', label: 'Sort: Priority' },
                   { value: 'created', label: 'Sort: Newest' },
                 ]}
@@ -1310,6 +1381,17 @@ export default function TasksPage({ user }: { user: User }) {
               </div>
             )}
 
+            {dayPage && dayTop && (
+              <DayTop
+                key={view} // (its picture moves once as the page opens)
+                view={dayPage}
+                title={currentView.label}
+                tasks={tasks}
+                now={now}
+                waiting={waitingFor}
+                goTo={(task) => (visibleTasks.some((t) => t.id === task.id) ? () => pointAt(task.id) : undefined)}
+              />
+            )}
             <div className="task-area" ref={listArea}>
               {loading ? (
                 <div className="center"><div className="spinner" /></div>
@@ -1319,69 +1401,50 @@ export default function TasksPage({ user }: { user: User }) {
                   <p>Your tasks aren’t on this device yet. They come once you’re back online, and from then on you see them without internet too.</p>
                 </div>
               ) : visibleTasks.length === 0 ? (
-                <div className={`empty ${celebrating ? 'all-done' : ''}`}>
-                  {celebrating ? <PartyPopper size={40} strokeWidth={1.5} /> : <ClipboardList size={40} strokeWidth={1.5} />}
-                  <p>{filtersActive ? 'No tasks match your filters.' : celebrating ? 'All done for today! 🎉' : EMPTY_MESSAGES[view]}</p>
-                  {filtersActive && (
-                    <button className="btn btn-ghost" onClick={clearFilters}>
-                      <X size={16} /> {searching && filtering ? 'Clear search and filters' : searching ? 'Clear search' : 'Clear filters'}
-                    </button>
-                  )}
-                  {!filtersActive && view !== 'completed' && (
-                    <button className="btn btn-ghost" onClick={() => locked() || setModalTask('new')} aria-disabled={offline || undefined}>
-                      <Plus size={16} /> Add a task
-                    </button>
-                  )}
-                </div>
-              ) : (
-                <ul className="task-list">
-                  {visibleTasks.map((task) => (
-                    <TaskItem
+                dayPage && !filtersActive ? (
+                  <NothingHere view={dayPage} finished={celebrating} />
+                ) : (
+                  <div className="empty">
+                    <ClipboardList size={40} strokeWidth={1.5} />
+                    <p>{filtersActive ? 'No tasks match your filters.' : 'No tasks yet. Add your first one to get started.'}</p>
+                    {filtersActive ? (
+                      <button className="btn btn-ghost" onClick={clearFilters}>
+                        <X size={16} /> {searching && filtering ? 'Clear search and filters' : searching ? 'Clear search' : 'Clear filters'}
+                      </button>
+                    ) : (
+                      <button className="btn btn-ghost" onClick={() => locked() || setModalTask('new')} aria-disabled={offline || undefined}>
+                        <Plus size={16} /> Add a task
+                      </button>
+                    )}
+                  </div>
+                )
+              ) : dayPage && look === 'cards' ? (
+                <ul className="task-list big-cards">
+                  {visibleTasks.map((task, i) => (
+                    <BigCard
                       key={task.id}
-                      now={now}
                       task={task}
-                      onToday={view === 'today'}
-                      showAdded={sort === 'created'}
+                      view={dayPage}
+                      now={now}
+                      at={i}
                       onToggle={() => locked() || setDone(task, task.status !== 'done')}
-                      onEdit={() => setModalTask(task)}
-                      onDelete={() => handleDelete(task)}
+                      onOpen={() => setModalTask(task)}
                       flash={flash?.id === task.id ? flash.n : 0}
-                      reminders={remindersKnown ? (reminders.byTask.get(task.id) ?? []) : undefined}
-                      onReminders={() => locked() || setReminderFor((open) => (open === task.id ? null : task.id))}
-                      remindersPanel={
-                        reminderFor === task.id
-                          ? (button) => (
-                              <ReminderPopover
-                                task={task}
-                                reminders={reminders.byTask.get(task.id) ?? []}
-                                missing={reminders.missing}
-                                onAdd={async (when) => {
-                                  await reminderService!.add(task.id, when);
-                                  await reminders.reload();
-                                }}
-                                onRemove={async (id) => {
-                                  await reminderService!.remove(id);
-                                  await reminders.reload();
-                                }}
-                                onAddToAll={addToAll}
-                                onClose={(byKey) => {
-                                  setReminderFor(null);
-                                  if (byKey) button?.focus();
-                                }}
-                              />
-                            )
-                          : undefined
-                      }
+                      reminders={reminders.byTask.get(task.id)}
                     />
                   ))}
                 </ul>
+              ) : dayPage ? (
+                <DayLine key={view} view={dayPage} tasks={visibleTasks} byTime={sort === 'due'} now={now} card={taskCard} />
+              ) : (
+                <ul className="task-list">{visibleTasks.map((task) => taskCard(task))}</ul>
               )}
               {/* Copies of cards leaving the list slide away in here (useListMotion). React leaves it empty. */}
               <div className="task-ghosts" ref={listGhosts} aria-hidden="true" />
             </div>
 
             {/* Computers only: phones have no key to press (see .key-hint in styles.css). */}
-            {!offline && <p className="hint key-hint">Tip: press <kbd>N</kbd> to add a task</p>}
+            {!offline && !dayPage && <p className="hint key-hint">Tip: press <kbd>N</kbd> to add a task</p>}
           </>
         )}
       </main>

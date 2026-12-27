@@ -57,12 +57,13 @@ There's one extra case. If no kitchen is connected (no Supabase keys in .env.loc
 - [types.ts](src/types.ts) describes the shape of the data (Task, Team, User…). [constants.ts](src/constants.ts) holds fixed values like labels and the 500-character name limit.
 
 **[src/pages/](src/pages/): whole screens**
-- [TasksPage.tsx](src/pages/TasksPage.tsx) is **the most important file** (about 1,600 lines). After login, almost everything is drawn here: Personal tasks, Team pages, Chats and Settings. It's one page on purpose: switching between Personal and Team keeps the sidebar and the loaded tasks.
+- [TasksPage.tsx](src/pages/TasksPage.tsx) is **the most important file** (about 1,700 lines). After login, almost everything is drawn here: Personal tasks, Team pages, Chats and Settings. It's one page on purpose: switching between Personal and Team keeps the sidebar and the loaded tasks.
 - The other pages: [AuthPage.tsx](src/pages/AuthPage.tsx) (log in / sign up), [JoinPage.tsx](src/pages/JoinPage.tsx) (invite links), and the forgot-password and reset-password pages.
 
 **[src/components/](src/components/): the pieces screens are made of**
 - [TaskModal.tsx](src/components/TaskModal.tsx) is the "New task / Edit task" window. [TaskItem.tsx](src/components/TaskItem.tsx) is one personal task card. TeamTaskItem and TeamTaskList are the Team versions. [TaskText.tsx](src/components/TaskText.tsx) is the name and details on both kinds of card ("Show more"), and [TeamTaskDetails.tsx](src/components/TeamTaskDetails.tsx) is the window with all of a team task and its files. [FilterMenu.tsx](src/components/FilterMenu.tsx) is the frosted-glass filter menu over both lists ([PriorityFilter.tsx](src/components/PriorityFilter.tsx) is the priority one).
 - Also: Sidebar, ModeSwitch (the Personal/Team switch), TeamPage, ChatPage + ChatView, NotificationBell with [NotificationList.tsx](src/components/NotificationList.tsx) (its coloured boxes), SettingsPage, Reminders, and Toast (the Undo note at the bottom).
+- Today, Upcoming, Overdue and Completed have a colour and two looks of their own: [DayTop.tsx](src/components/DayTop.tsx) is the coloured top and [DayLine.tsx](src/components/DayLine.tsx) the line under it with the tasks on it, [BigCard.tsx](src/components/BigCard.tsx) is a task as a big colour card, [LookSwitch.tsx](src/components/LookSwitch.tsx) is the switch between the two, and [NothingHere.tsx](src/components/NothingHere.tsx) is the drawing on an empty page.
 - Without internet: [OfflineBar.tsx](src/components/OfflineBar.tsx) is the thin bar at the top, and [OfflineTeam.tsx](src/components/OfflineTeam.tsx) is Team's picture, with the two islands and the plane.
 
 **[src/hooks/](src/hooks/): the memory and behaviour behind the screens**
@@ -91,7 +92,7 @@ A hook is a reusable bundle of "remember this, and here's how to change it."
   - storage.ts: a tiny wrapper around localStorage
 
 **[src/utils/](src/utils/): small helper functions that remember nothing**
-- [taskFilters.ts](src/utils/taskFilters.ts) decides which list a task belongs to (Today, Upcoming, Overdue…) and sorts tasks. dates.ts writes dates in friendly words. Fun ones: confetti.ts and circleReveal.ts (the theme-switch animation).
+- [taskFilters.ts](src/utils/taskFilters.ts) decides which list a task belongs to (Today, Upcoming, Overdue…) and sorts tasks. [dayPages.ts](src/utils/dayPages.ts) puts them under their days, says what stands beside each one on the line, and counts them for the coloured tops. dates.ts writes dates in friendly words. Fun ones: confetti.ts and circleReveal.ts (the theme-switch animation).
 
 **[api/push.ts](api/push.ts)**: the only server code in the project. It's a Vercel Function: the database tells it "send this pop-up", and it passes the message to Google, Apple and the others.
 
@@ -170,12 +171,12 @@ Besides tables, schema.sql holds four other kinds of thing:
 Let's follow "Buy milk, due tomorrow" from the click back to the screen.
 
 **On the screen**
-1. You click **+ New task** ([TasksPage.tsx:1069](src/pages/TasksPage.tsx#L1069)) or press **N** ([TasksPage.tsx:783](src/pages/TasksPage.tsx#L783)). That sets `modalTask` to `'new'`. React notices the change and draws the TaskModal window ([TasksPage.tsx:1404](src/pages/TasksPage.tsx#L1404)).
+1. On All tasks you click **+ New task** ([TasksPage.tsx:1140](src/pages/TasksPage.tsx#L1140)) or you press **N** on any of your lists ([TasksPage.tsx:786](src/pages/TasksPage.tsx#L786)). That sets `modalTask` to `'new'`. React notices the change and draws the TaskModal window ([TasksPage.tsx:1467](src/pages/TasksPage.tsx#L1467)).
 2. You type. The window keeps your text in its own memory (`useState`). Nothing has gone to the database yet.
 3. You press **Save**, and `submit()` runs ([TaskModal.tsx:231](src/components/TaskModal.tsx#L231)). It checks three things: the name isn't empty, the due date isn't before the start date, and no reminder time is in the past. If all is well, Save greys out so you can't save twice. Then it calls `onSave` with a tidy object: `{ title: 'Buy milk', status: 'todo', priority: 'medium', dueDate: … }`.
 
 **In the memory layer**
-4. TasksPage gave the window that `onSave` function ([TasksPage.tsx:1424](src/pages/TasksPage.tsx#L1424)). For a new task, it gets the card animation ready, then calls `createTask(input)`.
+4. TasksPage gave the window that `onSave` function ([TasksPage.tsx:1487](src/pages/TasksPage.tsx#L1487)). For a new task, it gets the card animation ready, then calls `createTask(input)`.
 5. `createTask` lives in [useTasks.ts:147](src/hooks/useTasks.ts#L147). It notes "a save is on its way", so a background reload can't hide your new task for a moment. Then it asks the service to save it.
 
 **The waiter walks to the kitchen**
@@ -197,7 +198,7 @@ Let's follow "Buy milk, due tomorrow" from the click back to the screen.
 9. The service turns the row back into the app's shape (`fromRow`, [tasks.ts:90](src/services/tasks.ts#L90)). The hook adds it to the list: `setTasks(prev => [...prev, task])`.
 10. Any reminders you set are saved next. Then the window fades out.
 11. The list changed, so React redraws the page. TasksPage keeps only the tasks for the list you're on (Today, Upcoming…), sorts them ([TasksPage.tsx:770](src/pages/TasksPage.tsx#L770)), and draws one TaskItem card for each.
-12. `landed()` ([TasksPage.tsx:841](src/pages/TasksPage.tsx#L841)) finishes the job:
+12. `landed()` ([TasksPage.tsx:844](src/pages/TasksPage.tsx#L844)) finishes the job:
     - If the task shows on this list, its card glows and the page scrolls to it.
     - If it doesn't (you're on Today and it's due tomorrow), a note says "Added to Upcoming (due …)" with a **Show** button.
 

@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef, type RefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 import { GLIDE, reducedMotion } from '../utils/motion';
 
 /**
@@ -25,7 +25,11 @@ interface Card {
 /** The list just before the change (measured where the cards showed). */
 interface Before {
   change: ListChange;
+  /** "Reduce motion" is on: nothing moves, only the page stays where it was. */
+  still: boolean;
   area: DOMRect;
+  /** How far down the page was. */
+  scroll: number;
   cards: Map<string, Card>;
   /** The rows between the cards ("Show all 5 tasks", "Done 3"), where they were. */
   rows: Map<string, Card>;
@@ -35,18 +39,24 @@ interface Before {
 }
 
 /** The task cards (each has its task's id in data-id). */
-const CARDS = '.task-list > li.task[data-id]';
+const CARDS = '.task-list > li[data-id]';
 /**
- * Rows in the list that aren't cards ("Show all 5 tasks", the "Done" row, on the team lists): they move with the cards
- * (or they'd jump to their new place at once, over the cards still gliding), and fade in when they're new. Each has
- * its own name in data-move.
+ * Rows in the list that aren't cards ("Show all 5 tasks", the "Done" row, on the team lists; the days on Upcoming): they
+ * move with the cards (or they'd jump to their new place at once, over the cards still gliding), and fade in when
+ * they're new. Each has its own name in data-move.
  */
 const ROWS = '[data-move]';
 /** Our own animations (the cards' CSS ones, like the overdue "breathing", are left alone). */
 const MOVE = 'list-move';
 
 /** When things happen (ms): the cards leave, the others start to move (and for how long), new ones come in. */
-const TIMES: Record<ListChange['kind'], { leave: number; move: number; moveFor: number; enter: number }> = {
+interface Times {
+  leave: number;
+  move: number;
+  moveFor: number;
+  enter: number;
+}
+const TIMES: Record<ListChange['kind'], Times> = {
   tick: { leave: 420, move: 460, moveFor: 480, enter: 0 },
   untick: { leave: 0, move: 60, moveFor: 420, enter: 0 },
   delete: { leave: 0, move: 140, moveFor: 380, enter: 0 },
@@ -54,19 +64,49 @@ const TIMES: Record<ListChange['kind'], { leave: number; move: number; moveFor: 
   add: { leave: 0, move: 0, moveFor: 380, enter: 100 },
   reorder: { leave: 0, move: 0, moveFor: 450, enter: 0 },
 };
+/**
+ * The cards in colour (Today, Upcoming, Overdue, Completed: big ones, or on the line): the others start once the one that
+ * goes is nearly gone, or their words would run through each other.
+ */
+const COLOUR_TIMES: Partial<typeof TIMES> = {
+  tick: { leave: 390, move: 560, moveFor: 470, enter: 0 },
+  untick: { leave: 0, move: 160, moveFor: 420, enter: 0 },
+  delete: { leave: 0, move: 160, moveFor: 380, enter: 0 },
+};
+/** How a card goes, and comes back with Undo (WAYS_OUT). */
+const wayOf = (el: HTMLElement) => (el.classList.contains('big-card') ? 'shrink' : el.classList.contains('on-line') ? 'off' : 'slide');
 
 /** The tick in a finished task's circle (the same as lucide's Check icon, which the card shows). */
 const TICK =
   '<svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>';
 
-/** A card moved in the page by React plays its CSS fade-in again: not wanted, it's moving here. */
+/** A card moved in the page by React plays its CSS way in again: not wanted, it's moving here. */
 function noFadeIn(el: HTMLElement) {
   for (const a of el.getAnimations()) {
-    if ((a as CSSAnimation).animationName === 'fade-in') a.cancel();
+    if (['fade-in', 'big-in', 'line-in'].includes((a as CSSAnimation).animationName)) a.cancel();
   }
 }
 
-/** Ticked: the circle pops, the line draws itself across the name from left to right, the card's text fades. */
+/**
+ * From where it was to where it is now (big cards lie side by side, so that can be sideways too). `from`, `to`: how far
+ * from the list's corner.
+ */
+function glide(el: HTMLElement, from: { x: number; y: number }, to: { x: number; y: number }, t: { move: number; moveFor: number }) {
+  const dx = from.x - to.x;
+  const dy = from.y - to.y;
+  if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return;
+  el.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], {
+    id: MOVE,
+    duration: t.moveFor,
+    delay: t.move,
+    easing: GLIDE,
+    fill: 'backwards',
+  });
+}
+/** How far a box is from the list's corner. */
+const inside = (box: DOMRect, area: DOMRect) => ({ x: box.left - area.left, y: box.top - area.top });
+
+/** Ticked: the circle pops, the line draws itself across the name from left to right, the card's text fades (a big card turns green). */
 function markDone(card: HTMLElement) {
   card.querySelector('.check')?.animate(
     [{ transform: 'scale(0.5)' }, { transform: 'scale(1.25)', offset: 0.55 }, { transform: 'scale(1)' }],
@@ -83,7 +123,10 @@ function markDone(card: HTMLElement) {
       fill: 'backwards',
     });
   }
-  card.querySelector('.task-body')?.animate([{ opacity: 1 }, { opacity: 0.6 }], { duration: 360, delay: 160, fill: 'backwards' });
+  const plate = card.querySelector('.big-plate');
+  if (plate) plate.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260, delay: 60, fill: 'backwards', pseudoElement: '::after' });
+  // (Only where it starts: it ends as the card looks when it's done.)
+  else card.querySelector('.task-body')?.animate([{ opacity: 1, offset: 0 }], { duration: 360, delay: 160, fill: 'backwards' });
   // A team task's line of steps runs on from where it was (--at) to "Done" (TaskSteps).
   const steps = card.querySelector<HTMLElement>('.steps');
   steps?.animate([{ transform: `scaleX(${Number(steps.style.getPropertyValue('--at')) / 3})` }, { transform: 'scaleX(1)' }], {
@@ -96,6 +139,10 @@ function markDone(card: HTMLElement) {
 /** How a copy goes: a card that's gone slides away; one only folded away sinks; a row that went fades where it was. */
 const WAYS_OUT = {
   slide: { to: 'translateX(40px) scale(0.97)', duration: 260 },
+  // A big card, where it lies: there's another one on its right.
+  shrink: { to: 'scale(0.84)', duration: 200 },
+  // Off the line, to the right.
+  off: { to: 'translateX(34px)', duration: 200 },
   // Still on the list, only out of sight now (under "Show all", on the team lists: a card given or brought back above
   // it pushed it down): it sinks a little and fades, unlike a card that's gone.
   sink: { to: 'translateY(14px) scale(0.98)', duration: 240 },
@@ -103,7 +150,14 @@ const WAYS_OUT = {
 };
 
 /** Leaving the list: a copy of the card, where it was, slides away to the right and fades (then it's removed). */
-function leave(card: Card, ticked: boolean, at: { top: number; left: number }, into: HTMLElement, delay: number, way: keyof typeof WAYS_OUT = 'slide') {
+function leave(
+  card: Card,
+  ticked: boolean,
+  at: { top: number; left: number },
+  into: HTMLElement,
+  delay: number,
+  way: keyof typeof WAYS_OUT = wayOf(card.el),
+) {
   const ghost = card.el.cloneNode(true) as HTMLElement;
   ghost.removeAttribute('data-id'); // (a copy isn't a card or a row of the list any more)
   ghost.removeAttribute('data-move');
@@ -125,7 +179,7 @@ function leave(card: Card, ticked: boolean, at: { top: number; left: number }, i
   into.appendChild(ghost);
   if (ticked) {
     // (It went before it was drawn ticked: drawn so here.)
-    ghost.classList.add('is-done');
+    ghost.classList.add('is-done', 'ticked');
     const check = ghost.querySelector('.check');
     if (check) {
       check.classList.add('checked');
@@ -149,7 +203,8 @@ function leave(card: Card, ticked: boolean, at: { top: number; left: number }, i
 /** Moves the cards from where they were (`b`) to where they are now. `folded`: cards still on the list, out of sight. */
 function play(area: HTMLElement, ghosts: HTMLElement, b: Before, folded: ReadonlySet<string>) {
   const kind = b.change.kind;
-  const t = TIMES[kind];
+  const inColour = [...b.cards.values()].some((c) => wayOf(c.el) !== 'slide');
+  const t = (inColour && COLOUR_TIMES[kind]) || TIMES[kind];
   // Earlier moves still going: stopped, so the new places are measured without them (`b` was measured where the
   // cards showed, mid-move, so they carry on smoothly from there).
   for (const a of area.getAnimations()) if (a.id === MOVE) a.cancel();
@@ -159,20 +214,23 @@ function play(area: HTMLElement, ghosts: HTMLElement, b: Before, folded: Readonl
     for (const a of el.getAnimations()) if (a.id === MOVE) a.cancel();
     noFadeIn(el); // (its 4 px would be measured; a card new here gets its own way in, below)
   }
+  // All measured first, then moved (at the end of the page, a card that moves can already make the page scroll).
   const box = area.getBoundingClientRect();
+  const room = ghosts.getBoundingClientRect();
   const now = new Map(cards.map((el) => [el.dataset.id!, el]));
-  const tops = new Map([...cards, ...rows].map((el) => [el, el.getBoundingClientRect().top])); // all measured first, then moved
+  const places = new Map([...cards, ...rows].map((el) => [el, inside(el.getBoundingClientRect(), box)]));
   const ticked = b.change.kind === 'tick' ? b.change.id : null;
 
   for (const [id, el] of now) {
     const old = b.cards.get(id);
     if (!old) {
-      // New here: Undo brought it back (it comes from the right, where it went), or it was just added; or it comes
-      // into sight (on the team lists, the 4th card, when one of the 3 above "Show all" goes): it fades in.
+      // New here: Undo brought it back (it comes from where it went), or it was just added; or it comes into sight
+      // (on the team lists, the 4th card, when one of the 3 above "Show all" goes): it fades in.
       const coming = kind === 'restore' || kind === 'add';
+      const back = WAYS_OUT[wayOf(el)].to;
       el.animate(
         [
-          { opacity: 0, transform: kind === 'restore' ? 'translateX(40px) scale(0.97)' : coming ? 'translateY(-6px) scale(0.97)' : 'scale(0.97)' },
+          { opacity: 0, transform: kind === 'restore' ? back : coming ? 'translateY(-6px) scale(0.97)' : 'scale(0.97)' },
           { opacity: 1, transform: 'none' },
         ],
         { id: MOVE, duration: 320, delay: coming ? t.enter : t.move + 100, easing: GLIDE, fill: 'backwards' },
@@ -180,19 +238,10 @@ function play(area: HTMLElement, ghosts: HTMLElement, b: Before, folded: Readonl
       continue;
     }
     if (id === ticked) markDone(el);
-    const dy = old.box.top - b.area.top - (tops.get(el)! - box.top);
-    if (Math.abs(dy) < 1) continue;
-    el.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], {
-      id: MOVE,
-      duration: t.moveFor,
-      delay: t.move,
-      easing: GLIDE,
-      fill: 'backwards',
-    });
+    glide(el, inside(old.box, b.area), places.get(el)!, t);
   }
 
   // The rows glide with the cards; a new one fades in once the cards have made room.
-  const room = ghosts.getBoundingClientRect();
   const atOld = (old: DOMRect) => ({ top: old.top - b.area.top - (room.top - box.top), left: old.left - b.area.left - (room.left - box.left) });
   const rowsNow = new Set(rows.map((el) => el.dataset.move));
   for (const el of rows) {
@@ -207,15 +256,7 @@ function play(area: HTMLElement, ghosts: HTMLElement, b: Before, folded: Readonl
       );
       continue;
     }
-    const dy = old.top - b.area.top - (tops.get(el)! - box.top);
-    if (Math.abs(dy) < 1) continue;
-    el.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], {
-      id: MOVE,
-      duration: t.moveFor,
-      delay: t.move,
-      easing: GLIDE,
-      fill: 'backwards',
-    });
+    glide(el, inside(old, b.area), places.get(el)!, t);
   }
 
   // A row that went (the "Done" row, its last task deleted): a copy fades where it was, with the cards going.
@@ -257,7 +298,7 @@ function play(area: HTMLElement, ghosts: HTMLElement, b: Before, folded: Readonl
  * and measures where each card is; once the page shows the change, each card is put back where it was and glides
  * to its new place. Cards that left are copied, where they were, into `ghosts` (an empty box over the list, that
  * React never fills), and slide away from there. Changes from elsewhere (another device) aren't prepared: they just
- * show. With "reduce motion" on, nothing moves.
+ * show. With "reduce motion" on, nothing moves; the page still stays where it was.
  * `folded` (the team lists): the cards that are still on the list but don't show now (under "Show all", or a folded
  * "Done"), as they are after the change.
  */
@@ -272,7 +313,7 @@ export function useListMotion(
     (change: ListChange | null) => {
       const el = area.current;
       before.current = null; // (null: what was prepared isn't coming after all)
-      if (!change || !el || reducedMotion()) return;
+      if (!change || !el) return;
       const measure = (card: HTMLElement): Card => {
         const style = getComputedStyle(card);
         return { el: card, box: card.getBoundingClientRect(), background: style.backgroundColor, border: style.borderColor };
@@ -283,7 +324,9 @@ export function useListMotion(
       for (const row of el.querySelectorAll<HTMLElement>(ROWS)) rows.set(row.dataset.move!, measure(row));
       before.current = {
         change,
+        still: reducedMotion(),
         area: el.getBoundingClientRect(),
+        scroll: window.scrollY,
         cards,
         rows,
         order: [...cards.keys()].join(),
@@ -292,6 +335,15 @@ export function useListMotion(
     },
     [area],
   );
+
+  // Scrolled while the change is on its way (a new task waits for the server): then that's where the page stays.
+  useEffect(() => {
+    const onScroll = () => {
+      if (before.current) before.current.scroll = window.scrollY;
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
 
   // After each change the page shows (before it's painted): has the prepared one come? Then the cards move.
   useLayoutEffect(() => {
@@ -311,7 +363,11 @@ export function useListMotion(
         cards.find((x) => x.dataset.id === c.id)?.classList.contains('is-done') === (c.kind === 'tick'));
     if (!came) return;
     before.current = null;
-    play(el, room, b, folded?.current ?? new Set());
+    if (!b.still) play(el, room, b, folded?.current ?? new Set());
+    // The page stays where it was. Chrome scrolls along with a card it had in sight, also with one that has just gone
+    // far up the list (its "scroll anchoring"); and at the end of the page, any browser has pulled it up by now, as for
+    // a moment there was less to show (it comes along as the space closes, see play).
+    if (window.scrollY !== b.scroll) window.scrollTo({ top: b.scroll, behavior: 'instant' });
   });
 
   return prepare;
