@@ -5,10 +5,25 @@ import { taskFileService } from '../services/taskFiles';
 import { watchDms, watchTaskFiles } from '../services/teamTasks';
 import type { DmFile, StoredFile, TaskFile } from '../types';
 
-/** The files on their way to a task (its id) or a personal chat (dmTarget(chat id)), or that failed, from any window. */
-export function useUploads(target: string): Upload[] {
+/**
+ * The files on their way to a task (its id) or a personal chat (dmTarget(chat id)), or that failed, from any window.
+ * `there`: the real files on show with them. Each upload goes in the very moment its real file is one of those, so a file
+ * is never gone in between, nor there twice.
+ */
+export function useUploads(target: string, there?: readonly { id: string | null }[] | null): Upload[] {
   const all = useSyncExternalStore(subscribeUploads, getUploads);
-  return useMemo(() => all.filter((u) => u.target === target), [all, target]);
+  // These don't show again, also when you delete the real file right away. (Those that had arrived before this was
+  // opened: it loads their real files anyway.)
+  const [replaced] = useState(() => new Set(getUploads().filter((u) => u.arrived).map((u) => u.key)));
+  const uploads = useMemo(() => {
+    const ids = new Set(there?.map((f) => f.id));
+    const isReplaced = (u: Upload) => replaced.has(u.key) || (u.fileId !== null && ids.has(u.fileId));
+    return all.filter((u) => u.target === target && (u.error || !isReplaced(u)));
+  }, [all, target, there, replaced]);
+  useEffect(() => {
+    for (const u of all) if (u.fileId !== null && there?.some((f) => f.id === u.fileId)) replaced.add(u.key);
+  }, [all, there, replaced]);
+  return uploads;
 }
 
 /** Where a list of files comes from: a task's files, or a personal chat's. */

@@ -31,29 +31,36 @@ function stepsFor(target: string, place: FilePlace): Steps | null {
     : null;
 }
 
-/** A file being uploaded, or one that failed. */
+/** A file being uploaded, one that has just arrived, or one that failed. */
 export interface Upload {
   key: string;
   /** Where it goes: a task's id, or dmTarget(chat id) for a personal chat. */
   target: string;
   /** Where it was added: only files sent in the chat show in the chat. */
   place: FilePlace;
+  /** Its id in the database, once it has one: the real file has the same. */
+  fileId: string | null;
   name: string;
   size: number;
   /** Bytes sent so far. */
   loaded: number;
+  /** It's there. It still shows until the real file does, in its place (useUploads). */
+  arrived: boolean;
   /** Why it failed ('' while it's on its way). */
   error: string;
   /** Trying again may work (not for a file that can never go: the wrong type, too big). */
   canRetry: boolean;
 }
 
-interface Entry extends Upload {
+interface Entry extends Omit<Upload, 'fileId'> {
   file: File;
   placed: PlacedFile | null;
   stored: boolean;
   abort: AbortController | null;
 }
+
+/** One that has arrived is forgotten after this long, also when the real file couldn't be loaded. */
+const ARRIVED_MAX_MS = 10_000;
 
 let entries: Entry[] = [];
 let snapshot: Upload[] = [];
@@ -73,13 +80,15 @@ function changed() {
     key: e.key,
     target: e.target,
     place: e.place,
+    fileId: e.placed?.id ?? null,
     name: e.name,
     size: e.size,
     loaded: e.loaded,
+    arrived: e.arrived,
     error: e.error,
     canRetry: e.canRetry,
   }));
-  const busy = entries.some((e) => !e.error);
+  const busy = entries.some((e) => !e.error && !e.arrived);
   if (busy !== warning) {
     warning = busy;
     if (busy) window.addEventListener('beforeunload', warnBeforeLeaving);
@@ -102,7 +111,10 @@ async function run(e: Entry) {
   changed();
   const signal = e.abort.signal;
   try {
-    if (!e.placed) e.placed = await service.start(e.name, e.size);
+    if (!e.placed) {
+      e.placed = await service.start(e.name, e.size);
+      changed(); // (its id: the real file can be on the page before the answer below)
+    }
     if (signal.aborted) throw new DOMException('Cancelled', 'AbortError');
     if (!e.stored) {
       let shown = 0;
@@ -123,8 +135,13 @@ async function run(e: Entry) {
       e.stored = true;
     }
     await service.finish(e.placed.id);
-    drop(e);
+    // The chat and the Files panel load the real file now. Until they have it "Uploading" stays, or the file would be
+    // gone for a moment.
+    e.arrived = true;
+    e.abort = null;
+    changed();
     doneListeners.forEach((l) => l(e.target));
+    setTimeout(() => drop(e), ARRIVED_MAX_MS);
   } catch (err) {
     if (signal.aborted || (err instanceof DOMException && err.name === 'AbortError')) return drop(e);
     e.error = err instanceof Error ? err.message : 'The upload didn’t work.';
@@ -149,6 +166,7 @@ export function addFiles(target: string, files: File[], place: FilePlace): void 
       name: fitName(file.name) || 'file',
       size: file.size,
       loaded: 0,
+      arrived: false,
       error: problem,
       canRetry: !problem,
       file,
@@ -166,7 +184,7 @@ export function addFiles(target: string, files: File[], place: FilePlace): void 
 /** Stops an upload, or forgets a failed one. */
 export function cancelUpload(key: string): void {
   const e = entries.find((x) => x.key === key);
-  if (!e) return;
+  if (!e || e.arrived) return; // (too late to stop it)
   if (e.abort && !e.error) e.abort.abort(); // run() takes it away
   else drop(e);
 }

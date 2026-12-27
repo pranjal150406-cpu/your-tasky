@@ -401,7 +401,7 @@ export default function ChatView<M extends ChatLine>({
     if (!el || loading) return;
     const opening = !opened.current;
     opened.current = true;
-    motion.replaced(el);
+    const uploadWent = motion.replaced(el); // (most often: that file has arrived, and is there in its place)
     const oldest = messages[0]?.id ?? null;
     const olderCame = oldest !== firstShown.current;
     firstShown.current = oldest;
@@ -415,7 +415,7 @@ export default function ChatView<M extends ChatLine>({
       : pending.length
         ? `p:${pending[pending.length - 1].key}`
         : (messages[messages.length - 1]?.id ?? null);
-    if (last === lastSeen.current) return;
+    if (last === lastSeen.current && !uploadWent) return;
     const first = lastSeen.current === null;
     lastSeen.current = last;
     // The last one was deleted (or came back with Undo): that's not a new message.
@@ -432,14 +432,14 @@ export default function ChatView<M extends ChatLine>({
       if (above < NEW_LINE_ROOM_PX) el.scrollTop += above - NEW_LINE_ROOM_PX;
       atBottom.current = chatHeight(el) - el.scrollTop - el.clientHeight < 80;
       motion.open(el);
-    } else if (first || atBottom.current || lastMine) {
+    } else if (first || atBottom.current || (lastMine && !uploadWent)) {
       scrollToEnd(el);
       atBottom.current = true;
       setNewBelow(false);
       // (The first message in an empty chat comes in like any other new one.)
       if (first && (opening || messages.length > 1)) motion.open(el);
       else motion.add(el);
-    } else {
+    } else if (!lastMine) {
       setNewBelow(true);
     }
   }, [messages, pending, uploads, loading, user.id, motion]);
@@ -939,7 +939,7 @@ export default function ChatView<M extends ChatLine>({
   const lastOne = messages[messages.length - 1];
   const afterMine = lastOne?.senderId === user.id && Date.now() - new Date(lastOne.createdAt).getTime() < GROUP_GAP_MS;
   // The day's first one brings its "Today" line at once, not only when it's saved (that would push it down).
-  const startsDay = pending.length > 0 && (!lastOne || new Date(lastOne.createdAt).getTime() < startOfDay().getTime());
+  const startsDay = pending.length + uploads.length > 0 && (!lastOne || new Date(lastOne.createdAt).getTime() < startOfDay().getTime());
 
   return (
     <section className={`chat-pane ${drop.over ? 'drop-over' : ''}`} aria-labelledby="chat-title" {...drop.props}>
@@ -1078,7 +1078,7 @@ export default function ChatView<M extends ChatLine>({
                       </button>
                     </div>
                   ) : (
-                    <button type="button" className="link-btn chat-upload-stop" onClick={() => cancelUpload(u.key)}>
+                    <button type="button" className="link-btn chat-upload-stop" onClick={() => cancelUpload(u.key)} disabled={u.arrived}>
                       Stop
                     </button>
                   )}

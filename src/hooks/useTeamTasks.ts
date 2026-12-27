@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { dropUploads } from '../services/fileUploads';
+import { dropUploads, onUploadDone } from '../services/fileUploads';
 import { taskFileService } from '../services/taskFiles';
 import { teamTaskService, watchTeamTasks, type TeamTaskChanges } from '../services/teamTasks';
 import type { TaskInput, TeamTask } from '../types';
@@ -73,10 +73,17 @@ export function useTeamTasks(userId: string, enabled: boolean) {
     const onVisible = () => document.visibilityState === 'visible' && void reload();
     document.addEventListener('visibilitychange', onVisible);
     const stopWatching = watchTeamTasks(userId, reloadSoon);
+    // One of your files has arrived: its task's card counts it at once. The load brings the database's own number.
+    const stopUploads = onUploadDone((target) => {
+      if (target.startsWith('dm:')) return; // (a personal chat's)
+      setTasks((prev) => prev?.map((t) => (t.id === target ? { ...t, fileCount: t.fileCount + 1 } : t)) ?? prev);
+      reloadSoon();
+    });
     return () => {
       clearTimeout(timer.current);
       document.removeEventListener('visibilitychange', onVisible);
       stopWatching();
+      stopUploads();
     };
   }, [enabled, userId, reload]);
 

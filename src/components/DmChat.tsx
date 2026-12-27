@@ -33,7 +33,7 @@ interface Props {
 export default function DmChat({ chat, user, onClose, backLabel, onRead, deleted, onDeleteMessage, onDelete, deleteError }: Props) {
   const state = useDmChat(chat, user, onRead);
   const target = dmTarget(chat.id);
-  const uploads = useUploads(target);
+  const uploads = useUploads(target, state.files);
   // The green dot (only while you're in a team together: Supabase won't tell you about anyone else).
   const watchId = chat.canWrite ? chat.otherId : null;
   const online = useOnline(watchId ? [watchId] : []).has(watchId ?? '');

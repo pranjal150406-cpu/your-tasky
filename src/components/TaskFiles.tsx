@@ -112,6 +112,7 @@ function UploadRow({ upload }: { upload: Upload }) {
           type="button"
           className="icon-btn"
           onClick={() => cancelUpload(upload.key)}
+          disabled={upload.arrived}
           title={upload.error ? 'Take it off the list' : 'Stop uploading'}
           aria-label={upload.error ? `Take ${upload.name} off the list` : `Stop uploading ${upload.name}`}
         >
@@ -476,7 +477,7 @@ function FilesPanel<F extends StoredFile>({ id, userId, list, uploads, canAdd, f
  */
 export default function TaskFiles({ task, user, onClose, groups }: { task: TeamTask; user: User; onClose?: () => void; groups?: FileGroup<TaskFile>[] }) {
   const list = useTaskFiles(task.id, user.id);
-  const uploads = useUploads(task.id);
+  const uploads = useUploads(task.id, list.files);
   const isOwner = task.ownerId === user.id;
   const doer = task.assigneeId && task.assigneeName ? firstName(task.assigneeName) : '';
   return (
@@ -539,7 +540,7 @@ export function TaskWindowFiles({ task, user }: { task: TeamTask; user: User }) 
 /** A personal chat's files, in its Files panel: both of you add them; only whoever sent one removes it. */
 export function DmFiles({ chat, user, onClose }: { chat: DmChat; user: User; onClose?: () => void }) {
   const list = useDmFiles(chat.id, user.id);
-  const uploads = useUploads(dmTarget(chat.id));
+  const uploads = useUploads(dmTarget(chat.id), list.files);
   return (
       <FilesPanel
         id={chat.id}

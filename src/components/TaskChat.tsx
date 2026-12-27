@@ -36,7 +36,7 @@ interface Props {
 export default function TaskChat({ task, user, onClose, backLabel = 'Back to the tasks', onRead, onOpenTask, onStatus }: Props) {
   const chat = useTaskChat(task, user, onRead);
   // Only what is sent here: files on their way to the Files section show there.
-  const allUploads = useUploads(task.id);
+  const allUploads = useUploads(task.id, chat.files);
   const uploads = useMemo(() => allUploads.filter((u) => u.place === 'chat'), [allUploads]);
 
   // Who's on the other side.

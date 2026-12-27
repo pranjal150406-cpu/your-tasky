@@ -53,7 +53,7 @@ function Person({ task }: { task: TeamTask }) {
  * (open the task to try them again). Pressing it opens the task's window. Nothing when there are none.
  */
 function FilesMeta({ task, onOpen }: { task: TeamTask; onOpen: () => void }) {
-  const uploads = useUploads(task.id);
+  const uploads = useUploads(task.id).filter((u) => !u.arrived); // (those that have arrived are in the task's own number)
   const failed = uploads.filter((u) => u.error).length;
   const going = uploads.filter((u) => !u.error);
   if (!task.fileCount && !uploads.length) return null;

@@ -19,8 +19,6 @@ const SHORT_FROM_PX = 80;
 const SIDE_PX = 70;
 const SIDE_DELAY_MS = 50;
 
-/** A file's message comes a moment after its "Uploading" bubble went: until then, the next file of yours is that one. */
-const FILE_WAIT_MS = 5000;
 /** New messages come at the end, so only the places of the last lines matter (more than fit on any screen). */
 const LAST_LINES = 60;
 
@@ -70,8 +68,6 @@ function messageMotion() {
   let top = 0;
   /** Our animations on each line (the browser forgets them when the line goes). */
   const moves = new WeakMap<Element, Animation[]>();
-  /** Until when your uploaded files' messages are expected. */
-  let filesDue: number[] = [];
 
   function move(line: HTMLElement, from: Keyframe, timing: KeyframeAnimationOptions) {
     const going = (moves.get(line) ?? []).filter((a) => a.playState === 'running');
@@ -112,14 +108,15 @@ function messageMotion() {
     },
 
     /**
-     * Something was added at the end, and the chat is scrolled down to it: the new lines come in, and the others glide
-     * from where they were. (Not under an open menu, which the lines after it would cover while they move.)
+     * Something was added at the end (or a file took the place of its "Uploading", which was taller), and the chat is
+     * scrolled down to it: the new lines come in, and the others glide from where they were. (Not under an open menu,
+     * which the lines after it would cover while they move.)
      */
     add(body: HTMLElement) {
       const scrolled = body.scrollTop - top;
       const lines = linesInView(body, Math.max(0, scrolled));
       const isNew = (line: Element) => !seen.has(line);
-      if (reducedMotion() || !lines.some(isNew) || body.querySelector('.chat-menu, .chat-react-bar')) return;
+      if (reducedMotion() || body.querySelector('.chat-menu, .chat-react-bar')) return;
       // Sent from far up in the chat: the messages in between don't rush by.
       const near = Math.abs(scrolled) <= body.clientHeight;
       /** How much lower a line was on the screen (less than 0: higher). */
@@ -145,29 +142,27 @@ function messageMotion() {
 
     /**
      * To call first when the messages change. Your message was saved, so its real bubble takes the place of the "sending"
-     * one; or one more file joined those sent together, so their button was drawn again: not new, and not to come in twice.
+     * one (a file's: of its "Uploading"); or one more file joined those sent together, so their button was drawn again:
+     * not new, and not to come in twice. True when an "Uploading" went.
      */
-    replaced(body: HTMLElement) {
+    replaced(body: HTMLElement): boolean {
       const left = shown.filter((line) => !line.isConnected && line.matches('.chat-msg:not(.chat-typing), .chat-day'));
-      filesDue = filesDue.filter((until) => until > performance.now());
-      if (!left.length && !filesDue.length) return;
+      if (!left.length) return false;
+      const uploadWent = left.some((line) => line.matches('.chat-upload'));
       for (const line of [...body.children] as HTMLElement[]) {
         const side = sideOf(line);
         if (seen.has(line) || onItsWay(line)) continue;
         // (The day's first message has its "Today" line with it, which is drawn again too.)
         const was = side
-          ? left.find((x) => sideOf(x) === side && (onItsWay(x) || (hasFiles(x) && hasFiles(line))))
+          ? left.find((x) => sideOf(x) === side && hasFiles(x) === hasFiles(line) && (onItsWay(x) || hasFiles(x)))
           : left.find((x) => x.matches('.chat-day') && line.matches('.chat-day') && x.textContent === line.textContent);
         if (was) {
           left.splice(left.indexOf(was), 1);
           goOn(was, line);
           seen.add(line);
-        } else if (side === 'mine' && hasFiles(line) && filesDue.length) {
-          filesDue.shift();
-          seen.add(line);
         }
       }
-      for (const line of left) if (line.matches('.chat-upload.sending')) filesDue.push(performance.now() + FILE_WAIT_MS);
+      return uploadWent;
     },
 
     /** After every change: what's on the page now isn't new the next time. */

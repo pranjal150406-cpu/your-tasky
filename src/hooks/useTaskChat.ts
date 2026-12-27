@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { dmDeletedFromEvent, dmMessageFromEvent, dmService } from '../services/dmChat';
 import { dmTarget, onUploadDone } from '../services/fileUploads';
 import { deletedFromEvent, taskChatService, watchChat } from '../services/taskChat';
@@ -350,9 +350,12 @@ export function useChat<M extends ChatLine>(chatKey: string, source: ChatSource<
     const gone = new Set(ids);
     setMessages((prev) => prev.map((m) => (m.file?.id && gone.has(m.file.id) ? { ...m, file: { ...m.file, id: null, path: null } } : m)));
   }, []);
+  const files = useMemo(() => messages.flatMap((m) => m.file ?? []), [messages]);
 
   return {
     messages,
+    /** The files sent in these messages. */
+    files,
     pending,
     loading,
     loadingOlder,
