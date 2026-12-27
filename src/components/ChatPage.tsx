@@ -1,11 +1,12 @@
 import { ArrowLeft, CircleCheck, Flag, MessageCircle, Paperclip, Plus, Search, UsersRound, X } from 'lucide-react';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { NEW_CHAT_STEP, useBackCloses } from '../hooks/useBackCloses';
 import { useBoxWidth } from '../hooks/useBoxWidth';
 import { useOnline } from '../hooks/usePresence';
 import { useRowMotion } from '../hooks/useRowMotion';
 import { PRIORITY_LABELS } from '../constants';
 import { dmService } from '../services/dmChat';
-import type { DmChat as DmChatInfo, DmMessage, DmPerson, Priority, TaskStatus, TeamTask, User } from '../types';
+import type { DmChat as DmChatInfo, DmMessage, Priority, TaskStatus, Team, TeamTask, User } from '../types';
 import { startOfDay } from '../utils/dates';
 import { reducedMotion } from '../utils/motion';
 import { chatPartner } from '../utils/teamTasks';
@@ -13,6 +14,7 @@ import Avatar from './Avatar';
 import BoxEdge from './BoxEdge';
 import { firstName } from './ChatView';
 import DmChat from './DmChat';
+import NewChatBox from './NewChatBox';
 import TaskChat from './TaskChat';
 import ThemeToggle from './ThemeToggle';
 
@@ -49,6 +51,8 @@ interface Props {
   onPickDm: (chat: DmChatInfo) => void;
   /** "New chat": opens your chat with this person (a new one if you have none). Throws why it couldn't. */
   onStartDm: (personId: string) => Promise<void>;
+  /** The teams you own ("Invite someone" in New chat). */
+  ownedTeams: Team[];
   /** Closes the open chat (the ← in its header, or Esc). */
   onCloseChat: () => void;
   /** What that ← says. */
@@ -140,7 +144,7 @@ function LastMessage({ who, text, file }: { who: string | null; text: string; fi
  * or the open chat fills the screen.
  */
 export default function ChatPage(props: Props) {
-  const { open, tasks, where, showTeam, dms, dmError, user, onPickTask, onPickDm, onStartDm, onCloseChat, closeChatLabel, onLeave, leaveLabel } = props;
+  const { open, tasks, where, showTeam, dms, dmError, user, onPickTask, onPickDm, onStartDm, ownedTeams, onCloseChat, closeChatLabel, onLeave, leaveLabel } = props;
   const openKind: Tab | null = open?.kind === 'dm' ? 'people' : open?.kind === 'task' ? 'tasks' : null;
   const [tab, setTab] = useState<Tab>(openKind ?? 'people');
   // Another chat opened (from a notification, a card…): show its tab.
@@ -149,7 +153,13 @@ export default function ChatPage(props: Props) {
     setTabFor(openKind);
     if (openKind) setTab(openKind);
   }
-  const [picking, setPicking] = useState(false); // "New chat"
+  // "New chat": a box under the +. Back closes it (next to an open chat, Back closes that chat, and the box with it).
+  const [picking, setPicking] = useState(false);
+  const newChatBtn = useRef<HTMLButtonElement>(null);
+  useBackCloses(NEW_CHAT_STEP, picking && !open, () => {
+    setPicking(false);
+    return true;
+  });
 
   const listRef = useRef<HTMLElement>(null);
   const list = useBoxWidth({
@@ -211,6 +221,7 @@ export default function ChatPage(props: Props) {
   const [searchFor, setSearchFor] = useState(openRow);
   if (openRow !== searchFor) {
     setSearchFor(openRow);
+    setPicking(false);
     if (openRow && typed.length && (thin || ![...foundTasks, ...shownDmRows].some((r) => r.id === openRow))) setQuery('');
   }
   const canSearch = words.length > 0 || query !== '' || dmRows.length > SEARCH_FROM || taskRows.length > SEARCH_FROM;
@@ -263,9 +274,11 @@ export default function ChatPage(props: Props) {
           </div>
           {dmService && (
             <button
+              ref={newChatBtn}
               type="button"
               className={`icon-btn chat-new-btn ${picking ? 'active' : ''}`}
-              onClick={() => setPicking((v) => !v)}
+              onClick={() => setPicking(true)}
+              aria-haspopup="dialog"
               aria-expanded={picking}
               aria-label="New chat"
               title="New chat with someone in your teams"
@@ -275,236 +288,239 @@ export default function ChatPage(props: Props) {
           )}
         </header>
 
-        {picking ? (
-          <NewChat
-            onCancel={() => setPicking(false)}
-            onPick={async (person) => {
-              await onStartDm(person.id);
-              setPicking(false);
-              setTab('people');
-            }}
-          />
-        ) : (
-          <>
-            <div className={`segmented chat-tabs ${tab === 'tasks' ? 'on-tasks' : ''}`} role="tablist" aria-label="Which chats">
-              <button
-                type="button"
-                role="tab"
-                id="chat-tab-people"
-                aria-selected={tab === 'people'}
-                aria-controls="chat-tab-panel"
-                className={tab === 'people' ? 'active' : ''}
-                onClick={() => setTab('people')}
-              >
-                People
-                <Count n={peopleNew} unread={peopleUnread} ready={dms !== null} className="chat-tab-count" />
+        <div className={`segmented chat-tabs ${tab === 'tasks' ? 'on-tasks' : ''}`} role="tablist" aria-label="Which chats">
+          <button
+            type="button"
+            role="tab"
+            id="chat-tab-people"
+            aria-selected={tab === 'people'}
+            aria-controls="chat-tab-panel"
+            className={tab === 'people' ? 'active' : ''}
+            onClick={() => setTab('people')}
+          >
+            People
+            <Count n={peopleNew} unread={peopleUnread} ready={dms !== null} className="chat-tab-count" />
+          </button>
+          <button
+            type="button"
+            role="tab"
+            id="chat-tab-tasks"
+            aria-selected={tab === 'tasks'}
+            aria-controls="chat-tab-panel"
+            className={tab === 'tasks' ? 'active' : ''}
+            onClick={() => setTab('tasks')}
+          >
+            Tasks
+            <Count n={tasksNew} unread={tasksUnread} ready={tasks.length > 0} className="chat-tab-count" />
+          </button>
+        </div>
+        {canSearch && (
+          <label className="search chat-search">
+            <Search size={16} />
+            <input
+              placeholder={tab === 'people' ? 'Search people' : 'Search tasks, people or teams'}
+              aria-label="Search chats"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                // Esc empties it (not the chat page's own Esc, which leaves the page).
+                if (e.key !== 'Escape' || !query) return;
+                e.stopPropagation();
+                setQuery('');
+              }}
+            />
+            {query && (
+              <button type="button" className="search-clear" onClick={() => setQuery('')} aria-label="Clear search" title="Clear search (Esc)">
+                <X size={13} strokeWidth={2.5} />
               </button>
-              <button
-                type="button"
-                role="tab"
-                id="chat-tab-tasks"
-                aria-selected={tab === 'tasks'}
-                aria-controls="chat-tab-panel"
-                className={tab === 'tasks' ? 'active' : ''}
-                onClick={() => setTab('tasks')}
-              >
-                Tasks
-                <Count n={tasksNew} unread={tasksUnread} ready={tasks.length > 0} className="chat-tab-count" />
-              </button>
-            </div>
-            {canSearch && (
-              <label className="search chat-search">
-                <Search size={16} />
-                <input
-                  placeholder={tab === 'people' ? 'Search people' : 'Search tasks, people or teams'}
-                  aria-label="Search chats"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  onKeyDown={(e) => {
-                    // Esc empties it (not the chat page's own Esc, which leaves the page).
-                    if (e.key !== 'Escape' || !query) return;
-                    e.stopPropagation();
-                    setQuery('');
-                  }}
-                />
-                {query && (
-                  <button type="button" className="search-clear" onClick={() => setQuery('')} aria-label="Clear search" title="Clear search (Esc)">
-                    <X size={13} strokeWidth={2.5} />
-                  </button>
-                )}
-              </label>
             )}
-            <div id="chat-tab-panel" role="tabpanel" aria-labelledby={`chat-tab-${tab}`} className="chat-tab-panel">
-              {tab === 'people' ? (
-                dms === null && !dmError ? (
-                  <div className="center"><div className="spinner" /></div>
+          </label>
+        )}
+        <div id="chat-tab-panel" role="tabpanel" aria-labelledby={`chat-tab-${tab}`} className="chat-tab-panel">
+          {tab === 'people' ? (
+            dms === null && !dmError ? (
+              <div className="center"><div className="spinner" /></div>
+            ) : (
+              <>
+                {dmError && <p className="form-error chat-list-error">{dmError}</p>}
+                {dmRows.length === 0 && !dmError ? (
+                  <div className="chat-list-empty">
+                    <MessageCircle size={30} strokeWidth={1.5} />
+                    <p>No chats with people yet.</p>
+                    <p className="muted">Chat with anyone in your teams: only the two of you can read it.</p>
+                    <button type="button" className="btn btn-ghost btn-sm" onClick={() => setPicking(true)}>
+                      <Plus size={15} />
+                      <span>New chat</span>
+                    </button>
+                  </div>
+                ) : shownDmRows.length === 0 && words.length > 0 ? (
+                  nothingFound
                 ) : (
-                  <>
-                    {dmError && <p className="form-error chat-list-error">{dmError}</p>}
-                    {dmRows.length === 0 && !dmError ? (
-                      <div className="chat-list-empty">
-                        <MessageCircle size={30} strokeWidth={1.5} />
-                        <p>No chats with people yet.</p>
-                        <p className="muted">Chat with anyone in your teams: only the two of you can read it.</p>
-                        <button type="button" className="btn btn-ghost btn-sm" onClick={() => setPicking(true)}>
-                          <Plus size={15} />
-                          <span>New chat</span>
-                        </button>
-                      </div>
-                    ) : shownDmRows.length === 0 && words.length > 0 ? (
-                      nothingFound
-                    ) : (
-                      <Rows view={words.join(' ')}>
-                        {shownDmRows.map((c) => {
-                          const active = c.id === openDm?.id;
-                          const unread = active ? 0 : c.unread;
-                          const last = c.last;
-                          const mine = last?.senderId === user.id;
-                          const isOnline = Boolean(c.otherId && online.has(c.otherId));
-                          return (
-                            <li key={c.id}>
-                              <button
-                                ref={active ? activeRef : undefined}
-                                type="button"
-                                className={`chat-row person ${active ? 'active' : ''} ${unread ? 'unread' : ''}`}
-                                onClick={() => !active && onPickDm(c)}
-                                aria-current={active ? 'true' : undefined}
-                                title={c.teams ? `${c.otherName} · ${c.teams}` : c.otherName}
-                              >
-                                <span className="avatar-wrap">
-                                  <Avatar name={c.otherName} />
-                                  {isOnline && <span className="online-dot" aria-label="Online" />}
+                  <Rows view={words.join(' ')}>
+                    {shownDmRows.map((c) => {
+                      const active = c.id === openDm?.id;
+                      const unread = active ? 0 : c.unread;
+                      const last = c.last;
+                      const mine = last?.senderId === user.id;
+                      const isOnline = Boolean(c.otherId && online.has(c.otherId));
+                      return (
+                        <li key={c.id}>
+                          <button
+                            ref={active ? activeRef : undefined}
+                            type="button"
+                            className={`chat-row person ${active ? 'active' : ''} ${unread ? 'unread' : ''}`}
+                            onClick={() => !active && onPickDm(c)}
+                            aria-current={active ? 'true' : undefined}
+                            title={c.teams ? `${c.otherName} · ${c.teams}` : c.otherName}
+                          >
+                            <span className="avatar-wrap">
+                              <Avatar name={c.otherName} />
+                              {isOnline && <span className="online-dot" aria-label="Online" />}
+                            </span>
+                            <span className="chat-row-text">
+                              <span className="chat-row-title">
+                                <span>{c.otherName}</span>
+                              </span>
+                              {last && last.kind !== 'deleted' ? (
+                                // (No name on theirs: it's the row's own.)
+                                <LastMessage who={mine ? 'You' : null} text={last.body} file={last.kind === 'file'} />
+                              ) : (
+                                <span className="chat-row-last none">
+                                  {!last ? 'No messages yet' : mine ? 'You deleted a message' : 'A message was deleted'}
                                 </span>
-                                <span className="chat-row-text">
-                                  <span className="chat-row-title">
-                                    <span>{c.otherName}</span>
-                                  </span>
-                                  {last && last.kind !== 'deleted' ? (
-                                    // (No name on theirs: it's the row's own.)
-                                    <LastMessage who={mine ? 'You' : null} text={last.body} file={last.kind === 'file'} />
-                                  ) : (
-                                    <span className="chat-row-last none">
-                                      {!last ? 'No messages yet' : mine ? 'You deleted a message' : 'A message was deleted'}
-                                    </span>
-                                  )}
-                                </span>
-                                <span className="chat-row-meta">
-                                  {last && <time dateTime={last.at}>{whenLabel(last.at)}</time>}
-                                  <Count n={unread} unread={c.unread} />
-                                </span>
-                              </button>
-                            </li>
-                          );
-                        })}
-                      </Rows>
-                    )}
-                  </>
-                )
-              ) : taskRows.length === 0 ? (
+                              )}
+                            </span>
+                            <span className="chat-row-meta">
+                              {last && <time dateTime={last.at}>{whenLabel(last.at)}</time>}
+                              <Count n={unread} unread={c.unread} />
+                            </span>
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </Rows>
+                )}
+              </>
+            )
+          ) : taskRows.length === 0 ? (
+            <div className="chat-list-empty">
+              <MessageCircle size={30} strokeWidth={1.5} />
+              <p>No task chats here.</p>
+              <p className="muted">Every task given in a team has a chat: press 💬 on its card.</p>
+            </div>
+          ) : (
+            <>
+              <div className="segmented chat-prio-filter" role="group" aria-label="Show the chats of one priority">
+                {(['all', 'high', 'medium', 'low'] as const).map((k) => (
+                  <button
+                    key={k}
+                    type="button"
+                    className={prio === k ? `active ${k === 'all' ? '' : `priority-${k}`}` : ''}
+                    aria-pressed={prio === k}
+                    disabled={k !== 'all' && prio !== k && prioCounts[k] === 0}
+                    onClick={() => setPrio(k)}
+                    title={k === 'all' ? 'Every task chat' : `Only the ${PRIORITY_LABELS[k]} priority tasks`}
+                  >
+                    {k === 'all' ? 'All' : PRIORITY_LABELS[k]} <span className="chat-prio-n">{prioCounts[k]}</span>
+                  </button>
+                ))}
+              </div>
+              {foundTasks.length === 0 && words.length > 0 ? (
+                nothingFound
+              ) : shownTaskRows.length === 0 ? (
                 <div className="chat-list-empty">
-                  <MessageCircle size={30} strokeWidth={1.5} />
-                  <p>No task chats here.</p>
-                  <p className="muted">Every task given in a team has a chat: press 💬 on its card.</p>
+                  <Flag size={28} strokeWidth={1.5} />
+                  <p>No {prio === 'all' ? '' : `${PRIORITY_LABELS[prio]} priority `}chats here.</p>
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => setPrio('all')}>
+                    Show all
+                  </button>
                 </div>
               ) : (
-                <>
-                  <div className="segmented chat-prio-filter" role="group" aria-label="Show the chats of one priority">
-                    {(['all', 'high', 'medium', 'low'] as const).map((k) => (
-                      <button
-                        key={k}
-                        type="button"
-                        className={prio === k ? `active ${k === 'all' ? '' : `priority-${k}`}` : ''}
-                        aria-pressed={prio === k}
-                        disabled={k !== 'all' && prio !== k && prioCounts[k] === 0}
-                        onClick={() => setPrio(k)}
-                        title={k === 'all' ? 'Every task chat' : `Only the ${PRIORITY_LABELS[k]} priority tasks`}
-                      >
-                        {k === 'all' ? 'All' : PRIORITY_LABELS[k]} <span className="chat-prio-n">{prioCounts[k]}</span>
-                      </button>
-                    ))}
-                  </div>
-                  {foundTasks.length === 0 && words.length > 0 ? (
-                    nothingFound
-                  ) : shownTaskRows.length === 0 ? (
-                    <div className="chat-list-empty">
-                      <Flag size={28} strokeWidth={1.5} />
-                      <p>No {prio === 'all' ? '' : `${PRIORITY_LABELS[prio]} priority `}chats here.</p>
-                      <button type="button" className="btn btn-ghost btn-sm" onClick={() => setPrio('all')}>
-                        Show all
-                      </button>
-                    </div>
-                  ) : (
-                    <Rows view={[where, prio, ...words].join(' ')}>
-                      {shownTaskRows.map((t) => {
-                        const active = t.id === openTask?.id;
-                        const other = chatPartner(t, user.id).name;
-                        const last = t.chatLast;
-                        const unread = active ? 0 : t.chatUnread;
-                        // With a filter on, the filter already says which priority.
-                        const tag = prio === 'all' && (
-                          <span className={`badge priority-${t.priority} chat-row-prio`}>
-                            <Flag size={11} strokeWidth={2.4} />
-                            {PRIORITY_LABELS[t.priority]}
-                          </span>
-                        );
-                        return (
-                          <li key={t.id}>
-                            <button
-                              ref={active ? activeRef : undefined}
-                              type="button"
-                              className={`chat-row prio-${t.priority} ${active ? 'active' : ''} ${unread ? 'unread' : ''}`}
-                              onClick={() => !active && onPickTask(t)}
-                              aria-current={active ? 'true' : undefined}
-                              title={`${t.title} · ${other}${showTeam ? ` · ${t.teamName}` : ''} · ${PRIORITY_LABELS[t.priority]} priority`}
-                            >
-                              <Avatar name={other} />
-                              {/* The time is on the name's line, the number and the priority tag on the message's: the name
-                                  gets the whole width (next to the name, the number cut it short). */}
-                              <span className="chat-row-text">
-                                <span className="chat-row-line">
-                                  <span className="chat-row-title">
-                                    {t.status === 'done' && <CircleCheck size={14} className="chat-row-done" aria-label="Done" />}
-                                    <span>{t.title}</span>
-                                  </span>
-                                  {last && (
-                                    <span className="chat-row-meta">
-                                      <time dateTime={last.at}>{whenLabel(last.at)}</time>
-                                    </span>
-                                  )}
-                                </span>
-                                <span className="chat-row-line">
-                                  {last?.kind === 'deleted' ? (
-                                    <span className="chat-row-last none">
-                                      {last.senderId === user.id ? 'You deleted a message' : 'A message was deleted'}
-                                    </span>
-                                  ) : last ? (
-                                    <LastMessage who={last.senderId === user.id ? 'You' : firstName(last.senderName)} text={last.body} file={last.kind === 'file'} />
-                                  ) : (
-                                    // (undefined: the database is older than the chat page, so there's no newest message to show.)
-                                    <span className={`chat-row-last ${last === null ? 'none' : ''}`}>{last === null ? 'No messages yet' : other}</span>
-                                  )}
-                                  <Count n={unread} unread={t.chatUnread} />
-                                  {!showTeam && tag}
-                                </span>
-                                {showTeam && (
-                                  <span className="chat-row-line">
-                                    <span className="chat-row-team">
-                                      <UsersRound size={12} aria-hidden="true" />
-                                      <span>{t.teamName}</span>
-                                    </span>
-                                    {tag}
-                                  </span>
-                                )}
+                <Rows view={[where, prio, ...words].join(' ')}>
+                  {shownTaskRows.map((t) => {
+                    const active = t.id === openTask?.id;
+                    const other = chatPartner(t, user.id).name;
+                    const last = t.chatLast;
+                    const unread = active ? 0 : t.chatUnread;
+                    // With a filter on, the filter already says which priority.
+                    const tag = prio === 'all' && (
+                      <span className={`badge priority-${t.priority} chat-row-prio`}>
+                        <Flag size={11} strokeWidth={2.4} />
+                        {PRIORITY_LABELS[t.priority]}
+                      </span>
+                    );
+                    return (
+                      <li key={t.id}>
+                        <button
+                          ref={active ? activeRef : undefined}
+                          type="button"
+                          className={`chat-row prio-${t.priority} ${active ? 'active' : ''} ${unread ? 'unread' : ''}`}
+                          onClick={() => !active && onPickTask(t)}
+                          aria-current={active ? 'true' : undefined}
+                          title={`${t.title} · ${other}${showTeam ? ` · ${t.teamName}` : ''} · ${PRIORITY_LABELS[t.priority]} priority`}
+                        >
+                          <Avatar name={other} />
+                          {/* The time is on the name's line, the number and the priority tag on the message's: the name
+                              gets the whole width (next to the name, the number cut it short). */}
+                          <span className="chat-row-text">
+                            <span className="chat-row-line">
+                              <span className="chat-row-title">
+                                {t.status === 'done' && <CircleCheck size={14} className="chat-row-done" aria-label="Done" />}
+                                <span>{t.title}</span>
                               </span>
-                            </button>
-                          </li>
-                        );
-                      })}
-                    </Rows>
-                  )}
-                </>
+                              {last && (
+                                <span className="chat-row-meta">
+                                  <time dateTime={last.at}>{whenLabel(last.at)}</time>
+                                </span>
+                              )}
+                            </span>
+                            <span className="chat-row-line">
+                              {last?.kind === 'deleted' ? (
+                                <span className="chat-row-last none">
+                                  {last.senderId === user.id ? 'You deleted a message' : 'A message was deleted'}
+                                </span>
+                              ) : last ? (
+                                <LastMessage who={last.senderId === user.id ? 'You' : firstName(last.senderName)} text={last.body} file={last.kind === 'file'} />
+                              ) : (
+                                // (undefined: the database is older than the chat page, so there's no newest message to show.)
+                                <span className={`chat-row-last ${last === null ? 'none' : ''}`}>{last === null ? 'No messages yet' : other}</span>
+                              )}
+                              <Count n={unread} unread={t.chatUnread} />
+                              {!showTeam && tag}
+                            </span>
+                            {showTeam && (
+                              <span className="chat-row-line">
+                                <span className="chat-row-team">
+                                  <UsersRound size={12} aria-hidden="true" />
+                                  <span>{t.teamName}</span>
+                                </span>
+                                {tag}
+                              </span>
+                            )}
+                          </span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </Rows>
               )}
-            </div>
+            </>
+          )}
+        </div>
+        {picking && (
+          <>
+            <div className="chat-list-dim" />
+            <NewChatBox
+              button={newChatBtn}
+              ownedTeams={ownedTeams}
+              onPick={async (person) => {
+                await onStartDm(person.id);
+                setPicking(false);
+                setTab('people');
+              }}
+              onClose={() => setPicking(false)}
+              replace={!open}
+            />
           </>
         )}
       </aside>
@@ -550,103 +566,6 @@ export default function ChatPage(props: Props) {
           <MessageCircle size={42} strokeWidth={1.4} />
           <p>Pick a chat, or press + to start one with someone in your teams.</p>
         </section>
-      )}
-    </div>
-  );
-}
-
-/** "New chat": everyone in a team with you, to pick from (with a search box once there are a few). */
-function NewChat({ onPick, onCancel }: { onPick: (person: DmPerson) => Promise<void>; onCancel: () => void }) {
-  const [people, setPeople] = useState<DmPerson[] | null>(null);
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState<string | null>(null);
-  const [query, setQuery] = useState('');
-  const searchRef = useRef<HTMLInputElement>(null);
-  const boxRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    let live = true;
-    dmService!.people().then(
-      (list) => live && setPeople(list),
-      (err: unknown) => {
-        if (!live) return;
-        setError(err instanceof Error ? err.message : 'Couldn’t load the people in your teams.');
-        setPeople([]);
-      },
-    );
-    return () => {
-      live = false;
-    };
-  }, []);
-
-  // The keyboard lands in the search box, or on the first person.
-  useEffect(() => {
-    if (!people) return;
-    const search = searchRef.current?.offsetParent ? searchRef.current : null; // (not in the thin list)
-    (search ?? boxRef.current?.querySelector<HTMLButtonElement>('.chat-row'))?.focus({ preventScroll: true });
-  }, [people]);
-
-  async function pick(person: DmPerson) {
-    setBusy(person.id);
-    setError('');
-    try {
-      await onPick(person);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'The chat couldn’t be opened.');
-      setBusy(null);
-    }
-  }
-
-  // Esc closes this list (not the chat behind it).
-  const onKeyDown = (e: KeyboardEvent) => {
-    if (e.key !== 'Escape') return;
-    e.stopPropagation();
-    onCancel();
-  };
-
-  const q = query.trim().toLowerCase();
-  const shown = (people ?? []).filter((p) => !q || p.name.toLowerCase().includes(q) || p.teams.toLowerCase().includes(q));
-  return (
-    <div className="chat-new" ref={boxRef} onKeyDown={onKeyDown}>
-      <div className="chat-new-head">
-        <h3>New chat</h3>
-        <button type="button" className="icon-btn" onClick={onCancel} aria-label="Close New chat" title="Close (Esc)">
-          <X size={18} />
-        </button>
-      </div>
-      {people && people.length > 5 && (
-        <label className="search chat-new-search">
-          <Search size={16} />
-          <input ref={searchRef} placeholder="Search people" aria-label="Search people" value={query} onChange={(e) => setQuery(e.target.value)} />
-        </label>
-      )}
-      {error && <p className="form-error chat-list-error">{error}</p>}
-      {people === null ? (
-        <div className="center"><div className="spinner" /></div>
-      ) : people.length === 0 && !error ? (
-        <div className="chat-list-empty">
-          <MessageCircle size={30} strokeWidth={1.5} />
-          <p>Nobody to chat with yet.</p>
-          <p className="muted">You can chat with anyone in a team with you. Invite friends to a team, then come back here.</p>
-        </div>
-      ) : (
-        <ul className="chat-list-items" aria-label="People in your teams">
-          {shown.map((p) => (
-            <li key={p.id}>
-              <button type="button" className="chat-row" onClick={() => void pick(p)} disabled={busy !== null} title={`Chat with ${p.name}`}>
-                <Avatar name={p.name} />
-                <span className="chat-row-text">
-                  <span className="chat-row-title">
-                    <span>{p.name}</span>
-                  </span>
-                  <span className="chat-row-last">{p.teams}</span>
-                </span>
-                {busy === p.id && <span className="btn-spinner" />}
-              </button>
-            </li>
-          ))}
-          {q && shown.length === 0 && <li className="chat-new-none">Nobody called “{query.trim()}” in your teams.</li>}
-        </ul>
       )}
     </div>
   );

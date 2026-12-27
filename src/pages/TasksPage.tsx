@@ -35,7 +35,7 @@ import { useNow } from '../hooks/useNow';
 import { useReminders } from '../hooks/useReminders';
 import { useScrollLock } from '../hooks/useScrollLock';
 import { useAnnounceOnline } from '../hooks/usePresence';
-import { FILES_STEP, useBackCloses } from '../hooks/useBackCloses';
+import { FILES_STEP, NEW_CHAT_STEP, useBackCloses } from '../hooks/useBackCloses';
 import { useBoxWidth } from '../hooks/useBoxWidth';
 import { useChatDeletes } from '../hooks/useChatDeletes';
 import { useListMotion, type ListChange, type PrepareMove } from '../hooks/useListMotion';
@@ -266,8 +266,10 @@ export default function TasksPage({ user }: { user: User }) {
     // From the list on the chat page: swap chats in place, so Back still goes straight back to the tasks.
     const switching = Boolean(chatTaskId || dmId);
     const state: ChatState = switching ? { ...(location.state as ChatState | null), [FILES_STEP]: undefined } : { chatOpened: true, overList: chatsPage };
+    // Picked in the New chat box: that's a step in the history too, and the chat takes its place.
+    const overBox = Boolean((window.history.state as { usr?: Record<string, unknown> | null } | null)?.usr?.[NEW_CHAT_STEP]);
     setDmNotice('');
-    setSearchParams({ [param]: id }, { replace: switching, state });
+    setSearchParams({ [param]: id }, { replace: switching || overBox, state });
   };
   const openChat = (task: TeamTask) => openChatParam('chat', task.id);
   const openDm = (chatId: string) => openChatParam('dm', chatId);
@@ -1488,6 +1490,7 @@ export default function TasksPage({ user }: { user: User }) {
           onPickTask={openChat}
           onPickDm={(c) => openDm(c.id)}
           onStartDm={chatWith}
+          ownedTeams={ownedTeams}
           onCloseChat={closeChat}
           closeChatLabel={chatsPage ? 'Back to the chats' : 'Back to the tasks'}
           onLeave={leaveChatPage}

@@ -22,6 +22,8 @@ export function useCloseRef(closeRef: CloseRef | undefined, requestClose: () => 
 
 /** The mark of the step a chat's Files panel adds on phones (the page counts it when it closes the chat). */
 export const FILES_STEP = 'chatFiles';
+/** The mark of the step the New chat box adds (the chat you pick in it takes that step's place). */
+export const NEW_CHAT_STEP = 'newChat';
 
 type Marks = Record<string, unknown> | null;
 /** We asked for our step, and it hasn't landed yet. */

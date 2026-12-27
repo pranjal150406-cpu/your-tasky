@@ -1967,7 +1967,7 @@ html:not(.reveal-shrink)::view-transition-new(root) {
 
 /* The card a notification points at: it glows in the accent colour, twice, then fades back to how it was
    (no 100% step, so it ends on the card's own look: overdue, waiting for a check, done…). */
-.task.flash {
+:is(.task, .invite-card).flash {
   animation: task-flash 2.4s ease-out;
 }
 @keyframes task-flash {
@@ -1986,7 +1986,7 @@ html:not(.reveal-shrink)::view-transition-new(root) {
 }
 @media (prefers-reduced-motion: reduce) {
   /* No pulsing: a steady outline while it's pointed at. */
-  .task.flash {
+  :is(.task, .invite-card).flash {
     animation: none;
     border-color: var(--accent);
     box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 30%, transparent), var(--shadow);
@@ -4335,11 +4335,17 @@ kbd {
 
 /* The list of chats: the tasks of the page the chat was opened from, newest message first. */
 .chat-list {
+  position: relative;
   display: none;
   flex-direction: column;
   width: 320px;
   flex-shrink: 0;
   container: chat-list / inline-size; /* what's in it adapts to its width ("The list made thin") */
+  background: var(--surface);
+}
+/* Its colours, and those of the New chat box over it. */
+.chat-list,
+.new-chat {
   --text-muted: #45616b; /* a bit darker than the page's, to read well on the priority colours */
   --accent: #096b87;
   --red-text: #a8193a;
@@ -4348,11 +4354,10 @@ kbd {
   --teal-text: #08635c;
   --teal-soft: #cfeeea;
   --chat-card: var(--surface); /* the card's colour, behind a row on its way up (hooks/useRowMotion.ts) */
-  background: var(--surface);
   color: var(--text);
 }
 /* Dark mode: a blue card, lighter than the chat next to it. */
-[data-theme='dark'] .chat-list {
+[data-theme='dark'] :is(.chat-list, .new-chat) {
   --surface: #12303e; /* the tab you're on, the search box */
   --surface-2: rgba(255, 255, 255, 0.11);
   --text: #f4fbfd;
@@ -4373,8 +4378,10 @@ kbd {
   --teal-soft: rgba(79, 209, 197, 0.18);
   --green-text: #7ff0bb;
   --chat-card: #1a4060;
-  background: linear-gradient(180deg, #17465a, #1b3a63);
   color: var(--text);
+}
+[data-theme='dark'] .chat-list {
+  background: linear-gradient(180deg, #17465a, #1b3a63);
 }
 /* Room for both: two cards with a gap around them. (On phones, the list or the chat fills the screen.) */
 @container (min-width: 760px) {
@@ -6452,7 +6459,7 @@ button.notif-item:hover .notif-check {
 .chat-list .icon-btn {
   color: var(--text);
 }
-.chat-list .online-dot {
+:is(.chat-list, .new-chat) .online-dot {
   box-shadow: 0 0 0 2px var(--surface); /* a gap in the card's colour */
 }
 [data-theme='dark'] .chat-list .chat-row:not(.active) .online-dot {
@@ -6503,8 +6510,7 @@ button.notif-item:hover .notif-check {
   font-weight: 700;
   line-height: 17px;
 }
-.chat-tab-panel,
-.chat-new {
+.chat-tab-panel {
   flex: 1;
   min-height: 0;
   display: flex;
@@ -6512,12 +6518,6 @@ button.notif-item:hover .notif-check {
 }
 .chat-row .avatar-wrap {
   flex-shrink: 0;
-}
-.chat-row:disabled {
-  cursor: wait;
-}
-.chat-row:disabled:not(:has(.btn-spinner)) {
-  opacity: 0.6;
 }
 .chat-list-error {
   margin: 10px 12px 0;
@@ -6748,36 +6748,186 @@ button.notif-item:hover .notif-check {
   opacity: 0.75;
 }
 
-/* "New chat": the people in your teams. */
-.chat-new-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 10px 10px 2px 16px;
-}
-.chat-new-head h3 {
-  margin: 0;
-  font-size: 14px;
-}
-.chat-search {
+.chat-search,
+.new-chat-search {
   flex: 0 0 auto;
   min-width: 0;
   margin: 8px 10px 0;
 }
-.chat-search input {
+:is(.chat-search, .new-chat-search) input {
   min-width: 0;
   height: 34px;
   font-size: 13px;
 }
-.chat-new-search {
-  flex-shrink: 0;
-  margin: 6px 10px 0;
+
+/* "New chat": the people in your teams, in a small box under the + (NewChatBox.tsx; picked by the user from pictures,
+   27 Dec 2026). The list behind it is dimmed. The clear sheet takes a press outside. */
+.chat-list-dim {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  border-radius: inherit;
+  background: rgba(10, 35, 45, 0.3);
+  animation: new-chat-dim 0.16s ease;
 }
-.chat-new-none {
-  padding: 16px 10px;
+.new-chat-sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 48;
+}
+.new-chat {
+  position: fixed;
+  display: flex;
+  flex-direction: column;
+  width: min(270px, calc(100vw - 16px));
+  padding: 12px 6px 7px;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: var(--surface);
+  box-shadow: 0 18px 44px -10px rgba(0, 0, 0, 0.5);
+  outline: none;
+  transform-origin: var(--arrow) -8px; /* it grows out of the + */
+  animation: new-chat-in 0.16s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+[data-theme='dark'] .new-chat {
+  --surface: #17465a;
+}
+/* The small arrow to the +. */
+.new-chat::before {
+  content: '';
+  position: absolute;
+  top: -7px;
+  left: calc(var(--arrow) - 7.5px);
+  width: 13px;
+  height: 13px;
+  border: 1px solid var(--border);
+  border-width: 1px 0 0 1px;
+  border-top-left-radius: 3px;
+  background: inherit;
+  transform: rotate(45deg);
+}
+.new-chat h3 {
+  margin: 0 11px 4px;
+  font-size: 14px;
+}
+.new-chat-search {
+  margin: 4px 6px 6px;
+  background: var(--surface-2);
+}
+.new-chat .form-error {
+  margin: 4px 6px 6px;
+}
+.new-chat .center {
+  min-height: 108px; /* two people's room */
+}
+.new-chat ul {
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+}
+.new-chat-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 14px;
+  background: none;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+.new-chat-row:not(:disabled):hover {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  text-decoration: none;
+}
+.new-chat-row:focus-visible {
+  outline-offset: -2px; /* (inside: the list would cut it off) */
+}
+.new-chat-row:disabled {
+  cursor: wait;
+}
+.new-chat-row:disabled:not(:has(.btn-spinner)) {
+  opacity: 0.6;
+}
+.new-chat .avatar {
+  width: 38px;
+  height: 38px;
+}
+.new-chat-who {
+  flex: 1;
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+.new-chat-who b,
+.new-chat-who small span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.new-chat-who b {
+  font-size: 14px;
+  font-weight: 600;
+}
+.new-chat-who small {
+  display: flex;
+  color: var(--text-muted);
+  font-size: 12.5px;
+  white-space: pre;
+}
+.new-chat-none {
+  padding: 14px 12px 16px;
   color: var(--text-muted);
   font-size: 13px;
-  text-align: center;
+  line-height: 1.45;
+}
+/* "Invite someone" (with several teams of your own: then which one). */
+.new-chat-invite {
+  flex-shrink: 0;
+  max-height: 210px;
+  overflow-y: auto;
+}
+.new-chat-invite::before {
+  content: '';
+  display: block;
+  height: 1px;
+  margin: 7px 6px 6px;
+  background: var(--border);
+}
+.new-chat-invite .new-chat-row {
+  min-height: 42px;
+  color: var(--accent);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.new-chat-invite .new-chat-row > :first-child {
+  flex: none;
+  width: 38px; /* under the people's pictures */
+}
+.new-chat-invite .new-chat-row > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.new-chat .team-dot {
+  height: 26px;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+@keyframes new-chat-dim {
+  from { opacity: 0; }
+}
+@keyframes new-chat-in {
+  from { opacity: 0; transform: scale(0.94); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .chat-list-dim,
+  .new-chat { animation: none; }
 }
 
 /* ───────── Edges to drag (BoxEdge.tsx; asked by the user 27 Dec 2026) ─────────
@@ -6874,7 +7024,6 @@ button.notif-item:hover .notif-check {
   }
   .chat-list-title,
   .chat-search,
-  .chat-new-search,
   .chat-prio-filter,
   .chat-row-last,
   .chat-row-said,
@@ -6949,13 +7098,6 @@ button.notif-item:hover .notif-check {
     position: absolute;
     top: -43px;
     right: calc(50% - 26px);
-  }
-  .chat-new-head {
-    flex-direction: column-reverse;
-    padding: 6px 4px 0;
-  }
-  .chat-new-head h3 {
-    font-size: 12px;
   }
   .chat-list-empty {
     padding: 20px 8px;

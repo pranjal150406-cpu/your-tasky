@@ -1,6 +1,6 @@
 import { ArrowRight, Check, Copy, Crown, Link2, LogOut, MessageCircle, Pencil, RefreshCw, Share2, Trash2, X } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useBackCloses } from '../hooks/useBackCloses';
 import { useOnline } from '../hooks/usePresence';
 import { useTeamDetails } from '../hooks/useTeams';
@@ -286,6 +286,15 @@ function InviteCard({
   const [copied, setCopied] = useState(false);
   const [working, setWorking] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+  // From "Invite someone" in New chat: this card comes into view and glows, its button ready to press.
+  const pointedAt = useLocation().hash === '#invite';
+  const cardRef = useRef<HTMLElement>(null);
+  const copyRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!pointedAt) return;
+    cardRef.current?.scrollIntoView({ block: 'center' });
+    copyRef.current?.focus({ preventScroll: true });
+  }, [pointedAt]);
   const copiedTimer = useRef<number>(undefined);
   const canShare = typeof navigator.share === 'function';
 
@@ -337,7 +346,7 @@ function InviteCard({
   }
 
   return (
-    <section className={`team-card invite-card ${invite.enabled ? '' : 'off'}`} aria-labelledby="invite-title">
+    <section ref={cardRef} className={`team-card invite-card ${invite.enabled ? '' : 'off'} ${pointedAt ? 'flash' : ''}`} aria-labelledby="invite-title">
       <h2 id="invite-title" className="team-card-title">
         <Link2 size={17} />
         <span>Invite people</span>
@@ -362,7 +371,7 @@ function InviteCard({
           disabled={!invite.enabled}
           onFocus={(e) => e.currentTarget.select()}
         />
-        <button type="button" className="btn btn-primary" onClick={() => void copy()} disabled={!invite.enabled}>
+        <button ref={copyRef} type="button" className="btn btn-primary" onClick={() => void copy()} disabled={!invite.enabled}>
           {copied ? <Check size={16} /> : <Copy size={16} />}
           <span>{copied ? 'Copied!' : 'Copy link'}</span>
         </button>
