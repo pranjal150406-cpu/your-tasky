@@ -84,6 +84,13 @@ function markDone(card: HTMLElement) {
     });
   }
   card.querySelector('.task-body')?.animate([{ opacity: 1 }, { opacity: 0.6 }], { duration: 360, delay: 160, fill: 'backwards' });
+  // A team task's line of steps runs on from where it was (--at) to "Done" (TaskSteps).
+  const steps = card.querySelector<HTMLElement>('.steps');
+  steps?.animate([{ transform: `scaleX(${Number(steps.style.getPropertyValue('--at')) / 3})` }, { transform: 'scaleX(1)' }], {
+    duration: 260,
+    easing: 'ease-in-out',
+    pseudoElement: '::after',
+  });
 }
 
 /** How a copy goes: a card that's gone slides away; one only folded away sinks; a row that went fades where it was. */

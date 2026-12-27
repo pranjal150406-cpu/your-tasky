@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronUp, ClipboardList, ListFilter, ListX, Search, Trash2, UserRound, X } from 'lucide-react';
+import { ChevronDown, ChevronUp, ClipboardList, ListFilter, ListX, Plus, Search, Trash2, UserRound, X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { CardFlash } from '../hooks/useFlashCard';
 import { useListMotion, type PrepareMove } from '../hooks/useListMotion';
@@ -20,13 +20,14 @@ interface Props {
   /** Your id: you're the owner of the tasks you gave, the member on the ones given to you. */
   userId: string;
   now: Date;
-  title: ReactNode;
+  /** Where the page's heading doesn't say it already (a team's page). */
+  title?: ReactNode;
   /** Shown when there are no tasks at all. */
   empty: ReactNode;
   /** Show which team each task is from. */
   showTeam?: boolean;
-  /** A button next to the title (e.g. "Give a task"). */
-  action?: ReactNode;
+  /** Where you can give a task: opens its window. A card for it ends a short list, or stands in for an empty one. */
+  onGive?: () => void;
   onOpen: (task: TeamTask) => void;
   /** "Show more" or the files on a card: opens the task's window. */
   onDetails: (task: TeamTask) => void;
@@ -52,12 +53,27 @@ interface Props {
   motion?: Set<PrepareMove>;
 }
 
+/** A dashed card that gives a task: after the last one while there are only a few, or where there are none yet. */
+function GiveCard({ first, onGive }: { first?: boolean; onGive: () => void }) {
+  return (
+    <button type="button" className="give-card" data-move="give" onClick={onGive}>
+      <span className="give-card-plus" aria-hidden="true">
+        <Plus size={21} strokeWidth={2.4} />
+      </span>
+      <span>
+        <strong>{first ? 'Give your first task' : 'Give another task'}</strong>
+        <small>Pick a person, say what to do and by when</small>
+      </span>
+    </button>
+  );
+}
+
 /**
- * A card with team tasks: the open ones first (in the order that needs you most), the first 3 and "Show all N
- * tasks", then "Done" folded away. Above them, always: search, and filters for the person, status and priority
- * (like your own tasks page). "Delete all" / "Clear all" next to Done act on the done tasks shown.
+ * Team tasks: the open ones first (in the order that needs you most), the first 3 and "Show all N tasks", then "Done"
+ * folded away. Above them, always: search, and filters for the person, status and priority (like your own tasks page).
+ * "Delete all" / "Clear all" next to Done act on the done tasks shown.
  */
-export default function TeamTaskList({ tasks, userId, now, title, empty, showTeam, action, onOpen, onDetails, onChat, chatTaskId, onStatus, onDelete, onDeleteDone, onHideDone, flash, motion }: Props) {
+export default function TeamTaskList({ tasks, userId, now, title, empty, showTeam, onGive, onOpen, onDetails, onChat, chatTaskId, onStatus, onDelete, onDeleteDone, onHideDone, flash, motion }: Props) {
   const [showDone, setShowDone] = useState(false);
   const [showAll, setShowAll] = useState(false);
   const [search, setSearch] = useState('');
@@ -168,22 +184,25 @@ export default function TeamTaskList({ tasks, userId, now, title, empty, showTea
   );
 
   return (
-    <section className="team-card team-tasks" aria-label="Tasks">
-      <div className="people-head">
+    <section className="team-tasks" aria-label="Tasks">
+      {title && (
         <h2 className="team-card-title">
           {title}
           {tasks && <span className="team-count" title={`${openCount} open`}>{openCount}</span>}
         </h2>
-        {action}
-      </div>
+      )}
 
       {!tasks ? (
         <div className="center"><div className="spinner" /></div>
       ) : tasks.length === 0 ? (
-        <div className="team-tasks-empty">
-          <ClipboardList size={28} strokeWidth={1.5} />
-          <div>{empty}</div>
-        </div>
+        onGive ? (
+          <GiveCard first onGive={onGive} />
+        ) : (
+          <div className="team-tasks-empty">
+            <ClipboardList size={28} strokeWidth={1.5} />
+            <div>{empty}</div>
+          </div>
+        )
       ) : (
         <>
           {/* Like your own tasks page: on small screens the filters shrink to icons, and hide while you search. */}
@@ -268,6 +287,7 @@ export default function TeamTaskList({ tasks, userId, now, title, empty, showTea
             ) : (
               <p className="team-empty-note" data-move="all-done">All done. Nothing open right now.</p>
             )}
+            {onGive && !filtersOn && open.length < SHOW_FIRST && <GiveCard onGive={onGive} />}
             {done.length > 0 && (
               <>
                 <div className="done-head" data-move="done-head">

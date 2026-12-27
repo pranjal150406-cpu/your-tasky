@@ -3,9 +3,10 @@ import { PRIORITY_LABELS } from '../constants';
 import { useFlashCard } from '../hooks/useFlashCard';
 import { useUploads } from '../hooks/useTaskFiles';
 import type { TaskStatus, TeamTask } from '../types';
-import { formatDateTime } from '../utils/dates';
-import { dueSoon, isWaiting, stateLabel, teamTaskState } from '../utils/teamTasks';
+import { dueWhen, formatDateTime, timeAgo } from '../utils/dates';
+import { chatPartner, dueSoon, isWaiting, teamTaskState } from '../utils/teamTasks';
 import { initials } from './Avatar';
+import TaskSteps from './TaskSteps';
 import TaskText from './TaskText';
 
 interface Props {
@@ -35,13 +36,13 @@ interface Props {
 /** The first name, for short labels: "Bea Boss" → "Bea". */
 const firstName = (name: string) => name.trim().split(/\s+/)[0] || name;
 
+/** Why the person who does the task can't any more (the owner can give it to someone else). */
+const goneNote = (task: TeamTask) => (!task.assigneeId ? 'account deleted' : !task.assigneeInTeam ? 'left the team' : '');
+
 /** Who does the task, as the owner sees it on the card. */
-function Person({ task }: { task: TeamTask }) {
-  const name = task.assigneeName ?? (task.assigneeId ? 'Someone' : 'Nobody');
-  const note = !task.assigneeId ? 'account deleted' : !task.assigneeInTeam ? 'left the team' : '';
+function Person({ name, note }: { name: string; note: string }) {
   return (
     <span className={`meta person ${note ? 'gone' : ''}`} title={note ? `${name} (${note}): you can give this task to someone else` : `Given to ${name}`}>
-      <span className="avatar avatar-xs" aria-hidden="true">{initials(name) || '?'}</span>
       <span className="person-name">{name}</span>
       {note && <span className="person-note">· {note}</span>}
     </span>
@@ -84,169 +85,188 @@ function FilesMeta({ task, onOpen }: { task: TeamTask; onOpen: () => void }) {
   );
 }
 
-/** A team task's card: the owner sees who does it and checks the work; the member moves it along. */
+/**
+ * A team task's card (the look: picked by the user 27 Dec 2026, "Steps"): the face of the person on the other side, with
+ * a ring in the priority's colour, what to do, and under it how far it is, with the button for the next step. The owner
+ * sees who does it and checks the work; the member moves it along. A done one is small: ticked, without the steps.
+ */
 export default function TeamTaskItem({ task, now, viewer, showTeam = false, onOpen, onDetails, onChat, unread, onStatus, onDelete, onHide, flash = 0 }: Props) {
   const state = teamTaskState(task, now);
   const done = state === 'done';
   const overdue = state === 'overdue';
   const waiting = isWaiting(state);
-  const badge = stateLabel(state, task, viewer);
+  const late = state === 'submitted_late';
   const soon = dueSoon(task, now); // due today: the card glows in its priority's colour; tomorrow: softer (styles.css)
   const ref = useFlashCard<HTMLLIElement>(flash);
+  const owner = viewer === 'owner';
+  const other = owner ? chatPartner(task, task.ownerId).name : task.ownerName;
+  const gone = owner ? goneNote(task) : '';
 
   return (
     <li
       ref={ref}
       data-id={task.id} // (for moving the cards: useListMotion)
-      className={`task team-task ${done ? 'is-done' : ''} ${overdue ? 'is-overdue' : ''} ${waiting && viewer === 'owner' ? 'is-waiting' : ''} ${soon ? `due-${soon}` : ''} ${flash ? 'flash' : ''} priority-edge-${task.priority}`}
+      className={`task team-task ${done ? 'is-done small' : ''} ${overdue ? 'is-overdue' : ''} ${waiting && owner ? 'is-waiting' : ''} ${soon ? `due-${soon}` : ''} ${flash ? 'flash' : ''} priority-edge-${task.priority}`}
     >
-      {viewer === 'owner' ? (
-        <button
-          type="button"
-          className={`check ${done ? 'checked' : ''}`}
-          onClick={() => onStatus(done ? 'in_progress' : 'done')}
-          aria-label={done ? 'Open it again (back to In progress)' : 'Mark as done'}
-          title={done ? 'Open it again (back to In progress)' : 'Mark as done'}
+      <div className="task-top">
+        <div
+          className="task-body"
+          role="button"
+          tabIndex={0}
+          // Pressing the card opens its chat (asked by the user 21 Dec 2026). The owner edits with ✎; the task's window
+          // (what the owner wrote, read-only for the member) opens from the task's name at the top of the chat.
+          onClick={onChat}
+          onKeyDown={(e) => {
+            // Like a button: Enter or Space. preventDefault, or the rest of this key press reaches what has just
+            // opened (the window's first box, or the chat's message box) and saves or sends it at once.
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              onChat();
+            }
+          }}
+          aria-label={`${task.title}: open the chat`}
         >
-          {done && <Check size={13} strokeWidth={3} />}
-        </button>
-      ) : (
-        // The member can't tick a task: only the owner marks it Done. This circle only shows where it stands.
-        <span className={`check check-static ${done ? 'checked' : ''} ${waiting ? 'sent' : ''}`} aria-hidden="true">
-          {done && <Check size={13} strokeWidth={3} />}
-          {waiting && <Send size={10} strokeWidth={2.5} />}
-        </span>
-      )}
+          <span className={`avatar task-face ${gone ? 'gone' : ''}`} aria-hidden="true">{initials(other) || '?'}</span>
+          <div className="task-words">
+            {/* Who gave it wrote it, so one line will do; who does it needs to read what to do. */}
+            <div className="task-text">
+              <TaskText title={task.title} description={task.description} lines={owner ? 1 : 3} onMore={onDetails} />
+            </div>
 
-      <div
-        className="task-body"
-        role="button"
-        tabIndex={0}
-        // Pressing the card opens its chat (asked by the user 21 Dec 2026). The owner edits with ✎; the task's window
-        // (what the owner wrote, read-only for the member) opens from the task's name at the top of the chat.
-        onClick={onChat}
-        onKeyDown={(e) => {
-          // Like a button: Enter or Space. preventDefault, or the rest of this key press reaches what has just
-          // opened (the window's first box, or the chat's message box) and saves or sends it at once.
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            onChat();
-          }
-        }}
-        aria-label={`${task.title}: open the chat`}
-      >
-        {/* Who gave it wrote it, so one line will do; who does it needs to read what to do. */}
-        <TaskText title={task.title} description={task.description} lines={viewer === 'owner' ? 1 : 3} onMore={onDetails} />
+            <div className="task-meta">
+              {owner ? <Person name={other} note={gone} /> : <span className="meta person">From {other}</span>}
+              <span className={`badge priority-${task.priority}`}>
+                <Flag size={12} />
+                {PRIORITY_LABELS[task.priority]}
+              </span>
+              {task.startDate && !done && !waiting && (
+                <span className="meta">
+                  <Play size={12} />
+                  Starts {dueWhen(task.startDate)}
+                </span>
+              )}
+              {task.dueDate && (
+                <span className={`meta ${overdue ? 'overdue' : ''} ${soon ? 'due-chip' : ''}`}>
+                  <CalendarClock size={13} />
+                  {overdue ? `Overdue · ${formatDateTime(task.dueDate)}` : `Due ${dueWhen(task.dueDate)}`}
+                </span>
+              )}
+              {task.submittedAt && waiting && (
+                <span className={`meta ${late ? 'late' : ''}`} title={formatDateTime(task.submittedAt)}>
+                  <Send size={12} />
+                  {late ? 'Submitted late · ' : 'Submitted '}
+                  {timeAgo(task.submittedAt, now.getTime()).replace(/^(Just|Yesterday)/, (w) => w.toLowerCase())}
+                </span>
+              )}
+              {task.completedAt && (
+                <span className="meta completed">
+                  <CircleCheckBig size={13} />
+                  Done {dueWhen(task.completedAt)}
+                </span>
+              )}
+              <FilesMeta task={task} onOpen={onDetails} />
+              {showTeam && (
+                <span className="meta">
+                  <UsersRound size={13} />
+                  {task.teamName}
+                </span>
+              )}
+            </div>
+          </div>
+        </div>
 
-        <div className="task-meta">
-          <span className={`badge priority-${task.priority}`}>
-            <Flag size={11} />
-            {PRIORITY_LABELS[task.priority]}
+        {/* Done: a tick on the face. The owner can open the task again with it; for the member it only shows it. */}
+        {done && owner && (
+          <button
+            type="button"
+            className="check checked"
+            onClick={() => onStatus('in_progress')}
+            aria-label="Open it again (back to Started)"
+            title="Open it again (back to Started)"
+          >
+            <Check size={13} strokeWidth={3} />
+          </button>
+        )}
+        {done && !owner && (
+          <span className="check check-static checked" aria-hidden="true">
+            <Check size={13} strokeWidth={3} />
           </span>
-          {/* (Not "To do": nearly every card would say it.) */}
-          {badge.className !== 'status-todo' && <span className={`badge ${badge.className}`}>{badge.text}</span>}
-          <FilesMeta task={task} onOpen={onDetails} />
-          {viewer === 'owner' && <Person task={task} />}
-          {/* On a team page every task is from its owner; lists from several teams say who gave it. */}
-          {viewer === 'member' && showTeam && <span className="meta">From {task.ownerName}</span>}
-          {showTeam && (
-            <span className="meta">
-              <UsersRound size={12} />
-              {task.teamName}
-            </span>
+        )}
+
+        <div className="task-side">
+          {/* The task's chat (owner ↔ the member doing it), always in sight; the number = messages you haven't read. */}
+          <button
+            type="button"
+            className={`chat-btn ${unread ? 'has-unread' : ''}`}
+            onClick={onChat}
+            aria-label={unread ? `Chat: ${unread} new message${unread === 1 ? '' : 's'}` : 'Chat'}
+            title={unread ? `${unread} new message${unread === 1 ? '' : 's'}` : 'Chat about this task'}
+          >
+            <MessageCircle size={19} />
+            {unread > 0 && <span className="chat-btn-count">{unread > 99 ? '99+' : unread}</span>}
+          </button>
+          {owner && (
+            // (On phones: in the pills' last row, at the right.)
+            <div className="task-actions">
+              <button type="button" className="icon-btn" onClick={onOpen} title="Edit" aria-label="Edit">
+                <Pencil size={16} />
+              </button>
+              {onDelete && (
+                <button type="button" className="icon-btn danger" onClick={onDelete} title="Delete" aria-label="Delete">
+                  <Trash2 size={16} />
+                </button>
+              )}
+            </div>
           )}
-          {task.startDate && !done && !waiting && (
-            <span className="meta">
-              <Play size={12} />
-              Starts {formatDateTime(task.startDate)}
-            </span>
-          )}
-          {task.dueDate && (
-            <span className={`meta ${overdue ? 'overdue' : ''} ${soon ? 'due-chip' : ''}`}>
-              <CalendarClock size={12} />
-              {overdue ? 'Overdue · ' : 'Due '}
-              {formatDateTime(task.dueDate)}
-            </span>
-          )}
-          {task.submittedAt && waiting && (
-            <span className="meta">
-              <Send size={12} />
-              Submitted {formatDateTime(task.submittedAt)}
-            </span>
-          )}
-          {task.completedAt && (
-            <span className="meta completed">
-              <CircleCheckBig size={12} />
-              Done {formatDateTime(task.completedAt)}
-            </span>
+          {!owner && done && onHide && (
+            <div className="task-actions">
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={onHide}
+                title={`Remove from my list (${firstName(task.ownerName)} keeps it)`}
+                aria-label={`Remove “${task.title}” from my list`}
+              >
+                <ListX size={16} />
+              </button>
+            </div>
           )}
         </div>
       </div>
 
-      {/* The task's chat (owner ↔ the member doing it), always in sight; the number = messages you haven't read. */}
-      <button
-        type="button"
-        className={`chat-btn ${unread ? 'has-unread' : ''}`}
-        onClick={onChat}
-        aria-label={unread ? `Chat: ${unread} new message${unread === 1 ? '' : 's'}` : 'Chat'}
-        title={unread ? `${unread} new message${unread === 1 ? '' : 's'}` : 'Chat about this task'}
-      >
-        <MessageCircle size={17} />
-        {unread > 0 && <span className="chat-btn-count">{unread > 99 ? '99+' : unread}</span>}
-      </button>
-
-      {/* The next step, always in sight (not only on hover). */}
-      {viewer === 'member' && (task.status === 'todo' || task.status === 'in_progress') && (
-        <div className="task-steps">
-          {task.status === 'todo' ? (
-            <button type="button" className="btn btn-ghost btn-sm" onClick={() => onStatus('in_progress')} title="Move it to In progress">
-              <Play size={14} />
-              <span>Start</span>
-            </button>
-          ) : (
-            <button type="button" className="btn btn-primary btn-sm" onClick={() => onStatus('submitted')} title={`Tell ${task.ownerName} it's finished`}>
-              <Send size={14} />
-              <span>Submit</span>
-            </button>
+      {!done && (
+        <div className="task-foot">
+          {/* The member can't mark it Done: only the owner does, once they've checked it. */}
+          <TaskSteps status={task.status} viewer={viewer} onDone={owner ? () => onStatus('done') : undefined} />
+          {/* The button for the next step, always in sight (not only on hover). */}
+          {!owner && task.status === 'todo' && (
+            <div className="task-next">
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => onStatus('in_progress')} title={`Tell ${task.ownerName} you've started`}>
+                <Play size={14} />
+                <span>Start</span>
+              </button>
+            </div>
           )}
-        </div>
-      )}
-      {viewer === 'owner' && waiting && (
-        <div className="task-steps">
-          <button type="button" className="btn btn-ghost btn-sm" onClick={() => onStatus('in_progress')} title="Not finished yet: back to In progress">
-            <Undo2 size={14} />
-            <span>Send back</span>
-          </button>
-          <button type="button" className="btn btn-primary btn-sm" onClick={() => onStatus('done')} title="It's finished: mark it Done">
-            <Check size={14} />
-            <span>Mark done</span>
-          </button>
-        </div>
-      )}
-
-      {viewer === 'owner' && (
-        <div className="task-actions">
-          <button type="button" className="icon-btn" onClick={onOpen} title="Edit" aria-label="Edit">
-            <Pencil size={16} />
-          </button>
-          {onDelete && (
-            <button type="button" className="icon-btn danger" onClick={onDelete} title="Delete" aria-label="Delete">
-              <Trash2 size={16} />
-            </button>
+          {!owner && task.status === 'in_progress' && (
+            <div className="task-next">
+              <button type="button" className="btn btn-primary btn-sm" onClick={() => onStatus('submitted')} title={`Tell ${task.ownerName} it's finished`}>
+                <Send size={14} />
+                <span>Submit</span>
+              </button>
+            </div>
           )}
-        </div>
-      )}
-      {viewer === 'member' && done && onHide && (
-        <div className="task-actions">
-          <button
-            type="button"
-            className="icon-btn"
-            onClick={onHide}
-            title={`Remove from my list (${firstName(task.ownerName)} keeps it)`}
-            aria-label={`Remove “${task.title}” from my list`}
-          >
-            <ListX size={16} />
-          </button>
+          {owner && waiting && (
+            <div className="task-next">
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => onStatus('in_progress')} title="Not finished yet: back to Started">
+                <Undo2 size={14} />
+                <span>Send back</span>
+              </button>
+              <button type="button" className="btn btn-primary btn-sm" onClick={() => onStatus('done')} title="It's finished: mark it Done">
+                <Check size={14} />
+                <span>Mark done</span>
+              </button>
+            </div>
+          )}
         </div>
       )}
     </li>

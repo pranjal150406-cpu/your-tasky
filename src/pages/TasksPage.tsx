@@ -1,4 +1,4 @@
-import { ArrowUpDown, Check, ClipboardList, Inbox, ListChecks, ListFilter, Menu, PartyPopper, Plus, Search, Send, ShieldCheck, Trash2, UserRound, UsersRound, X } from 'lucide-react';
+import { ArrowUpDown, Check, ClipboardList, ListChecks, ListFilter, Menu, PartyPopper, Plus, Search, Send, ShieldCheck, Trash2, UserRound, UsersRound, X } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useMatch, useNavigate, useSearchParams } from 'react-router-dom';
 import BoxEdge from '../components/BoxEdge';
@@ -651,6 +651,7 @@ export default function TasksPage({ user }: { user: User }) {
 
   const toMeTasks = useMemo(() => teamTasks?.filter((t) => t.assigneeId === user.id && t.ownerId !== user.id) ?? null, [teamTasks, user.id]);
   const byMeTasks = useMemo(() => teamTasks?.filter((t) => t.ownerId === user.id) ?? null, [teamTasks, user.id]);
+  const openByMe = (byMeTasks ?? []).filter((t) => t.status !== 'done').length;
   // Tasks you gave that were handed in and wait for your check: the bell blinks until you've checked them all.
   const waiting = useMemo(() => new Set((byMeTasks ?? []).filter((t) => t.status === 'submitted').map((t) => t.id)), [byMeTasks]);
   const teamCounts: TeamTaskCounts = useMemo(() => {
@@ -963,7 +964,7 @@ export default function TasksPage({ user }: { user: User }) {
               <>
                 <h1>Tasks I gave</h1>
                 <p className="muted">
-                  {teamCounts.waiting === 0 ? 'Nothing waiting for your check' : `${teamCounts.waiting} waiting for your check`}
+                  {openByMe === 0 ? 'Nothing open right now' : `${openByMe} open · ${teamCounts.waiting || 'nothing'} to check`}
                 </p>
               </>
             ) : mode === 'team' && teamId ? (
@@ -1177,12 +1178,6 @@ export default function TasksPage({ user }: { user: User }) {
                     {...teamListProps}
                     tasks={toMeTasks}
                     showTeam
-                    title={
-                      <>
-                        <Inbox size={17} />
-                        <span>Given to you</span>
-                      </>
-                    }
                     empty="No tasks given to you yet. When a team owner gives you one, it shows up here."
                   />
                 </div>
@@ -1202,13 +1197,8 @@ export default function TasksPage({ user }: { user: User }) {
                       tasks={byMeTasks}
                       showTeam={ownedTeams.length > 1}
                       onDeleteDone={onDeleteDone}
-                      title={
-                        <>
-                          <Send size={17} />
-                          <span>Tasks you gave</span>
-                        </>
-                      }
-                      empty="You haven’t given any tasks yet. Press “Give a task” to give one to someone in your team."
+                      onGive={openGive}
+                      empty="You haven’t given any tasks yet."
                     />
                   )}
                 </div>
@@ -1226,6 +1216,7 @@ export default function TasksPage({ user }: { user: User }) {
                       {...teamListProps}
                       tasks={teamTasks?.filter((t) => t.teamId === currentTeam.id) ?? null}
                       onDeleteDone={currentTeam.role === 'owner' ? onDeleteDone : undefined}
+                      onGive={currentTeam.role === 'owner' && currentTeam.memberCount > 1 ? openGive : undefined}
                       title={
                         <>
                           <ListChecks size={17} />
@@ -1233,11 +1224,9 @@ export default function TasksPage({ user }: { user: User }) {
                         </>
                       }
                       empty={
-                        currentTeam.role !== 'owner'
-                          ? `No tasks from ${currentTeam.ownerName} yet. When they give you one, it shows up here.`
-                          : currentTeam.memberCount < 2
-                            ? 'Nobody to give tasks to yet. Send the invite link below; once people join, press “Give a task”.'
-                            : 'No tasks yet. Press “Give a task” to give one to someone in the team.'
+                        currentTeam.role === 'owner'
+                          ? 'Nobody to give tasks to yet. Send the invite link below; once people join, press “Give a task”.'
+                          : `No tasks from ${currentTeam.ownerName} yet. When they give you one, it shows up here.`
                       }
                     />
                   }
