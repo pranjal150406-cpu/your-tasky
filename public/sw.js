@@ -1,15 +1,106 @@
-// Your Tasky's service worker: it shows the pop-ups that come while the app is closed ("push notifications"), and
-// opens the app at the right place when you press one. The database decides when something pops up (see "Pop-ups
-// with the app closed" in supabase/schema.sql), the sender (api/push.ts) delivers it through the browser's push
-// service, and this writes the words, so dates are in this device's own time zone. They're the bell's words
-// (describe() in src/components/NotificationBell.tsx), split into a title and a line: change both together.
-// It caches nothing: the app always loads from the server, as before.
+// Your Tasky's service worker, a small program the browser keeps beside the app. It does two things:
+//
+// 1. The app opens with no internet. It keeps a copy of the app's own files on this device (see "The app with no
+//    internet" below). With internet the app always loads from the server, so everyone has the newest version.
+// 2. Pop-ups while the app is closed ("push notifications"), and the app opens at the right place when you press one.
+//    The database decides when something pops up (see "Pop-ups with the app closed" in supabase/schema.sql), the sender
+//    (api/push.ts) delivers it through the browser's push service, and this writes the words, so dates are in this
+//    device's own time zone. They're the bell's words (describe() in src/components/NotificationBell.tsx), split into
+//    a title and a line: change both together.
 
 const ICON = '/icons/icon-192.png';
 const BADGE = '/icons/badge-96.png'; // the small one in Android's status bar (only its shape shows)
 
-self.addEventListener('install', () => self.skipWaiting());
-self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()));
+self.addEventListener('install', (event) => {
+  self.skipWaiting();
+  event.waitUntil(keepNewest().catch(() => undefined)); // (no internet just now: the next time the app opens, then)
+});
+self.addEventListener('activate', (event) => {
+  // The browser asks for the page while this program is still starting, so opening the app takes no longer than without it.
+  const early = self.registration.navigationPreload;
+  event.waitUntil(Promise.all([self.clients.claim(), early && early.enable()]));
+});
+
+// ─── The app with no internet ───
+// Kept on this device: the app's page, and the code and styles that page names (their names change with each version).
+// Your tasks aren't in here: the app keeps those itself (src/services/savedTasks.ts).
+const KEPT = 'app';
+/** The server's page is waited for this long, then the kept one opens (a connection that's there, but goes nowhere). */
+const PAGE_WAIT_MS = 4000;
+
+self.addEventListener('fetch', (event) => {
+  const { request } = event;
+  const { origin, pathname } = new URL(request.url);
+  if (request.method !== 'GET' || origin !== self.location.origin || pathname.startsWith('/api/')) return;
+  if (request.mode === 'navigate') openPage(event);
+  else if (pathname.startsWith('/assets/')) event.respondWith(file(request));
+});
+
+/** The app is opened, or loaded again: the server's page, which is then kept too, or else the kept one. */
+function openPage(event) {
+  const fresh = Promise.resolve(event.preloadResponse)
+    .catch(() => undefined)
+    .then((early) => early || fetch(event.request))
+    .then((page) => ({ page, copy: isPage(page) ? page.clone() : null }));
+  event.waitUntil(fresh.then(({ copy }) => copy && keep(copy)).catch(() => undefined));
+  event.respondWith(serverOrKept(fresh));
+}
+
+async function serverOrKept(fresh) {
+  const answer = await Promise.race([fresh, new Promise((late) => setTimeout(late, PAGE_WAIT_MS))]).catch(() => undefined);
+  if (answer && answer.page.status < 500) return answer.page;
+  // Every address of the app is the same page, so the one kept page opens them all.
+  return (await keptHere('/')) || (await fresh).page; // (nothing kept yet: the browser says itself that there's no internet)
+}
+
+/** Its name changes when it does, so a kept one is always the right one. */
+async function file(request) {
+  return (await keptHere(request)) || fetch(request);
+}
+
+/** Nothing, where the browser's storage is off or broken: then the app loads from the server, as if this weren't here. */
+async function keptHere(what) {
+  try {
+    return await (await caches.open(KEPT)).match(what, { ignoreVary: true });
+  } catch {
+    return undefined;
+  }
+}
+
+const isPage = (res) => res.ok && !res.redirected && (res.headers.get('content-type') || '').includes('text/html');
+
+async function keepNewest() {
+  const page = await fetch('/', { cache: 'no-store' });
+  if (isPage(page)) await keep(page);
+}
+
+/** One at a time: two versions at once could throw away each other's files. */
+let keeping = Promise.resolve();
+function keep(page) {
+  keeping = keeping.catch(() => undefined).then(() => keepPage(page));
+  return keeping;
+}
+
+/** Keeps the page with the files it names. All or nothing: the version before stays until this one is complete. */
+async function keepPage(page) {
+  const html = await page.clone().text();
+  const names = [...new Set(html.match(/\/assets\/[\w.-]+/g) || [])];
+  if (!names.length) return; // (not the app's page as it's built: while developing, say)
+  const kept = await caches.open(KEPT);
+  const missing = [];
+  for (const name of names) if (!(await kept.match(name, { ignoreVary: true }))) missing.push(name);
+  const files = await Promise.all(missing.map((name) => fetch(name)));
+  // A file that's gone (a newer version came in between) gets the app's page as an answer: not that one, then.
+  if (files.some((res) => !res.ok || isPage(res))) return;
+  await Promise.all(files.map((res, i) => kept.put(missing[i], res)));
+  await kept.put('/', page);
+  for (const request of await kept.keys()) {
+    const { pathname } = new URL(request.url);
+    if (pathname !== '/' && !names.includes(pathname)) await kept.delete(request);
+  }
+}
+
+// ─── Pop-ups with the app closed ───
 
 self.addEventListener('push', (event) => {
   event.waitUntil(showPopUp(event.data));

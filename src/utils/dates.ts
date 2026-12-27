@@ -83,3 +83,6 @@ export function dueWhen(iso: string): string {
   const s = formatDateTime(iso);
   return /^(Today|Tomorrow|Yesterday)\b/.test(s) ? s[0].toLowerCase() + s.slice(1) : s;
 }
+
+/** A moment that has been, inside a sentence: "5:42 pm" (today), "yesterday, 5:42 pm", "24 Dec, 5:42 pm". */
+export const pastWhen = (ms: number): string => dueWhen(new Date(ms).toISOString()).replace(/^today, /, '');

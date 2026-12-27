@@ -19,13 +19,14 @@ src/
   services/           Data layer (auth + tasks): Supabase when keys are set, else this browser
   context/            Auth and theme (light/dark) state
   hooks/useTasks.ts   Loads and changes the current user's tasks
+  services/internet.ts, savedTasks.ts   Is there internet, and the copy of your tasks for when there isn't
   utils/              Date formatting, view filters and sorting
   components/         Sidebar, TaskItem, TaskModal, Logo
   pages/              AuthPage (login/sign up), TasksPage (main app)
   styles.css          Design tokens + all styles
 api/push.ts           The sender of pop-ups with the app closed (a Vercel Function)
 public/
-  sw.js               The service worker: shows those pop-ups, and opens the app when one is pressed
+  sw.js               The service worker: opens the app without internet, and shows those pop-ups
   manifest.webmanifest, icons/   The app's name and icons, for "Add to Home Screen"
 ```
 
@@ -45,6 +46,12 @@ Without any setup, accounts and tasks are saved in this browser only. To turn on
 `.env.local` is ignored by git. The publishable key is designed to be public in the browser; never put the **secret** (service role) key in this app.
 
 > Accounts made in browser-only mode are not moved to the cloud: sign up again once Supabase is connected.
+
+## Without internet
+
+**Personal** opens without internet: you see your tasks from the last time this device was online, with a thin bar at the top that says so. You can look, but not change anything until the internet is back. **Team** needs internet, and says that with a small picture. Nothing to set up. Each device has to open the app once with internet first, and logging out takes the copy off the device.
+
+To try it on your computer: `npm run build`, then `npm run preview`, open the address it prints and log in. Now stop the preview (Ctrl+C) and switch off your Wi-Fi, and load the page again: it still opens. (Not with `npm run dev`: there the files change all the time, so nothing is kept.) How it works is in [ARCHITECTURE.md](ARCHITECTURE.md), part 7.
 
 ## Pop-ups with the app closed
 

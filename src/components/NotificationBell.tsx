@@ -253,13 +253,13 @@ export default function NotificationBell({ notes, onPick, settingsPath, waiting,
   let content: ReactNode;
   if (missing) {
     content = <p className="notif-note">Notifications aren’t set up in the database yet. Run supabase/schema.sql again in Supabase’s SQL Editor.</p>;
-  } else if (items === null) {
+  } else if (items === null && !error) {
     content = (
       <div className="notif-loading">
         <span className="spinner" />
       </div>
     );
-  } else if (!items.length) {
+  } else if (!items?.length) {
     content = error ? (
       <p className="notif-note">{error}</p>
     ) : (

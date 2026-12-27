@@ -1329,7 +1329,7 @@ html:not(.reveal-shrink)::view-transition-new(root) {
 /* The menu made small, on computers (the tick, its edge dragged, or a double-click there): a strip with only the icons
    (picked by the user 27 Dec 2026). They stay where they are in the wide menu, 33px from the left. The names are still
    read out, and show beside the icon the mouse is on (components/MenuTip.tsx). */
-.app-shell.menu-small :is(.sidebar, .menu-edge, .chat-page) {
+.app-shell.menu-small :is(.sidebar, .menu-edge, .chat-page, .offline-bar) {
   --menu-width-now: 66px !important; /* also over a width left from dragging */
 }
 :root:has(.app-shell.menu-small) .notif-panel {
@@ -1499,7 +1499,7 @@ html:not(.reveal-shrink)::view-transition-new(root) {
   .menu-sliding .mode-switch-pill {
     transition: none; /* (it would fly from one side to the other) */
   }
-  .menu-sliding :is(.chat-page, .menu-edge) {
+  .menu-sliding :is(.chat-page, .menu-edge, .offline-bar) {
     transition: left 0.28s cubic-bezier(0.4, 0, 0.2, 1);
   }
 }
@@ -8646,4 +8646,225 @@ button.notif-item:hover .notif-check {
   .toast.leaving {
     animation: none;
   }
+}
+
+/* ───────── No internet (services/internet.ts) ─────────
+   The thin bar along the top (OfflineBar.tsx). The page moves down to make room for it. */
+.app-shell.has-offline-bar {
+  --offline-bar: calc(36px + env(safe-area-inset-top, 0px));
+}
+.offline-bar {
+  position: fixed;
+  top: 0;
+  right: 0;
+  left: var(--menu-width-now, var(--menu-w));
+  z-index: 29; /* over the page, under the phone menu (30/40) */
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  height: var(--offline-bar);
+  padding: env(safe-area-inset-top, 0px) 12px 0;
+  background: #4a4368;
+  color: #fff;
+  font-size: 13.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  animation: offline-bar-in 0.25s ease;
+}
+[data-mode='team'] .offline-bar {
+  background: #2b4f5e;
+}
+.offline-bar svg {
+  flex-shrink: 0;
+}
+.offline-bar-short {
+  display: none;
+}
+.app-shell:has(.chat-page) .offline-bar {
+  z-index: 36; /* a chat that's open is at 35 */
+}
+@keyframes offline-bar-in {
+  from { transform: translateY(-100%); }
+}
+.main {
+  transition: margin-top 0.25s ease;
+}
+.has-offline-bar :is(.main, .page-theme) {
+  margin-top: var(--offline-bar);
+}
+.has-offline-bar .chat-page {
+  top: var(--offline-bar);
+}
+@media (max-width: 860px) {
+  .offline-bar { left: 0; }
+}
+@media (max-width: 560px) {
+  .offline-bar-long { display: none; }
+  .offline-bar-short { display: inline; }
+}
+/* Your tasks are to look at only: what would change one is pale. Pressed, it says why (the note at the bottom). */
+.btn[aria-disabled='true'],
+.btn[aria-disabled='true']:hover {
+  opacity: 0.45;
+  filter: saturate(0.5);
+  box-shadow: none;
+  cursor: not-allowed;
+}
+.app-shell.offline .task :is(.check, .reminders-btn, .icon-btn.danger) {
+  cursor: not-allowed;
+}
+.app-shell.offline .task :is(.reminders-btn, .icon-btn.danger) {
+  opacity: 0.5; /* (not the tick: its ring is so light already that it would be gone) */
+}
+.offline-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--gray-soft);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.4;
+}
+.offline-note svg {
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+/* Team with no internet: two islands and the plane (OfflineTeam.tsx). In the dark it's night. Everything that moves is a
+   layer of its own that's only pushed around, so it costs the device next to nothing. */
+.offline-team {
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 24px;
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+  text-align: center;
+  animation: fade-in 0.25s ease;
+}
+.isles {
+  --isles-sky: linear-gradient(#d5f1f5, #fff3e2);
+  --isles-sun: #ffc45e;
+  --isles-clouds: #ffffff;
+  --isles-far: #8fd9dc;
+  --isles-sea: #3fb8c0;
+  --isles-near: #1592a8;
+  --isles-rope: #4c6872;
+  container-type: inline-size; /* the plane crosses all of it, however wide it is (cqw) */
+  position: relative;
+  height: 270px;
+  overflow: hidden;
+  background: var(--isles-sky);
+}
+[data-theme='dark'] .isles {
+  --isles-sky: linear-gradient(#0d2036, #24466a);
+  --isles-sun: #f4ecc9;
+  --isles-clouds: #3a5a7c;
+  --isles-far: #1c6478;
+  --isles-sea: #155066;
+  --isles-near: #0f3c52;
+  --isles-rope: #c8d8e4;
+}
+.isles::before {
+  content: '';
+  position: absolute;
+  inset: 178px 0 0;
+  background: var(--isles-far);
+}
+.isles > * {
+  position: absolute;
+}
+.isles-land {
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible; /* on wider pages: the clouds beside the islands */
+}
+.isles-sun { fill: var(--isles-sun); }
+.isles-clouds { fill: var(--isles-clouds); }
+.isles-ring { fill: var(--surface); }
+.isles-wave {
+  top: 191px;
+  left: -76px;
+  fill: var(--isles-sea);
+  animation: isles-drift 6s linear infinite;
+}
+.isles-wave.near {
+  top: 217px;
+  fill: var(--isles-near);
+  animation: isles-drift 4s linear infinite reverse;
+}
+.isles-bottle {
+  top: 202px;
+  left: calc(50% - 32px);
+  transform: rotate(-18deg);
+  transform-origin: 25px 12px;
+  animation: isles-float 1.5s ease-in-out infinite alternate;
+}
+.isles-flight {
+  top: 18px;
+  left: 0;
+  transform: translateX(calc(50cqw - 142px)); /* (standing still: in the middle) */
+  animation: isles-fly 12s linear -1s infinite;
+}
+.isles-flight svg {
+  display: block;
+  animation: isles-bob 2s ease-in-out infinite alternate;
+}
+.isles-rope {
+  stroke: var(--isles-rope);
+  stroke-width: 1.8;
+}
+.isles-banner { fill: #d93a32; }
+.isles-propeller {
+  fill: #7f99a5;
+  opacity: 0.7;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: isles-spin 0.13s linear infinite alternate;
+}
+@keyframes isles-drift {
+  to { transform: translateX(76px); }
+}
+@keyframes isles-float {
+  from { transform: translateY(-3px) rotate(-24deg); }
+  to { transform: translateY(3px) rotate(-12deg); }
+}
+@keyframes isles-fly {
+  from { transform: translateX(-290px); }
+  to { transform: translateX(100cqw); }
+}
+@keyframes isles-bob {
+  from { transform: translateY(-4px); }
+  to { transform: translateY(4px); }
+}
+@keyframes isles-spin {
+  to { transform: scaleY(0.35); }
+}
+.offline-team-words {
+  padding: 22px 26px 28px;
+}
+.offline-team-words h2 {
+  margin: 0 0 7px;
+  font-size: 21px;
+  letter-spacing: -0.01em;
+}
+.offline-team-words p {
+  max-width: 430px;
+  margin: 0 auto 18px;
+  color: var(--text-muted);
+  font-size: 14px;
+  line-height: 1.5;
+}
+@media (prefers-reduced-motion: reduce) {
+  .offline-bar,
+  .offline-team,
+  .isles :is(.isles-wave, .isles-bottle, .isles-flight, .isles-flight svg, .isles-propeller) {
+    animation: none;
+  }
+  .main { transition: none; }
 }

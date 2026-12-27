@@ -4,6 +4,7 @@
 // the app only shows or hides the buttons.
 import type { InvitePreview, Team, TeamInvite, TeamMember, TeamRole } from '../types';
 import { signOutDeletedAccount } from './auth';
+import { gotNoAnswer, unreachable } from './internet';
 import { supabase } from './supabase';
 
 type Client = NonNullable<typeof supabase>;
@@ -31,9 +32,7 @@ export function fail(error: { message: string; code?: string }, client: Client):
     void signOutDeletedAccount(client);
     throw new Error('This account no longer exists, so you’ve been logged out.');
   }
-  if (/fetch/i.test(error.message)) {
-    throw new Error('Can’t reach the server. Check your internet connection and try again.');
-  }
+  if (gotNoAnswer(error.message)) throw unreachable();
   throw new Error(`Something went wrong: ${error.message}`);
 }
 

@@ -9,9 +9,11 @@ import { ThemeProvider } from './context/ThemeContext';
 // (the sidebar's "Install app" button uses it later).
 import './services/install';
 import { watchAppErrors } from './services/appErrors';
+import { keepAppOnDevice } from './services/keepApp';
 import './styles.css';
 
 watchAppErrors();
+keepAppOnDevice();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

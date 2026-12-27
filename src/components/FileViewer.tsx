@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom';
 import { useBackCloses } from '../hooks/useBackCloses';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import { useScrollLock } from '../hooks/useScrollLock';
+import { gotNoAnswer } from '../services/internet';
 import { loadPicture, readyPicture } from '../services/pictures';
 import { taskFileService } from '../services/taskFiles';
 import { fileKind, formatSize, previewOf } from '../utils/files';
@@ -110,7 +111,7 @@ export default function FileViewer({ file, onClose }: { file: OpenableFile; onCl
       }
     })().catch((err: unknown) => {
       if (!active) return;
-      setError(err instanceof Error && !/fetch/i.test(err.message) ? err.message : 'The file couldn’t be opened. Check your internet connection and try again.');
+      setError(err instanceof Error && !gotNoAnswer(err.message) ? err.message : 'The file couldn’t be opened. Check your internet connection and try again.');
     });
     return () => {
       active = false;

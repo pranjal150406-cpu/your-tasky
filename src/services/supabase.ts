@@ -1,14 +1,41 @@
 // Connection to Supabase (cloud accounts + database).
 // If the keys are missing from .env.local, `supabase` is null and the app
 // falls back to saving everything in this browser (localStorage).
-import { createClient } from '@supabase/supabase-js';
+import { createClient, type Session } from '@supabase/supabase-js';
 
 const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
 const key = (import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ?? import.meta.env.VITE_SUPABASE_ANON_KEY) as
   | string
   | undefined;
 
-export const supabase = url && key ? createClient(url, key) : null;
+/** Where the login is kept in this browser (the name supabase-js gives it by itself, so older logins stay). */
+const loginKey = url && key ? `sb-${new URL(url).hostname.split('.')[0]}-auth-token` : '';
+
+export const supabase = url && key ? createClient(url, key, { auth: { storageKey: loginKey } }) : null;
+
+/**
+ * The login kept in this browser, read straight from there. A login runs out after an hour and is then renewed; with no
+ * internet that can't be done, and supabase-js says nobody is logged in, though it's still here (services/internet.ts).
+ */
+export function savedLogin(): Session | null {
+  try {
+    const login = JSON.parse(localStorage.getItem(loginKey) ?? 'null') as Session | null;
+    return login?.refresh_token && login.user ? login : null;
+  } catch {
+    return null;
+  }
+}
+
+/** It can be used as it is. With less than two minutes left it's renewed first (supabase-js does that at 90 seconds). */
+export function loginIsFresh(): boolean {
+  const ends = savedLogin()?.expires_at;
+  return Boolean(ends && ends * 1000 - Date.now() > 120_000);
+}
+
+/** Takes it out of this browser (logging out with no internet: supabase-js would leave it there). */
+export function dropSavedLogin(): void {
+  localStorage.removeItem(loginKey);
+}
 
 /** The project's address and public key, for the one request supabase-js can't make: an upload that reports progress. */
 export const supabaseUrl = url?.replace(/\/+$/, '') ?? '';

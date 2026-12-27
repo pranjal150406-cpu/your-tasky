@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useMemo, useState, type ReactNode
 import { authService } from '../services/auth';
 import { forgetDrafts } from '../services/drafts';
 import { dropDeviceHere, forgetDeviceOnLogOut } from '../services/push';
+import { forgetSavedTasks } from '../services/savedTasks';
 import type { User } from '../types';
 
 interface AuthContextValue {
@@ -90,6 +91,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       unsubscribe();
     };
   }, []);
+
+  // Nobody is logged in here (any more): the copy of the tasks for opening the app with no internet goes. Here, and not
+  // with each way of logging out below, as it also happens from another tab, or from another device.
+  useEffect(() => {
+    if (!loading && !user) forgetSavedTasks();
+  }, [loading, user]);
 
   const value = useMemo<AuthContextValue>(
     () => ({

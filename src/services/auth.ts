@@ -4,9 +4,10 @@
 import type { User as SupabaseUser } from '@supabase/supabase-js';
 import { NAME_MAX } from '../constants';
 import type { User } from '../types';
+import { gotNoAnswer, hasInternet, noInternetOrAfter } from './internet';
 import { dropDeviceHere } from './push';
 import { newId, read, remove, write } from './storage';
-import { supabase } from './supabase';
+import { dropSavedLogin, savedLogin, supabase } from './supabase';
 
 export type AuthErrorCode = 'no_account' | 'wrong_password' | 'email_taken' | 'email_not_confirmed' | 'logged_out';
 
@@ -225,6 +226,17 @@ function fromSupabaseUser(u: SupabaseUser): User {
   };
 }
 
+/** Whose login is kept in this browser: what there is to go by when the server can't be asked (no internet). */
+function savedUser(): User | null {
+  const login = savedLogin();
+  return login && fromSupabaseUser(login.user);
+}
+
+/** The app opens without the server's word on the login after this long (a connection that's there, but goes nowhere). */
+const LOGIN_WAIT_MS = 6_000;
+/** The answer, or null when there's no internet or it takes too long. */
+const ifItComes = <T>(answer: Promise<T>): Promise<T | null> => Promise.race([answer, noInternetOrAfter(LOGIN_WAIT_MS).then(() => null)]);
+
 /** The login has ended on the server (it ran out, "Log out everywhere", the account was deleted). */
 const LOGGED_OUT_CODES = ['session_not_found', 'session_expired', 'refresh_token_not_found', 'bad_jwt', 'no_authorization', 'user_not_found'];
 
@@ -355,14 +367,26 @@ function cloudAuth(client: NonNullable<typeof supabase>): AuthService {
     },
 
     async signOut() {
-      await client.auth.signOut();
+      const answer = hasInternet() ? await ifItComes(client.auth.signOut()) : null;
+      if (answer && !answer.error) return;
+      // No internet, so the server can't be told, and supabase-js keeps the login then: the app would open logged in
+      // again, with your tasks. Out of this browser with it, and the other tabs hear of it.
+      dropSavedLogin();
+      void client.auth.signOut({ scope: 'local' }).catch(() => undefined);
     },
 
     async getCurrentUser() {
-      const { data } = await client.auth.getSession();
-      if (!data.session) return null;
+      // No internet: the login kept in this browser will do, so the app opens (services/internet.ts asks again and again;
+      // once there's internet, this runs again and the server has its say).
+      if (!hasInternet()) return savedUser();
+      const login = await ifItComes(client.auth.getSession());
+      // (None, but still kept here: it ran out and couldn't be renewed just now. Really gone: then this is null too.)
+      if (!login?.data.session) return savedUser();
+      const { data } = login;
       // The saved login can outlive the account (e.g. it was deleted on the server), so ask the server too.
-      const { data: server, error } = await client.auth.getUser();
+      const answer = await ifItComes(client.auth.getUser());
+      if (!answer) return savedUser();
+      const { data: server, error } = answer;
       if (error?.code === 'user_not_found') {
         await signOutDeletedAccount(client);
         return null;
@@ -440,7 +464,7 @@ function cloudAuth(client: NonNullable<typeof supabase>): AuthService {
         if (error.code === 'PGRST202' || error.code === '42883') {
           throw new AuthError('Deleting accounts isn’t set up in the database yet. Run supabase/schema.sql again in Supabase’s SQL Editor.');
         }
-        if (/fetch/i.test(error.message)) {
+        if (gotNoAnswer(error.message)) {
           throw new AuthError('Can’t reach the server. Check your internet connection and try again.');
         }
         throw new AuthError(`Something went wrong: ${error.message}`);
@@ -452,7 +476,11 @@ function cloudAuth(client: NonNullable<typeof supabase>): AuthService {
     onChange(callback) {
       const { data } = client.auth.onAuthStateChange((event, session) => {
         // Called from inside Supabase's lock: defer so our own calls don't deadlock.
-        setTimeout(() => callback(session ? fromSupabaseUser(session.user) : null, event === 'PASSWORD_RECOVERY'), 0);
+        // (As the app opens with no internet and a login that ran out, it says there's none: savedUser knows better.)
+        setTimeout(
+          () => callback(session ? fromSupabaseUser(session.user) : event === 'SIGNED_OUT' ? null : savedUser(), event === 'PASSWORD_RECOVERY'),
+          0,
+        );
       });
       return () => data.subscription.unsubscribe();
     },

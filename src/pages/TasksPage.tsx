@@ -1,4 +1,4 @@
-import { ArrowUpDown, Check, ClipboardList, ListChecks, ListFilter, Menu, PartyPopper, Plus, Search, Send, ShieldCheck, Trash2, UserRound, UsersRound, X } from 'lucide-react';
+import { ArrowUpDown, Check, ClipboardList, ListChecks, ListFilter, Menu, PartyPopper, Plus, Search, Send, ShieldCheck, Trash2, UserRound, UsersRound, WifiOff, X } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useMatch, useNavigate, useSearchParams } from 'react-router-dom';
 import BoxEdge from '../components/BoxEdge';
@@ -7,6 +7,8 @@ import ConfirmWindow from '../components/ConfirmWindow';
 import FilterMenu from '../components/FilterMenu';
 import { modeOf, type Mode } from '../components/ModeSwitch';
 import NotificationBell from '../components/NotificationBell';
+import OfflineBar from '../components/OfflineBar';
+import OfflineTeam from '../components/OfflineTeam';
 import PriorityFilter from '../components/PriorityFilter';
 import ReminderAlerts from '../components/ReminderAlerts';
 import { AddToAllDialog, ReminderPopover, type AddToAll, type ReminderChanges } from '../components/Reminders';
@@ -29,6 +31,7 @@ import { STATUSES, STATUS_LABELS } from '../constants';
 import { useAuth } from '../context/AuthContext';
 import { useDmChats } from '../hooks/useDmChats';
 import type { CardFlash } from '../hooks/useFlashCard';
+import { useInternet } from '../hooks/useInternet';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import { useNotifications } from '../hooks/useNotifications';
 import { useNow } from '../hooks/useNow';
@@ -46,6 +49,7 @@ import { useUndoDelete } from '../hooks/useUndoDelete';
 import { dmService } from '../services/dmChat';
 import { read, write } from '../services/storage';
 import { addFiles } from '../services/fileUploads';
+import { checkInternet, hasInternet, UnreachableError } from '../services/internet';
 import { notificationService } from '../services/notifications';
 import { closePopUps, onPopUpPressed, popUpsComeByPush, pushService } from '../services/push';
 import { reminderService } from '../services/reminders';
@@ -55,7 +59,7 @@ import type { AppNotification, DmChat, Priority, ReminderWhen, Task, TaskInput, 
 import { noteBeforeDone, statusBeforeDone } from '../utils/beforeDone';
 import { firstTimeSeen, popUp } from '../utils/browserPopUps';
 import { confetti } from '../utils/confetti';
-import { dueWhen, greeting } from '../utils/dates';
+import { dueWhen, greeting, pastWhen } from '../utils/dates';
 import { targetOf, waitingText } from '../utils/notifications';
 import { dueLine, reminderAlertKey } from '../utils/reminders';
 import { isDueToday, matchesView, sortTasks, type SortKey, type View } from '../utils/taskFilters';
@@ -161,8 +165,23 @@ export default function TasksPage({ user }: { user: User }) {
   const teamPageMatch = useMatch('/team/:teamId');
   const membersPageMatch = useMatch('/team/:teamId/members'); // "See all … members"
   const teamId = listPage || onSettings || chatsPage ? null : ((teamPageMatch ?? membersPageMatch)?.params.teamId ?? null);
-  const { tasks: allTasks, loading, error, setError, createTask, updateTask, deleteTasks } = useTasks(user.id);
-  const showError = (err: unknown) => setError(err instanceof Error ? err.message : 'Something went wrong.');
+  const { tasks: allTasks, loading, error, setError, savedAt, createTask, updateTask, deleteTasks } = useTasks(user.id);
+  // No internet (asked by the user 27 Dec 2026): Personal shows the tasks kept on this device, to look at. What would
+  // change one says so in the note at the bottom instead (`locked`). Team needs internet: see `teamAway`.
+  const offline = !useInternet();
+  const [lockedNote, setLockedNote] = useState(0); // (a number: pressed again, the note's time starts again)
+  const locked = () => {
+    if (offline) setLockedNote((n) => n + 1);
+    return offline;
+  };
+  useEffect(() => {
+    if (!offline) setLockedNote(0);
+  }, [offline]);
+  const showError = (err: unknown) => {
+    setError(err instanceof Error ? err.message : 'Something went wrong.');
+    // The internet went just then: the bar takes this message's place, and the note says why the change isn't there.
+    if (err instanceof UnreachableError) void checkInternet().then(() => !hasInternet() && setLockedNote((n) => n + 1));
+  };
   // Deleted tasks go at once, with "Deleted … · Undo" at the bottom (see handleDelete); for those few seconds they're
   // only hidden here, so `tasks` is the list without them.
   const deleting = useUndoDelete<Task>((list) => deleteTasks(list.map((t) => t.id)), showError);
@@ -261,7 +280,10 @@ export default function TasksPage({ user }: { user: User }) {
   const chatTask = chatTaskId ? (teamTasks?.find((t) => t.id === chatTaskId) ?? null) : null;
   const dmId = mode === 'team' && !onSettings && !chatTaskId ? searchParams.get('dm') : null;
   const dmChat = dmId ? (dmChats?.find((c) => c.id === dmId) ?? null) : null;
-  const chatPageOpen = Boolean(chatTask || dmChat || chatsPage);
+  // Team with no internet: two islands take the page's place (components/OfflineTeam.tsx). Not of a chat that's open:
+  // you can go on reading, and what you're writing in it stays.
+  const teamAway = offline && mode === 'team' && !onSettings && !chatTask && !dmChat;
+  const chatPageOpen = Boolean(chatTask || dmChat || (chatsPage && !teamAway));
   // A chat's own link opened, or the page loaded again with a chat open: the chat is still on its way.
   const chatComing = chatTaskId ? !chatTask && !teamTasksError : Boolean(dmId && !dmChat && !dmError);
   const openChatParam = (param: 'chat' | 'dm', id: string) => {
@@ -446,7 +468,7 @@ export default function TasksPage({ user }: { user: User }) {
     key: 'menuWidth',
     cssVar: '--menu-width',
     el: () => document.documentElement, // (the bell's list is next to the menu too, but outside the app's box)
-    boxes: () => document.querySelectorAll<HTMLElement>('.sidebar, .menu-edge, .chat-page'),
+    boxes: () => document.querySelectorAll<HTMLElement>('.sidebar, .menu-edge, .chat-page, .offline-bar'),
     min: MENU.min,
     normal: MENU.normal,
     most: menuRoom,
@@ -582,6 +604,7 @@ export default function TasksPage({ user }: { user: User }) {
     );
   };
   const finishReminded = (n: AppNotification) => {
+    if (locked()) return;
     handle(n);
     notes.markRead([n.id]);
     const task = tasks.find((t) => t.id === n.taskId);
@@ -762,13 +785,14 @@ export default function TasksPage({ user }: { user: User }) {
         modalTask || savingAccount || newTeamOpen || teamWindow || chatPageOpen || document.querySelector('.modal-overlay, .notif-panel, .reminder-popover, .add-all');
       if (!typing && !windowOpen && e.key.toLowerCase() === 'n' && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault();
+        if (locked()) return;
         if (mode === 'personal') setModalTask('new');
         else if (giveTeamId) setTeamWindow({ kind: 'give', teamId: giveTeamId });
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [mode, onSettings, giveTeamId, modalTask, savingAccount, newTeamOpen, teamWindow, chatPageOpen]);
+  }, [mode, onSettings, giveTeamId, modalTask, savingAccount, newTeamOpen, teamWindow, chatPageOpen, offline]);
 
   // Something just deleted (its Undo still showing) is deleted first, while you're still logged in: before logging out,
   // here or everywhere, and before deleting the account.
@@ -788,6 +812,7 @@ export default function TasksPage({ user }: { user: User }) {
   // Delete: gone at once, with "Deleted … · Undo" at the bottom for a few seconds, instead of asking "Are you sure?"
   // first (asked by the user 24 Dec 2026). The card's bin, the window's Delete button, and the Completed list's bin.
   const handleDelete = (task: Task) => {
+    if (locked()) return;
     setAdded(null); // the new note takes its place
     void teamDeleting.commit(); // (and a team task waiting for its Undo goes now)
     void chatDeletes.commit();
@@ -795,6 +820,7 @@ export default function TasksPage({ user }: { user: User }) {
     deleting.remove([task], `Deleted “${shortName(task.title)}”`);
   };
   const handleDeleteCompleted = () => {
+    if (locked()) return;
     const done = tasks.filter((task) => task.status === 'done');
     if (!done.length) return;
     setAdded(null);
@@ -855,10 +881,16 @@ export default function TasksPage({ user }: { user: User }) {
       ? { key: `team-deleted-${teamPending.n}`, text: teamPending.text, action: 'Undo', onAction: undoTeamDelete, time: UNDO_MS, onTimeUp: commitTeam, bar: true, undoKey: true }
       : chatDeletes.pending
       ? { key: `chat-deleted-${chatDeletes.pending.n}`, text: chatDeletes.pending.text, action: 'Undo', onAction: chatDeletes.undo, time: UNDO_MS, onTimeUp: chatDeletes.commit, bar: true, undoKey: true }
+      : lockedNote
+      ? { key: `offline-${lockedNote}`, text: 'You’re offline. You can change your tasks once the internet is back.', action: 'OK', onAction: () => setLockedNote(0), time: ADDED_MS, onTimeUp: () => setLockedNote(0) }
       : added
       ? { key: `added-${added.n}`, text: added.text, action: 'Show', onAction: showAdded, time: ADDED_MS, onTimeUp: () => setAdded(null) }
       : null;
 
+  // No internet, and this device has never had your tasks.
+  const nothingHere = offline && savedAt === null;
+  // Opened with no internet: there's no copy of the reminders, and "none" would be wrong, so nothing is said about them.
+  const remindersKnown = Boolean(reminderService) && !(offline && !reminders.list);
   const currentView = VIEWS.find((v) => v.id === view)!;
   const activeCount = tasks.filter((t) => t.status !== 'done').length;
   const firstName = user.name.split(' ')[0];
@@ -883,7 +915,7 @@ export default function TasksPage({ user }: { user: User }) {
   const onlyIcons = !isMobile && menuSmall;
 
   return (
-    <div className={`app-shell ${onlyIcons ? 'menu-small' : ''} ${menuSliding ? 'menu-sliding' : ''}`}>
+    <div className={`app-shell ${onlyIcons ? 'menu-small' : ''} ${menuSliding ? 'menu-sliding' : ''} ${offline ? 'offline' : ''} ${offline && !teamAway ? 'has-offline-bar' : ''}`}>
       <Sidebar
         user={user}
         mode={mode}
@@ -929,6 +961,18 @@ export default function TasksPage({ user }: { user: User }) {
         />
       )}
 
+      {offline &&
+        !teamAway &&
+        (chatPageOpen ? (
+          <OfflineBar short="No internet · New messages come later">No internet · New messages come when you’re back online</OfflineBar>
+        ) : onSettings ? (
+          <OfflineBar short="No internet · Changes can’t be saved">No internet · Changes here can’t be saved now</OfflineBar>
+        ) : savedAt === null ? (
+          <OfflineBar short="No internet">No internet · Your tasks load when you’re back online</OfflineBar>
+        ) : (
+          <OfflineBar short={`No internet · Tasks saved ${pastWhen(savedAt)}`}>No internet · You see your tasks from {pastWhen(savedAt)}</OfflineBar>
+        ))}
+
       {/* Light/dark button in the top-right corner, like on the log-in page. It sits outside <main>
           on purpose: <main> is a size container, which would pin it to the content column instead. */}
       <ThemeToggle className="page-theme" />
@@ -952,6 +996,11 @@ export default function TasksPage({ user }: { user: User }) {
               <>
                 <h1>Settings</h1>
                 <p className="muted">Your profile, the look, notifications, privacy and your account</p>
+              </>
+            ) : teamAway ? (
+              <>
+                <h1>Team</h1>
+                <p className="muted">You’re offline · waiting for the internet</p>
               </>
             ) : mode === 'team' && listPage === 'to-me' ? (
               <>
@@ -999,12 +1048,14 @@ export default function TasksPage({ user }: { user: User }) {
                 <h1>
                   {view !== 'all'
                     ? currentView.label
+                    : nothingHere
+                    ? 'Your tasks'
                     : allDoneToday
                       ? 'All done for today 🎉'
                       : `${counts.today} task${counts.today === 1 ? '' : 's'} left today`}
                 </h1>
                 <p className="muted">
-                  {activeCount === 0 ? 'No open tasks' : `${activeCount} open task${activeCount === 1 ? '' : 's'}`}
+                  {nothingHere ? 'Waiting for the internet' : activeCount === 0 ? 'No open tasks' : `${activeCount} open task${activeCount === 1 ? '' : 's'}`}
                   {/* "1 task left today" counts only what's due today: the overdue ones are said here (asked by
                       the user 24 Dec 2026; here, not in the heading, which would wrap on phones). */}
                   {counts.overdue > 0 && view !== 'overdue' && <span className="heading-overdue"> · {counts.overdue} overdue</span>}
@@ -1013,12 +1064,12 @@ export default function TasksPage({ user }: { user: User }) {
             )}
           </div>
           {mode === 'personal' && !onSettings && (
-            <button className="btn btn-primary" onClick={() => setModalTask('new')} title="New task (N)">
+            <button className="btn btn-primary" onClick={() => locked() || setModalTask('new')} aria-disabled={offline || undefined} title="New task (N)">
               <Plus size={18} />
               <span>New task</span>
             </button>
           )}
-          {mode === 'team' && giveTeamId && (
+          {mode === 'team' && giveTeamId && !teamAway && (
             <button
               className="btn btn-primary"
               onClick={openGive}
@@ -1029,7 +1080,7 @@ export default function TasksPage({ user }: { user: User }) {
             </button>
           )}
           {/* With no teams yet, the page's own "Make your first team" button does this instead. */}
-          {mode === 'team' && !teamId && !listPage && !onSettings && Boolean(teams?.length) && (
+          {mode === 'team' && !teamId && !listPage && !onSettings && !teamAway && Boolean(teams?.length) && (
             <button className="btn btn-primary" onClick={() => setNewTeamOpen(true)}>
               <Plus size={18} />
               <span>New team</span>
@@ -1095,6 +1146,7 @@ export default function TasksPage({ user }: { user: User }) {
                 className="btn btn-danger-ghost bulk-delete"
                 onClick={handleDeleteCompleted}
                 disabled={!tasks.some((task) => task.status === 'done')}
+                aria-disabled={offline || undefined}
                 title="Delete all completed tasks"
                 aria-label="Delete all completed tasks"
               >
@@ -1120,6 +1172,8 @@ export default function TasksPage({ user }: { user: User }) {
 
         {onSettings ? (
           <SettingsPage user={user} teams={teams} onSaveAccount={() => setSavingAccount(true)} beforeLogOut={finishDeletes} onNameDraft={keepNameDraft} />
+        ) : teamAway ? (
+          <OfflineTeam />
         ) : mode === 'team' ? (
           !teamService ? (
             <div className="empty">
@@ -1245,7 +1299,7 @@ export default function TasksPage({ user }: { user: User }) {
           )
         ) : (
           <>
-            {error && (
+            {error && !offline && (
               <div className="form-error page-error" role="alert">
                 <span>{error}</span>
                 <button type="button" className="icon-btn" onClick={() => setError('')} aria-label="Dismiss">
@@ -1257,6 +1311,11 @@ export default function TasksPage({ user }: { user: User }) {
             <div className="task-area" ref={listArea}>
               {loading ? (
                 <div className="center"><div className="spinner" /></div>
+              ) : nothingHere ? (
+                <div className="empty">
+                  <WifiOff size={40} strokeWidth={1.5} />
+                  <p>Your tasks aren’t on this device yet. They come once you’re back online, and from then on you see them without internet too.</p>
+                </div>
               ) : visibleTasks.length === 0 ? (
                 <div className={`empty ${celebrating ? 'all-done' : ''}`}>
                   {celebrating ? <PartyPopper size={40} strokeWidth={1.5} /> : <ClipboardList size={40} strokeWidth={1.5} />}
@@ -1267,7 +1326,7 @@ export default function TasksPage({ user }: { user: User }) {
                     </button>
                   )}
                   {!filtersActive && view !== 'completed' && (
-                    <button className="btn btn-ghost" onClick={() => setModalTask('new')}>
+                    <button className="btn btn-ghost" onClick={() => locked() || setModalTask('new')} aria-disabled={offline || undefined}>
                       <Plus size={16} /> Add a task
                     </button>
                   )}
@@ -1281,12 +1340,12 @@ export default function TasksPage({ user }: { user: User }) {
                       task={task}
                       onToday={view === 'today'}
                       showAdded={sort === 'created'}
-                      onToggle={() => setDone(task, task.status !== 'done')}
+                      onToggle={() => locked() || setDone(task, task.status !== 'done')}
                       onEdit={() => setModalTask(task)}
                       onDelete={() => handleDelete(task)}
                       flash={flash?.id === task.id ? flash.n : 0}
-                      reminders={reminderService ? (reminders.byTask.get(task.id) ?? []) : undefined}
-                      onReminders={() => setReminderFor((open) => (open === task.id ? null : task.id))}
+                      reminders={remindersKnown ? (reminders.byTask.get(task.id) ?? []) : undefined}
+                      onReminders={() => locked() || setReminderFor((open) => (open === task.id ? null : task.id))}
                       remindersPanel={
                         reminderFor === task.id
                           ? (button) => (
@@ -1320,7 +1379,7 @@ export default function TasksPage({ user }: { user: User }) {
             </div>
 
             {/* Computers only: phones have no key to press (see .key-hint in styles.css). */}
-            <p className="hint key-hint">Tip: press <kbd>N</kbd> to add a task</p>
+            {!offline && <p className="hint key-hint">Tip: press <kbd>N</kbd> to add a task</p>}
           </>
         )}
       </main>
@@ -1345,7 +1404,7 @@ export default function TasksPage({ user }: { user: User }) {
           key={modalTask === 'new' ? 'new' : modalTask.id}
           task={modalTask === 'new' ? null : modalTask}
           reminders={
-            reminderService
+            reminderService && (modalTask === 'new' || remindersKnown)
               ? {
                   saved: modalTask === 'new' ? [] : (reminders.byTask.get(modalTask.id) ?? []),
                   missing: reminders.missing,

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { UnreachableError } from '../services/internet';
 import { notificationService, NotificationsMissingError } from '../services/notifications';
 import { closePopUps } from '../services/push';
 import { watchNotifications } from '../services/teamTasks';
@@ -11,7 +12,7 @@ const RELOAD_DELAY_MS = 300;
 const EVERY_MS = 5 * 60 * 1000;
 
 export interface Notifications {
-  /** The newest notifications, newest first (null until the first load). */
+  /** The newest notifications, newest first (null until the first load; one that got no answer doesn't count). */
   items: AppNotification[] | null;
   /** How many you haven't read (all of them, not only the ones loaded). */
   unread: number;
@@ -64,7 +65,7 @@ export function useNotifications(userId: string, live: boolean): Notifications {
         return;
       }
       setError(err instanceof Error ? err.message : 'Couldn’t load the notifications.');
-      setItems((prev) => prev ?? []);
+      setItems((prev) => prev ?? (err instanceof UnreachableError ? null : []));
     }
   }, []);
 

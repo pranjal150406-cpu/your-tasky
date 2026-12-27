@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { UnreachableError } from '../services/internet';
 import { reminderService, RemindersMissingError } from '../services/reminders';
 import { watchReminders } from '../services/teamTasks';
 import type { Reminder } from '../types';
@@ -12,7 +13,7 @@ const CHECK_MS = 30_000;
 const EVERY_MS = 5 * 60 * 1000;
 
 export interface Reminders {
-  /** All your reminders, the soonest first (null until the first load). */
+  /** All your reminders, the soonest first (null until the first load; one that got no answer doesn't count). */
   list: Reminder[] | null;
   /** The same, by task. */
   byTask: ReadonlyMap<string, Reminder[]>;
@@ -57,7 +58,7 @@ export function useReminders(userId: string, onDue: () => void, live: boolean): 
         return;
       }
       setError(err instanceof Error ? err.message : 'Couldn’t load your reminders.');
-      setList((prev) => prev ?? []);
+      setList((prev) => prev ?? (err instanceof UnreachableError ? null : []));
     }
   }, []);
 

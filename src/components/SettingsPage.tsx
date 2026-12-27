@@ -15,6 +15,7 @@ import { shake } from '../utils/dom';
 import { askForPopUps, popUpState, type PopUpState } from '../utils/browserPopUps';
 import { NOTIFICATION_SWITCHES } from '../utils/notifications';
 import { useBackCloses } from '../hooks/useBackCloses';
+import { useInternet } from '../hooks/useInternet';
 import Avatar, { initials } from './Avatar';
 import ConfirmWindow from './ConfirmWindow';
 import FieldMessage from './FieldMessage';
@@ -149,6 +150,12 @@ function useSavedChoice<V>(load: () => Promise<V>, save: (next: V) => Promise<V>
     setLoadError('');
     setTries((n) => n + 1);
   }
+
+  // Couldn't it load for want of internet: again by itself, once there is.
+  const online = useInternet();
+  useEffect(() => {
+    if (online && loadError) retry();
+  }, [online]);
 
   function change(next: V) {
     setValue(next); // shows straight away

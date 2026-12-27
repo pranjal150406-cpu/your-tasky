@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { dmService } from '../services/dmChat';
+import { UnreachableError } from '../services/internet';
 import { watchDms } from '../services/teamTasks';
 import type { DmChat } from '../types';
 
@@ -10,7 +11,7 @@ const RELOAD_DELAY_MS = 250;
  * Your personal chats, newest message first, with how many messages you haven't read in each. Loads while you're
  * in at least one team (`enabled`), in Personal mode too, so the numbers in the sidebar are ready. Stays up to
  * date by itself (a new message, read on another device, files) and loads again when you come back to the tab.
- * `chats` is null until the first load finishes.
+ * `chats` is null until the first load finishes (one that got no answer doesn't count).
  */
 export function useDmChats(userId: string, enabled: boolean) {
   const [chats, setChats] = useState<DmChat[] | null>(null);
@@ -31,7 +32,7 @@ export function useDmChats(userId: string, enabled: boolean) {
     } catch (err) {
       if (id !== latest.current) return;
       setError(err instanceof Error ? err.message : 'Couldn’t load your chats.');
-      setChats((prev) => prev ?? []);
+      setChats((prev) => prev ?? (err instanceof UnreachableError ? null : []));
     }
   }, []);
 

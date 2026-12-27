@@ -5,6 +5,7 @@
 // (with a line in the chat, if it was sent there).
 import type { TaskFile } from '../types';
 import { FILE_TYPES_TEXT } from '../utils/files';
+import { gotNoAnswer } from './internet';
 import { supabase, supabaseKey, supabaseUrl } from './supabase';
 import { fail as teamFail } from './teams';
 
@@ -85,7 +86,7 @@ function cloudTaskFiles(client: Client) {
   /** Takes a stored file out of Storage (personal chats' files too: they're in the same bucket). */
   async function unstore(path: string): Promise<void> {
     const { error } = await client.storage.from(BUCKET).remove([path]);
-    if (error) throw new Error(/fetch/i.test(error.message) ? OFFLINE : `The file couldn’t be removed (${error.message}).`);
+    if (error) throw new Error(gotNoAnswer(error.message) ? OFFLINE : `The file couldn’t be removed (${error.message}).`);
   }
 
   return {
@@ -174,7 +175,7 @@ function cloudTaskFiles(client: Client) {
       const { data, error } = await client.storage.from(BUCKET).createSignedUrl(path, LINK_SECONDS, download ? { download } : undefined);
       if (error || !data) {
         const why = error?.message ?? '';
-        if (/fetch/i.test(why)) throw new Error(OFFLINE);
+        if (gotNoAnswer(why)) throw new Error(OFFLINE);
         if (/not found/i.test(why)) throw new Error('This file isn’t there any more. It may have been removed.');
         throw new Error(`The file couldn’t be opened (${why || 'no link'}).`);
       }
@@ -195,7 +196,7 @@ function cloudTaskFiles(client: Client) {
       for (let i = 0; i < paths.length; i += 100) {
         const { error: removeError } = await client.storage.from(BUCKET).remove(paths.slice(i, i + 100));
         if (removeError) {
-          throw new Error(/fetch/i.test(removeError.message) ? OFFLINE : `The files couldn’t be removed, so nothing was deleted (${removeError.message}).`);
+          throw new Error(gotNoAnswer(removeError.message) ? OFFLINE : `The files couldn’t be removed, so nothing was deleted (${removeError.message}).`);
         }
       }
     },

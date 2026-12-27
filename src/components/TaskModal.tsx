@@ -1,6 +1,7 @@
-import { Clock, X } from 'lucide-react';
+import { Clock, WifiOff, X } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { PRIORITIES, PRIORITY_LABELS, STATUSES, STATUS_LABELS, TASK_DETAILS_MAX, TASK_TITLE_MAX } from '../constants';
+import { useInternet } from '../hooks/useInternet';
 import { useNow } from '../hooks/useNow';
 import { teamService } from '../services/teams';
 import type { Priority, Reminder, Task, TaskInput, TaskStatus, Team, TeamMember } from '../types';
@@ -143,6 +144,7 @@ export default function TaskModal({ task, giveTo, reminders, onClose, onSave, on
   const [error, setError] = useState('');
   const [titleError, setTitleError] = useState(false);
   const [saving, setSaving] = useState(false);
+  const offline = !useInternet(); // to look at only: Save and Delete wait for the internet, and what you typed stays
   const titleRef = useRef<HTMLInputElement>(null);
   const now = useNow();
   // Team mode: which team, and who does it.
@@ -227,7 +229,7 @@ export default function TaskModal({ task, giveTo, reminders, onClose, onSave, on
   }, []);
 
   async function submit() {
-    if (closing) return; // Enter pressed while it closes
+    if (closing || offline) return; // Enter pressed while it closes
     setError('');
     if (!title.trim()) {
       setTitleError(true);
@@ -506,12 +508,20 @@ export default function TaskModal({ task, giveTo, reminders, onClose, onSave, on
             </dl>
           )}
 
-          {error && <p className="form-error">{error}</p>}
+          {error && !offline && <p className="form-error">{error}</p>}
+          {offline && (
+            <p className="offline-note" role="status">
+              <WifiOff size={16} aria-hidden="true" />
+              {!task || changed
+                ? 'You’re offline. Keep this window open: you can save it once the internet is back.'
+                : 'You’re offline. You can look at this task, and change it once the internet is back.'}
+            </p>
+          )}
         </div>
 
         <footer className="modal-footer">
           {task && onDelete && (
-            <button type="button" className="btn btn-danger-ghost" onClick={() => onDelete() === true && close()}>
+            <button type="button" className="btn btn-danger-ghost" onClick={() => onDelete() === true && close()} disabled={offline}>
               Delete
             </button>
           )}
@@ -519,7 +529,7 @@ export default function TaskModal({ task, giveTo, reminders, onClose, onSave, on
           <button type="button" className="btn btn-ghost" onClick={requestClose}>
             Cancel
           </button>
-          <button type="submit" className="btn btn-primary" disabled={saving}>
+          <button type="submit" className="btn btn-primary" disabled={saving || offline}>
             {task ? 'Save changes' : giveTo ? 'Give task' : 'Add task'}
           </button>
         </footer>

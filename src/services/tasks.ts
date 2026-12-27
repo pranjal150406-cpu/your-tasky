@@ -4,8 +4,9 @@
 import { TASK_DETAILS_MAX, TASK_TITLE_MAX } from '../constants';
 import type { Priority, Task, TaskInput, TaskStatus } from '../types';
 import { signOutDeletedAccount } from './auth';
+import { gotNoAnswer, unreachable, UnreachableError } from './internet';
 import { newId, read, write } from './storage';
-import { supabase } from './supabase';
+import { loginIsFresh, supabase } from './supabase';
 
 interface TaskService {
   list(userId: string): Promise<Task[]>;
@@ -136,17 +137,17 @@ function fail(error: { message: string; code?: string }): never {
     void signOutDeletedAccount(supabase);
     throw new Error('This account no longer exists, so you’ve been logged out.');
   }
-  throw new Error(
-    /fetch/i.test(error.message)
-      ? 'Can’t reach the server. Check your internet connection and try again.'
-      : `Couldn’t save to the cloud: ${error.message}`,
-  );
+  if (gotNoAnswer(error.message)) throw unreachable();
+  throw new Error(`Couldn’t save to the cloud: ${error.message}`);
 }
 
 // completed_at and updated_at are set by a database trigger, so every device agrees on them.
 function cloudTasks(client: NonNullable<typeof supabase>): TaskService {
   return {
     async list() {
+      // The login ran out and can't be renewed (no internet just now): asked without one, the database takes you for a
+      // stranger and answers "no tasks", which would empty the list.
+      if (!loginIsFresh() && !(await client.auth.getSession()).data.session) throw new UnreachableError();
       // Row-level security already limits this to the logged-in user's tasks, plus the team tasks they gave
       // or were given. Those belong to Team mode, so they're left out here (filtered in the browser, which
       // also works on a database from before Team tasks, where the team_id column doesn't exist yet).

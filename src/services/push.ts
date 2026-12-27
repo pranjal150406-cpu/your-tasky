@@ -3,6 +3,7 @@
 // Firefox, Microsoft's for Edge), which the database keeps as one of your devices (save_push_device in
 // supabase/schema.sql). From then on, what the bell tells you is also sent there (by api/push.ts), and the service
 // worker (public/sw.js) pops it up, also while the app is closed. Each device turns it on for itself.
+import { gotNoAnswer, unreachable } from './internet';
 import { supabase } from './supabase';
 
 type Client = NonNullable<typeof supabase>;
@@ -104,7 +105,7 @@ function sameKey(sub: PushSubscription): boolean {
 function fail(error: { message: string; code?: string }): never {
   // The functions aren't there: schema.sql hasn't been run since pop-ups came.
   if (error.code === 'PGRST202' || error.code === '42883') throw new PushMissingError();
-  if (/fetch/i.test(error.message)) throw new Error('Can’t reach the server. Check your internet connection and try again.');
+  if (gotNoAnswer(error.message)) throw unreachable();
   throw new Error(error.message);
 }
 

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { dropUploads, onUploadDone } from '../services/fileUploads';
+import { UnreachableError } from '../services/internet';
 import { taskFileService } from '../services/taskFiles';
 import { teamTaskService, watchTeamTasks, type TeamTaskChanges } from '../services/teamTasks';
 import type { TaskInput, TeamTask } from '../types';
@@ -31,7 +32,7 @@ async function sweepDropped() {
  * Loads while you're in at least one team (`enabled`), in Personal mode too, so the counts in the sidebar
  * are ready when you switch. Stays up to date by itself: the database says when something changed
  * (live updates), and it loads again whenever you come back to the tab.
- * `tasks` is null until the first load finishes.
+ * `tasks` is null until the first load finishes (one that got no answer doesn't count).
  */
 export function useTeamTasks(userId: string, enabled: boolean) {
   const [tasks, setTasks] = useState<TeamTask[] | null>(null);
@@ -55,7 +56,7 @@ export function useTeamTasks(userId: string, enabled: boolean) {
     } catch (err) {
       if (id !== latest.current) return;
       setError(err instanceof Error ? err.message : 'Couldn’t load the team tasks.');
-      setTasks((prev) => prev ?? []);
+      setTasks((prev) => prev ?? (err instanceof UnreachableError ? null : []));
     }
   }, []);
 

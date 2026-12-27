@@ -19,6 +19,7 @@ Think of Your Tasky as a restaurant:
 | The kitchen loudspeaker ("your teammate just handed in a task!") | Live updates | Supabase Realtime |
 | The building the restaurant rents | Where the website lives | Vercel |
 | A buzzer that still goes off after you've left | Pop-ups while the app is closed | [api/push.ts](api/push.ts) + [public/sw.js](public/sw.js) |
+| A photo of your order in your pocket, for when the restaurant is closed | Your personal tasks without internet | [savedTasks.ts](src/services/savedTasks.ts) + [public/sw.js](public/sw.js) |
 
 There's one extra case. If no kitchen is connected (no Supabase keys in .env.local), the waiters write orders in their own notebook instead: the browser's localStorage. That's "browser-only mode".
 
@@ -38,7 +39,7 @@ There's one extra case. If no kitchen is connected (no Supabase keys in .env.loc
 | **pg_cron + pg_net** | Two add-ons inside the database. pg_cron is a clock that runs a job every minute (reminders, "due soon"). pg_net lets the database call a web address (the pop-up sender). |
 | **Vercel** | Hosts the website. Each push to `main` on GitHub rebuilds it and puts it live on your-tasky.vercel.app. It also runs api/push.ts as a small server function. |
 | **web-push** | The library api/push.ts uses to sign and lock pop-up messages. |
-| **PWA (service worker + manifest)** | Lets you install the app on a phone's home screen, and shows pop-ups when the app is closed. |
+| **PWA (service worker + manifest)** | Lets you install the app on a phone's home screen, opens it without internet, and shows pop-ups when the app is closed. |
 
 ## 3. Folder by folder
 
@@ -56,18 +57,20 @@ There's one extra case. If no kitchen is connected (no Supabase keys in .env.loc
 - [types.ts](src/types.ts) describes the shape of the data (Task, Team, User…). [constants.ts](src/constants.ts) holds fixed values like labels and the 500-character name limit.
 
 **[src/pages/](src/pages/): whole screens**
-- [TasksPage.tsx](src/pages/TasksPage.tsx) is **the most important file** (about 1,360 lines). After login, almost everything is drawn here: Personal tasks, Team pages, Chats and Settings. It's one page on purpose: switching between Personal and Team keeps the sidebar and the loaded tasks.
+- [TasksPage.tsx](src/pages/TasksPage.tsx) is **the most important file** (about 1,600 lines). After login, almost everything is drawn here: Personal tasks, Team pages, Chats and Settings. It's one page on purpose: switching between Personal and Team keeps the sidebar and the loaded tasks.
 - The other pages: [AuthPage.tsx](src/pages/AuthPage.tsx) (log in / sign up), [JoinPage.tsx](src/pages/JoinPage.tsx) (invite links), and the forgot-password and reset-password pages.
 
 **[src/components/](src/components/): the pieces screens are made of**
 - [TaskModal.tsx](src/components/TaskModal.tsx) is the "New task / Edit task" window. [TaskItem.tsx](src/components/TaskItem.tsx) is one personal task card. TeamTaskItem and TeamTaskList are the Team versions. [TaskText.tsx](src/components/TaskText.tsx) is the name and details on both kinds of card ("Show more"), and [TeamTaskDetails.tsx](src/components/TeamTaskDetails.tsx) is the window with all of a team task and its files. [FilterMenu.tsx](src/components/FilterMenu.tsx) is the frosted-glass filter menu over both lists ([PriorityFilter.tsx](src/components/PriorityFilter.tsx) is the priority one).
 - Also: Sidebar, ModeSwitch (the Personal/Team switch), TeamPage, ChatPage + ChatView, NotificationBell, SettingsPage, Reminders, and Toast (the Undo note at the bottom).
+- Without internet: [OfflineBar.tsx](src/components/OfflineBar.tsx) is the thin bar at the top, and [OfflineTeam.tsx](src/components/OfflineTeam.tsx) is Team's picture, with the two islands and the plane.
 
 **[src/hooks/](src/hooks/): the memory and behaviour behind the screens**
 
 A hook is a reusable bundle of "remember this, and here's how to change it."
 - [useTasks.ts](src/hooks/useTasks.ts) holds your personal task list, loads it, and offers `createTask`, `updateTask` and `deleteTasks`.
 - useTeams, useTeamTasks, useTaskChat, useDmChats, useNotifications and useReminders do the same job for the other features.
+- useInternet says whether there's internet, so any screen can ask.
 - Some only help the screen: useClosing (windows fade out), useListMotion (cards slide), useUndoDelete, useBackCloses (the phone's Back button closes a window).
 
 **[src/context/](src/context/): things the whole app shares**
@@ -84,6 +87,7 @@ A hook is a reusable bundle of "remember this, and here's how to change it."
   - notifications.ts, reminders.ts
   - presence.ts: the green online dots
   - push.ts, install.ts
+  - internet.ts: is the server really there? savedTasks.ts and keepApp.ts: what's kept on this device for when it isn't
   - storage.ts: a tiny wrapper around localStorage
 
 **[src/utils/](src/utils/): small helper functions that remember nothing**
@@ -91,9 +95,9 @@ A hook is a reusable bundle of "remember this, and here's how to change it."
 
 **[api/push.ts](api/push.ts)**: the only server code in the project. It's a Vercel Function: the database tells it "send this pop-up", and it passes the message to Google, Apple and the others.
 
-**[public/](public/)**: copied to the website as-is. sw.js is the service worker: it shows pop-ups and opens the app when you tap one. manifest.webmanifest and icons/ give the name and icon for "Add to Home Screen".
+**[public/](public/)**: copied to the website as-is. sw.js is the service worker, a small program the browser keeps beside the app: it opens the app without internet, shows pop-ups, and opens the app when you tap one. manifest.webmanifest and icons/ give the name and icon for "Add to Home Screen".
 
-**[supabase/schema.sql](supabase/schema.sql)**: the whole database in one file (about 4,700 lines): tables, rules, automatic actions and functions. You run it in Supabase's SQL Editor, and running it again is safe.
+**[supabase/schema.sql](supabase/schema.sql)**: the whole database in one file (about 5,000 lines): tables, rules, automatic actions and functions. You run it in Supabase's SQL Editor, and running it again is safe.
 
 **[scripts/chat-lines.mjs](scripts/chat-lines.mjs)**: a small tool that made a line pattern for the chat list. It isn't part of the running app.
 
@@ -166,16 +170,16 @@ Besides tables, schema.sql holds four other kinds of thing:
 Let's follow "Buy milk, due tomorrow" from the click back to the screen.
 
 **On the screen**
-1. You click **+ New task** ([TasksPage.tsx:879](src/pages/TasksPage.tsx#L879)) or press **N** ([TasksPage.tsx:654](src/pages/TasksPage.tsx#L654)). That sets `modalTask` to `'new'`. React notices the change and draws the TaskModal window ([TasksPage.tsx:1197](src/pages/TasksPage.tsx#L1197)).
+1. You click **+ New task** ([TasksPage.tsx:1067](src/pages/TasksPage.tsx#L1067)) or press **N** ([TasksPage.tsx:786](src/pages/TasksPage.tsx#L786)). That sets `modalTask` to `'new'`. React notices the change and draws the TaskModal window ([TasksPage.tsx:1402](src/pages/TasksPage.tsx#L1402)).
 2. You type. The window keeps your text in its own memory (`useState`). Nothing has gone to the database yet.
-3. You press **Save**, and `submit()` runs ([TaskModal.tsx:236](src/components/TaskModal.tsx#L236)). It checks three things: the name isn't empty, the due date isn't before the start date, and no reminder time is in the past. If all is well, Save greys out so you can't save twice. Then it calls `onSave` with a tidy object: `{ title: 'Buy milk', status: 'todo', priority: 'medium', dueDate: … }`.
+3. You press **Save**, and `submit()` runs ([TaskModal.tsx:231](src/components/TaskModal.tsx#L231)). It checks three things: the name isn't empty, the due date isn't before the start date, and no reminder time is in the past. If all is well, Save greys out so you can't save twice. Then it calls `onSave` with a tidy object: `{ title: 'Buy milk', status: 'todo', priority: 'medium', dueDate: … }`.
 
 **In the memory layer**
-4. TasksPage gave the window that `onSave` function ([TasksPage.tsx:1218](src/pages/TasksPage.tsx#L1218)). For a new task, it gets the card animation ready, then calls `createTask(input)`.
-5. `createTask` lives in [useTasks.ts:80](src/hooks/useTasks.ts#L80). It notes "a save is on its way", so a background reload can't hide your new task for a moment. Then it asks the service to save it.
+4. TasksPage gave the window that `onSave` function ([TasksPage.tsx:1422](src/pages/TasksPage.tsx#L1422)). For a new task, it gets the card animation ready, then calls `createTask(input)`.
+5. `createTask` lives in [useTasks.ts:147](src/hooks/useTasks.ts#L147). It notes "a save is on its way", so a background reload can't hide your new task for a moment. Then it asks the service to save it.
 
 **The waiter walks to the kitchen**
-6. `taskService.create` runs ([tasks.ts:158](src/services/tasks.ts#L158)). It's the cloud version because your Supabase keys exist; that choice is made once, at [tasks.ts:181](src/services/tasks.ts#L181). It renames the fields to the database's style (`dueDate` becomes `due_date`), then runs:
+6. `taskService.create` runs ([tasks.ts:159](src/services/tasks.ts#L159)). It's the cloud version because your Supabase keys exist; that choice is made once, at [tasks.ts:182](src/services/tasks.ts#L182). It renames the fields to the database's style (`dueDate` becomes `due_date`), then runs:
    ```ts
    client.from('tasks').insert(row).select().single()
    ```
@@ -190,14 +194,14 @@ Let's follow "Buy milk, due tomorrow" from the click back to the screen.
    - saves the row and sends it back
 
 **Back to the screen**
-9. The service turns the row back into the app's shape (`fromRow`, [tasks.ts:89](src/services/tasks.ts#L89)). The hook adds it to the list: `setTasks(prev => [...prev, task])`.
+9. The service turns the row back into the app's shape (`fromRow`, [tasks.ts:90](src/services/tasks.ts#L90)). The hook adds it to the list: `setTasks(prev => [...prev, task])`.
 10. Any reminders you set are saved next. Then the window fades out.
-11. The list changed, so React redraws the page. TasksPage keeps only the tasks for the list you're on (Today, Upcoming…), sorts them ([TasksPage.tsx:640](src/pages/TasksPage.tsx#L640)), and draws one TaskItem card for each.
-12. `landed()` ([TasksPage.tsx:697](src/pages/TasksPage.tsx#L697)) finishes the job:
+11. The list changed, so React redraws the page. TasksPage keeps only the tasks for the list you're on (Today, Upcoming…), sorts them ([TasksPage.tsx:773](src/pages/TasksPage.tsx#L773)), and draws one TaskItem card for each.
+12. `landed()` ([TasksPage.tsx:839](src/pages/TasksPage.tsx#L839)) finishes the job:
     - If the task shows on this list, its card glows and the page scrolls to it.
     - If it doesn't (you're on Today and it's due tomorrow), a note says "Added to Upcoming (due …)" with a **Show** button.
 
-**If something goes wrong:** `fail()` ([tasks.ts:129](src/services/tasks.ts#L129)) turns database error codes into plain words, like "Can't reach the server…". The error travels back up to the window, which shows it and turns Save back on. Your typed text is still there.
+**If something goes wrong:** `fail()` ([tasks.ts:130](src/services/tasks.ts#L130)) turns database error codes into plain words, like "Can't reach the server…". The error travels back up to the window, which shows it and turns Save back on. Your typed text is still there.
 
 **Your other devices:** personal tasks aren't sent live. Your phone sees the new task the next time it reloads the list, when you switch back to the app or once a minute. Team tasks and chats are different: the database announces changes over Realtime, so other people see them right away.
 
@@ -251,3 +255,24 @@ Push service               Google, Apple, Mozilla or Microsoft
         ▼
 public/sw.js               shows the pop-up; tapping it opens the app
 ```
+
+## 7. When there's no internet
+
+Personal opens without internet, to look at. Team needs internet. Two things have to be on your device for that, and different parts look after them:
+
+| What | Who keeps it | When it's renewed |
+|---|---|---|
+| The app itself (the page, its code and its styles) | The service worker, [public/sw.js](public/sw.js) | Each time you open the app with internet |
+| Your personal tasks | [savedTasks.ts](src/services/savedTasks.ts), in the browser's storage | Each time the list loads or changes |
+
+**Opening the app**
+1. The browser asks the service worker for the page. The service worker always asks Vercel first, so with internet you get the newest version. It uses the kept page only if there's no answer (or none within 4 seconds).
+2. The app starts and asks the server a tiny question: "are you there?" ([internet.ts](src/services/internet.ts)). It doesn't trust the browser's own word for it: a phone can be on a café's Wi-Fi that leads nowhere.
+3. No answer? Then useTasks takes the copy of your tasks, and TasksPage shows the bar with the time the copy was made. In Team mode, OfflineTeam takes the page's place.
+4. While you're offline, it asks again every 5 seconds. As soon as there's an answer, everything loads again by itself.
+
+**A few details**
+- Your login runs out after an hour and is then renewed on the server. Without internet that can't be done, so the app goes by the login that's kept in the browser, and renews it as soon as it can.
+- If the connection drops for a second or two (Wi-Fi to mobile data), nothing changes on the page: it asks twice before it says you're offline.
+- Changes wait for the internet. Saving them on the device and sending them later is possible, but then two devices can change the same task, and the app has to decide who wins. That's a bigger step.
+- Logging out takes the copy off the device, also without internet, so the next person at that computer doesn't find your tasks.
