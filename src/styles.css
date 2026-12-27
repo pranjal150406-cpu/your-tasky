@@ -7003,7 +7003,8 @@ button.notif-item:hover .notif-check {
   color: #ffffff;
 }
 
-/* The Chats page with no chat open: the list fills a phone's screen; on computers an empty pane is beside it. */
+/* The Chats page with no chat open: the list fills a phone's screen; on computers your people go round beside it
+   (components/ChatOrbit.tsx, picked by the user from moving pictures, 27 Dec 2026). */
 .chat-page.nothing-open .chat-list {
   display: flex;
   width: 100%;
@@ -7016,22 +7017,281 @@ button.notif-item:hover .notif-check {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 12px;
-  padding: 24px;
-  color: var(--text-subtle);
-  text-align: center;
-  background: var(--surface);
+  overflow: hidden;
+  container: chat-none / size; /* the rings are as big as fits (.orbit) */
+  background:
+    radial-gradient(ellipse 40% 42% at 12% 27%, rgb(34 205 189 / var(--glow)), transparent),
+    radial-gradient(ellipse 44% 46% at 94% 34%, rgb(123 123 255 / var(--glow)), transparent),
+    radial-gradient(ellipse 48% 36% at 52% 100%, rgb(255 140 172 / var(--glow)), transparent),
+    var(--surface);
+  --glow: 0.26;
+}
+[data-theme='dark'] .chat-none {
+  --glow: 0.17;
 }
 .chat-none p {
-  max-width: 280px;
-  margin: 0;
+  margin: 4px 0 0;
   color: var(--text-muted);
-  font-size: 14px;
+  font-size: 14.5px;
 }
 .chat-none-theme {
   position: absolute;
   top: 15px;
   right: 16px;
+}
+.orbit-title {
+  margin: 0;
+  background: linear-gradient(100deg, #0a857e, #0b74c4 48%, #6f4fe8);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  font-size: 30px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+[data-theme='dark'] .orbit-title {
+  background-image: linear-gradient(100deg, #6fe9da, #7cc8ff 50%, #b9a6ff);
+}
+.orbit-new {
+  margin-top: 16px;
+  padding: 0 19px 0 15px;
+  border-radius: 999px;
+}
+
+/* Drawn 442 wide (the biggest ring with half a face on each side): --u is how big one of those is here. */
+.orbit {
+  --size: clamp(280px, min(100cqw - 48px, 100cqh - 180px), 540px);
+  --u: calc(var(--size) / 442);
+  --face: max(36px, 50 * var(--u));
+  position: relative;
+  flex: none;
+  width: var(--size);
+  height: var(--size);
+  margin-bottom: 14px;
+}
+.orbit ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+/* No room for them: only the words and the button. */
+@container chat-none (max-height: 455px) {
+  .orbit { display: none; }
+}
+/* Everything in it is put with its middle in the middle. */
+.orbit :is(.orbit-ring, .orbit-sun, .orbit-wave) {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: var(--w);
+  height: var(--w);
+  margin: calc(var(--w) / -2);
+}
+.on-1 { --far: calc(80 * var(--u)); --round: 20s; }
+.on-2 { --far: calc(136 * var(--u)); --round: 30s; }
+.on-3 { --far: calc(192 * var(--u)); --round: 40s; }
+.orbit-ring {
+  --w: calc(2 * var(--far));
+  border: 2px dashed color-mix(in srgb, var(--line) 42%, transparent);
+  border-radius: 50%;
+  animation: orbit-ring-in 0.6s ease-out backwards;
+}
+.orbit-ring.on-1 { --line: #14b3ad; }
+.orbit-ring.on-2 { --line: #3d7ff2; animation-delay: 0.07s; }
+.orbit-ring.on-3 { --line: #9a6bff; animation-delay: 0.14s; }
+@keyframes orbit-ring-in {
+  from { opacity: 0; transform: scale(0.75); }
+}
+/* The big bubble in the middle: someone's typing, and rings go out from it. */
+.orbit-sun,
+.orbit-wave {
+  --w: calc(82 * var(--u));
+  border-radius: 33%;
+}
+.orbit-sun {
+  display: grid;
+  place-items: center;
+  background: var(--brand-gradient);
+  box-shadow: 0 16px 30px -12px var(--brand-glow);
+  animation: orbit-breathe 4s ease-in-out infinite;
+}
+.orbit-sun > * {
+  grid-area: 1 / 1;
+}
+.orbit-sun svg {
+  width: 55%;
+}
+.orbit-dots {
+  display: flex;
+  gap: calc(2.4 * var(--u));
+  margin-bottom: calc(4.6 * var(--u)); /* (the bubble's own middle is a bit higher: its point hangs under it) */
+}
+.orbit-dots > * {
+  width: calc(5.6 * var(--u));
+  height: calc(5.6 * var(--u));
+  border-radius: 50%;
+  background: #0b8fc0;
+  animation: orbit-type 6s ease-in-out infinite;
+}
+.orbit-dots > :nth-child(2) { animation-delay: 0.16s; }
+.orbit-dots > :nth-child(3) { animation-delay: 0.32s; }
+.orbit-wave {
+  background: #17a8c0;
+  opacity: 0;
+  animation: orbit-wave 4s ease-out infinite;
+}
+.orbit-wave.late { animation-delay: 2s; }
+@keyframes orbit-breathe {
+  50% { transform: scale(1.06) rotate(-3deg); }
+}
+/* Three hops, then a rest: someone's typing, and thinks. */
+@keyframes orbit-type {
+  0%, 11%, 18%, 29%, 36%, 47%, 100% { opacity: 0.55; transform: none; }
+  5.5%, 23.5%, 41.5% { opacity: 1; transform: translateY(calc(-4.6 * var(--u))); }
+}
+@keyframes orbit-wave {
+  0% { opacity: 0.34; transform: scale(1); }
+  80%, 100% { opacity: 0; transform: scale(2.1); }
+}
+/* One place on a ring: turned to it, out to the ring, and turned back, so what's in it stays upright all the way round.
+   (Only `transform` changes, so the browser does it without drawing the page again.) */
+.orbit-arm {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 0;
+  height: 0;
+  transform: rotate(var(--at)) translateX(var(--far)) rotate(calc(-1 * var(--at)));
+  animation: orbit-round var(--round) linear infinite;
+}
+.orbit-arm.on-2 { animation-direction: reverse; }
+@keyframes orbit-round {
+  to { transform: rotate(calc(var(--at) + 360deg)) translateX(var(--far)) rotate(calc(-1 * var(--at) - 360deg)); }
+}
+/* You're at a face: everyone waits. */
+.orbit:has(.orbit-face:is(:hover, :focus-visible)) .orbit-arm { animation-play-state: paused; }
+.orbit-arm:has(.orbit-face:is(:hover, :focus-visible)) { z-index: 1; } /* its name is over the others */
+.orbit-toy,
+.orbit-ball,
+.orbit-face {
+  position: absolute;
+  width: var(--w);
+  height: var(--w);
+  margin: calc(var(--w) / -2);
+  border-radius: 50%;
+}
+.orbit-toy,
+.orbit-ball {
+  animation: orbit-pop 0.5s 0.25s cubic-bezier(0.3, 1.5, 0.5, 1) backwards;
+}
+.orbit-toy {
+  --w: max(26px, 34 * var(--u));
+  display: grid;
+  place-items: center;
+  background: #ffffff;
+  box-shadow: 0 6px 14px -6px rgb(10 40 80 / 0.45);
+  font-size: calc(var(--w) / 2);
+  line-height: 1;
+}
+[data-theme='dark'] .orbit-toy { background: #21414d; }
+.orbit-ball {
+  --w: calc(13 * var(--u));
+  background: color-mix(in srgb, var(--accent) 45%, var(--surface));
+}
+.orbit-face {
+  --w: var(--face);
+  padding: 0;
+  animation: orbit-pop 0.5s calc(0.1s + var(--nth) * 0.07s) cubic-bezier(0.3, 1.5, 0.5, 1) backwards;
+}
+@keyframes orbit-pop {
+  from { transform: scale(0); }
+}
+.orbit-disc {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--from), var(--to));
+  box-shadow: 0 0 0 3.5px var(--surface), 0 10px 18px -8px rgb(10 40 80 / 0.5);
+  color: var(--on, #ffffff);
+  font-size: calc(var(--w) * 0.33);
+  font-weight: 700;
+  transition: transform 0.24s cubic-bezier(0.3, 1.9, 0.45, 1);
+}
+.face-1 { --from: #0d998c; --to: #0a70c2; }
+.face-2 { --from: #e65a2c; --to: #d42a5c; }
+.face-3 { --from: #7c5af2; --to: #c13bab; }
+.face-4 { --from: #ffcb45; --to: #f59a26; --on: #5a2c00; }
+.face-5 { --from: #1f9658; --to: #0a776c; }
+.face-6 { --from: #3b7af0; --to: #5542e0; }
+.orbit-face:is(:hover, :focus-visible) .orbit-disc { transform: scale(1.16); }
+.orbit-face:focus-visible { outline: none; }
+.orbit-face:focus-visible .orbit-disc { outline: 3px solid var(--accent); outline-offset: 4px; }
+.orbit-face .online-dot {
+  right: 0;
+  bottom: 0;
+  width: 13px;
+  height: 13px;
+  box-shadow: 0 0 0 3px var(--surface);
+}
+.orbit-count {
+  position: absolute;
+  top: -6px;
+  right: -7px;
+  min-width: 21px;
+  height: 21px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--count-red);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 21px;
+  text-align: center;
+  animation: orbit-pop 0.45s cubic-bezier(0.3, 1.9, 0.45, 1);
+}
+.orbit-name {
+  position: absolute;
+  top: calc(100% + 11px);
+  left: 50%;
+  max-width: min(200px, 100cqw - 2 * var(--far) - 12px); /* so it fits, also when the face is at the side */
+  overflow: hidden;
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: var(--text);
+  color: var(--surface);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  opacity: 0;
+  transform: translate(-50%, -6px);
+  transition: opacity 0.14s, transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+  pointer-events: none;
+}
+.orbit-face:is(:hover, :focus-visible) .orbit-name {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+/* A tablet has no mouse to come near with: the names are always there, small (on a bit of the card's colour, so they can
+   also be read over the bubble in the middle). */
+@media (hover: none) {
+  .orbit-name {
+    top: calc(100% + 5px);
+    max-width: 96px;
+    padding: 0 6px;
+    background: color-mix(in srgb, var(--surface) 86%, transparent);
+    color: var(--text);
+    font-size: 11.5px;
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .orbit * { animation: none; transition: none; }
 }
 @container (min-width: 760px) {
   .chat-page .chat-list,

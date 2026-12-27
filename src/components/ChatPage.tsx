@@ -12,6 +12,7 @@ import { reducedMotion } from '../utils/motion';
 import { chatPartner } from '../utils/teamTasks';
 import Avatar from './Avatar';
 import BoxEdge from './BoxEdge';
+import ChatOrbit from './ChatOrbit';
 import { firstName } from './ChatView';
 import DmChat from './DmChat';
 import NewChatBox from './NewChatBox';
@@ -563,8 +564,7 @@ export default function ChatPage(props: Props) {
       ) : (
         <section className="chat-none" aria-label="No chat open">
           <ThemeToggle className="chat-none-theme" />
-          <MessageCircle size={42} strokeWidth={1.4} />
-          <p>Pick a chat, or press + to start one with someone in your teams.</p>
+          <ChatOrbit chats={dms} online={online} onPick={onPickDm} onNew={dmService ? () => setPicking(true) : undefined} />
         </section>
       )}
     </div>
