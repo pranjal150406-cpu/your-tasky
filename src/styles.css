@@ -2690,6 +2690,9 @@ kbd {
   gap: 16px;
   animation: fade-in 0.25s ease;
 }
+.team-home:not(.settings) .team-card {
+  border-radius: 24px;
+}
 .team-card {
   padding: 22px 24px;
   background: var(--surface);
@@ -2753,7 +2756,12 @@ kbd {
 .team-name {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 18px;
+  border-color: transparent;
+  background: linear-gradient(100deg, color-mix(in srgb, #16b8ad 20%, var(--surface)), color-mix(in srgb, #4f7bff 14%, var(--surface)));
+}
+.team-name .avatar {
+  box-shadow: 0 0 0 3px var(--surface), 0 0 0 5.5px #16a5b0;
 }
 .team-name-info {
   flex: 1;
@@ -2807,81 +2815,226 @@ kbd {
   color: var(--accent);
 }
 /* The top of the Overview: four boxes that count what needs you, and the most urgent, each with its button.
-   Gold: hand-ins to check; red: overdue; orange: due today; teal: messages. */
-.wait-check { --k: #eab308; --k-soft: #fff1c9; --k-text: #8a6500; --k-on: #3b2a00; }
-.wait-late { --k: #d92b4e; --k-soft: #ffe9ee; --k-text: var(--red-text); --k-on: #ffffff; }
-.wait-today { --k: #f59e0b; --k-soft: #ffeedd; --k-text: var(--amber-text); --k-on: #3b2300; }
-.wait-chat { --k: #0b7fa0; --k-soft: #e0f1f6; --k-text: var(--accent-hover); --k-on: #ffffff; }
-[data-theme='dark'] .wait-check { --k-soft: rgba(234, 179, 8, 0.2); --k-text: #fde047; }
-[data-theme='dark'] .wait-late { --k-soft: rgba(217, 43, 78, 0.24); }
-[data-theme='dark'] .wait-today { --k-soft: rgba(245, 158, 11, 0.18); }
-[data-theme='dark'] .wait-chat { --k-soft: rgba(11, 127, 160, 0.28); }
+   Gold: hand-ins to check; red: overdue; orange: due today; blue: messages. A box runs from --a to --b, with --ink on it;
+   its rows in the list are --row. */
+.wait-check { --a: #ffe08a; --b: #ffb91f; --ink: #4a3200; --row: #fff1c6; }
+.wait-late { --a: #f2506a; --b: #b81a3f; --ink: #ffffff; --row: #ffe4e9; }
+.wait-today { --a: #ffbd80; --b: #ff8f3f; --ink: #4a2000; --row: #ffe8d4; }
+.wait-chat { --a: #0f949a; --b: #225dcb; --ink: #ffffff; --row: #dcf0f6; }
+[data-theme='dark'] :is(.wait-check, .wait-late, .wait-today, .wait-chat) { --row: color-mix(in srgb, var(--b) 27%, var(--surface)); }
 .wait-boxes {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
+  gap: 16px;
+  margin-bottom: 4px; /* (they stick out a little, crooked as they lie) */
 }
+/* The button itself never moves (the mouse would slip off its edge): only what's in it does. */
 .wait-box {
+  position: relative;
   display: grid;
-  grid-template-columns: auto 1fr;
-  align-items: center;
-  gap: 8px 12px;
-  padding: 14px;
-  border: 1px solid color-mix(in srgb, var(--k) 45%, var(--border));
-  border-radius: var(--radius);
-  background: linear-gradient(135deg, var(--k-soft), transparent 85%), var(--surface);
-  color: var(--text);
+  align-content: end;
+  gap: 1px;
+  min-height: 132px;
+  padding: 16px 18px;
+  border: 0;
+  border-radius: 24px;
+  background: none;
+  color: var(--ink);
   font: inherit;
   text-align: left;
   cursor: pointer;
-  transition: box-shadow 0.15s, border-color 0.15s;
+  transition: color 0.3s;
 }
-.wait-box:hover:not(:disabled) {
-  border-color: var(--k);
-  box-shadow: var(--shadow);
+.wait-box > * {
+  position: relative;
+  transition: 0.5s cubic-bezier(0.3, 1.9, 0.45, 1); /* over its goal and back: springy */
+  transition-property: translate, rotate, scale;
 }
-.wait-box[aria-pressed='true'] {
-  border-color: var(--k);
-  box-shadow: 0 0 0 2px var(--k);
+/* The coloured plate lies a little crooked, each its own way. The words on it stay straight, so they stay sharp. */
+.wait-plate {
+  --circles: radial-gradient(circle 64px at calc(100% - 38px) 34px, rgba(255, 255, 255, 0.2) 98%, transparent),
+    radial-gradient(circle 39px at calc(100% - 97px) -7px, rgba(255, 255, 255, 0.14) 98%, transparent);
+  position: absolute !important;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  background: var(--circles),
+    linear-gradient(145deg, color-mix(in srgb, var(--a) 34%, var(--surface)), color-mix(in srgb, var(--b) 26%, var(--surface)));
+  rotate: calc(var(--tilt) * var(--crooked, 1));
 }
-.wait-box:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 3px;
+.wait-box:nth-child(1) { --tilt: -2.2deg; }
+.wait-box:nth-child(2) { --tilt: 1.7deg; }
+.wait-box:nth-child(3) { --tilt: -1.6deg; }
+.wait-box:nth-child(4) { --tilt: 2.1deg; }
+/* Its full colour, on top of a pale one: a box with nothing in it is pale. */
+.wait-plate::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--circles), linear-gradient(145deg, var(--a), var(--b));
+  transition: opacity 0.35s;
+}
+.wait-box:enabled .wait-plate {
+  box-shadow: 0 16px 26px -16px var(--b);
+}
+/* A band of light goes over it (below). */
+.wait-plate::before {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  inset: -20% auto -20% -60%;
+  width: 46%;
+  background: linear-gradient(100deg, transparent, rgba(255, 255, 255, 0.5), transparent);
+  transform: skewX(-14deg);
+}
+.wait-box > .wait-icon {
+  position: absolute;
+  top: 13px;
+  right: 12px;
+  width: 62px;
+  height: 62px;
+  rotate: 8deg;
+  filter: drop-shadow(0 6px 7px rgba(0, 0, 0, 0.2));
 }
 .wait-box > strong {
-  color: var(--k-text);
-  font-size: 26px;
-  line-height: 1;
+  font-size: 42px;
+  line-height: 1.15;
+  letter-spacing: -0.03em;
 }
 .wait-label {
-  grid-column: 1 / -1;
-  color: var(--text-muted);
-  font-size: 13px;
-  font-weight: 600;
+  font-size: 13.5px;
+  font-weight: 700;
 }
 /* Nothing of this kind: quiet. */
 .wait-box:disabled {
-  border-color: var(--border);
-  background: var(--surface);
+  color: color-mix(in srgb, var(--text) 65%, var(--text-muted));
   cursor: default;
 }
-.wait-box:disabled > strong {
-  color: var(--text-subtle);
+.wait-box:disabled .wait-plate::after {
+  opacity: 0;
 }
 .wait-box:disabled > .wait-icon {
-  background: var(--gray-soft);
-  color: var(--text-subtle);
+  opacity: 0.6;
+  filter: none;
 }
-.wait-icon {
-  display: grid;
-  place-items: center;
-  flex-shrink: 0;
-  width: 36px;
-  height: 36px;
-  border-radius: var(--radius-md);
-  background: var(--k);
-  color: var(--k-on);
+/* The mouse or the keyboard on it: it lifts and lies straight. */
+@media (hover: hover) {
+  .wait-box:hover { z-index: 1; }
+  .wait-box:hover > * { translate: 0 -5px; }
+  .wait-box:hover > .wait-plate { rotate: 0deg; scale: 1.03; }
+  .wait-box:hover > .wait-icon { rotate: 0deg; scale: 1.1; }
+  .wait-box:disabled:hover > * { translate: 0 -2px; }
 }
+.wait-box:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 6px;
+}
+.wait-box:focus-visible > :is(.wait-plate, .wait-icon) { rotate: 0deg; }
+/* Picked (the list shows only these): it stays straight, with a ring. */
+.wait-box[aria-pressed='true'] > :is(.wait-plate, .wait-icon) { rotate: 0deg; }
+.wait-box[aria-pressed='true'] > .wait-plate {
+  box-shadow: 0 0 0 3px var(--bg), 0 0 0 6px var(--b);
+}
+.wait-box:active:enabled > .wait-plate { scale: 0.98; }
+
+/* The icons (OverviewIcons.tsx), and what each does when you come to its box: TeamWaiting.tsx puts "acting" on it. */
+.overview-icon {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.overview-icon text {
+  fill: #a84805;
+  font: 700 22px var(--font);
+  letter-spacing: -1px;
+  text-anchor: middle;
+}
+.icon-spark,
+.icon-sound,
+.icon-page { opacity: 0; }
+.acting .wait-plate::before { animation: act-shine 0.75s 0.08s ease-in-out both; }
+@keyframes act-shine { to { transform: translateX(480%) skewX(-14deg); } }
+/* To check: the seal goes up, comes down on the paper, and its tick is drawn again. */
+.acting .icon-seal { animation: act-seal 1s both; transform-origin: 46.5px 46.5px; }
+.acting .icon-tick { animation: act-tick 1s both; stroke-dasharray: 1; }
+.acting .icon-board { animation: act-board 1s both; transform-origin: 28px 59px; }
+.acting .icon-spark { animation: act-spark 1s both; transform-origin: 46.5px 46.5px; }
+@keyframes act-seal {
+  0% { transform: none; }
+  28% { transform: translate(3px, -13px) scale(1.32) rotate(16deg); animation-timing-function: cubic-bezier(0.6, 0, 1, 0.6); }
+  42% { transform: scale(0.84); animation-timing-function: ease-out; }
+  58% { transform: scale(1.12); }
+  72% { transform: scale(0.97); }
+  84%, 100% { transform: none; }
+}
+@keyframes act-tick {
+  0% { stroke-dashoffset: 0; }
+  16%, 48% { stroke-dashoffset: 1; animation-timing-function: ease-out; }
+  90%, 100% { stroke-dashoffset: 0; }
+}
+@keyframes act-board {
+  0%, 37% { transform: none; }
+  45% { transform: scale(1.05, 0.93); }
+  60% { transform: scale(0.98, 1.03); }
+  80%, 100% { transform: none; }
+}
+@keyframes act-spark {
+  0%, 40% { opacity: 0; transform: scale(0.55); }
+  48% { opacity: 1; }
+  80%, 100% { opacity: 0; transform: scale(1.18); }
+}
+/* Overdue: the clock rings while its hand goes round. (Nothing overdue: only the hand.) */
+.acting:enabled .icon-clock { animation: act-ring 1s both; transform-origin: 32px 40px; }
+.acting:enabled .icon-sound { animation: act-sound 1s both; transform-origin: 32px 35px; }
+.acting .icon-minutes { animation: act-minutes 1s cubic-bezier(0.4, 0, 0.2, 1) both; transform-origin: 32px 35px; }
+@keyframes act-ring {
+  0% { transform: none; }
+  8% { transform: rotate(-15deg) translateY(-3px); }
+  18% { transform: rotate(14deg) translateY(-4px); }
+  28% { transform: rotate(-13deg) translateY(-4px); }
+  38% { transform: rotate(12deg) translateY(-3px); }
+  50% { transform: rotate(-9deg) translateY(-2px); }
+  62% { transform: rotate(7deg); }
+  74% { transform: rotate(-4deg); }
+  86% { transform: rotate(2deg); }
+  100% { transform: none; }
+}
+@keyframes act-sound {
+  0% { opacity: 0; transform: scale(0.86); }
+  14%, 26% { opacity: 1; transform: scale(1.02); }
+  34% { opacity: 0.2; transform: scale(1.1); }
+  42%, 56% { opacity: 1; transform: scale(1.02); }
+  80%, 100% { opacity: 0; transform: scale(1.14); }
+}
+@keyframes act-minutes { to { transform: rotate(360deg); } }
+/* Due today: a page comes loose on one side and falls off. */
+.acting .icon-page { animation: act-page 1.05s both; transform-origin: 54px 26px; }
+.acting .icon-rings { animation: act-hop 0.5s both; }
+@keyframes act-page {
+  0% { opacity: 1; transform: none; }
+  30% { opacity: 1; transform: rotate(-13deg); animation-timing-function: cubic-bezier(0.5, 0, 0.9, 0.6); }
+  74% { opacity: 1; }
+  100% { opacity: 0; transform: translate(-22px, 46px) rotate(-46deg); }
+}
+@keyframes act-hop { 40% { transform: translateY(-3px); } }
+/* New messages: someone is typing, and the answer pops up. */
+.acting .icon-dot { animation: act-dot 0.42s ease-in-out 2 both; }
+.acting .icon-dot:nth-child(2) { animation-delay: 0.09s; }
+.acting .icon-dot:nth-child(3) { animation-delay: 0.18s; }
+.acting .icon-answer { animation: act-answer 1.05s both; transform-origin: 58px 58px; }
+@keyframes act-dot { 40% { transform: translateY(-6px); } }
+@keyframes act-answer {
+  0% { transform: none; }
+  14%, 48% { transform: scale(0); }
+  70% { transform: scale(1.18) rotate(-4deg); }
+  84% { transform: scale(0.95); }
+  100% { transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wait-box, .wait-box *, .wait-plate::before, .wait-plate::after { animation: none !important; transition: none !important; }
+}
+
 .wait-card .team-card-title {
   min-height: 32px;
   margin-bottom: 10px;
@@ -2901,15 +3054,14 @@ kbd {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-left: 3px solid var(--k);
-  border-radius: var(--radius);
-  background: linear-gradient(100deg, var(--k-soft), transparent 55%);
+  padding: 11px 14px 11px 12px;
+  border-radius: 18px;
+  background: linear-gradient(100deg, var(--row), color-mix(in srgb, var(--row) 30%, var(--surface)) 70%);
 }
 .wait-row .wait-icon {
-  width: 30px;
-  height: 30px;
+  flex-shrink: 0;
+  width: 38px;
+  height: 38px;
 }
 .wait-row .btn {
   flex-shrink: 0;
@@ -2938,22 +3090,36 @@ kbd {
 .wait-none {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 14px;
   margin: 0;
   padding: 14px 18px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface);
-  color: var(--text-muted);
+  border-radius: 24px;
+  background: linear-gradient(100deg, color-mix(in srgb, #1fbf8a 24%, var(--surface)), color-mix(in srgb, #1fbf8a 7%, var(--surface)) 80%);
   font-weight: 600;
 }
-.wait-none svg {
-  color: var(--green-text);
+.wait-none .overview-icon {
+  flex-shrink: 0;
+  width: 46px;
+  height: 46px;
 }
 @container (max-width: 560px) {
   .wait-boxes {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 10px;
+    gap: 14px 12px;
+  }
+  .wait-box {
+    --crooked: 0.7;
+    min-height: 112px;
+    padding: 12px 16px;
+  }
+  .wait-box > .wait-icon {
+    top: 9px;
+    right: 9px;
+    width: 54px;
+    height: 54px;
+  }
+  .wait-box > strong {
+    font-size: 36px;
   }
   /* The whole width for the words: up to two lines. */
   .wait-text > span {
@@ -3022,25 +3188,41 @@ kbd {
   list-style: none;
 }
 .team-tile {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 14px;
   width: 100%;
   height: 100%;
-  padding: 12px 14px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface);
-  color: var(--text);
+  padding: 18px;
+  overflow: hidden;
+  border-radius: 20px;
+  background: radial-gradient(circle 75px at calc(100% - 55px) calc(100% - 13px), rgba(255, 255, 255, 0.11) 98%, transparent),
+    radial-gradient(90% 160% at 100% 0, #4a63ea, transparent 60%), linear-gradient(120deg, #0a7a78, #0a6aa8);
+  color: #ffffff;
   text-align: left;
-  transition: border-color 0.15s, background-color 0.15s, transform 0.15s, box-shadow 0.15s;
+  box-shadow: 0 14px 24px -16px #0b76b8;
+  transition: transform 0.2s, box-shadow 0.2s;
 }
 .team-tile:hover {
   text-decoration: none;
-  border-color: var(--accent);
-  background: var(--surface-hover);
-  transform: translateY(-1px);
-  box-shadow: var(--shadow);
+  transform: translateY(-3px);
+  box-shadow: 0 20px 28px -16px #0b76b8;
+}
+.team-tile:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+.team-tile .team-badge {
+  width: 48px;
+  height: 48px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.16);
+  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.5);
+  font-size: 19px;
+}
+.team-tile strong {
+  font-size: 16px;
 }
 .team-tile-info {
   flex: 1;
@@ -3055,21 +3237,31 @@ kbd {
   white-space: nowrap;
 }
 .team-tile-info .muted {
+  color: inherit;
   font-size: 13px;
   font-weight: 400;
 }
 .team-tile-crown {
   flex-shrink: 0;
-  color: var(--amber-text);
+  width: 26px;
+  height: 26px;
 }
 .team-tile-arrow {
   flex-shrink: 0;
-  color: var(--text-subtle);
-  transition: transform 0.15s, color 0.15s;
+  transition: transform 0.2s;
 }
 .team-tile:hover .team-tile-arrow {
-  color: var(--accent);
-  transform: translateX(2px);
+  transform: translateX(4px);
+}
+/* A very small phone: "You own it · 5 people" on two lines instead of cut off. */
+@container (max-width: 330px) {
+  .team-tile {
+    gap: 12px;
+    padding: 14px;
+  }
+  .team-tile-info .muted {
+    white-space: normal;
+  }
 }
 
 /* People in a team. */

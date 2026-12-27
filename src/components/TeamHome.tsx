@@ -1,8 +1,9 @@
-import { ChevronRight, ClipboardCheck, Crown, Link2, Pencil, Plus, UsersRound, type LucideIcon } from 'lucide-react';
+import { ChevronRight, ClipboardCheck, Link2, Pencil, Plus, UsersRound, type LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import type { Team, User } from '../types';
 import Avatar, { initials } from './Avatar';
+import OverviewIcon from './OverviewIcons';
 
 const STEPS: { icon: LucideIcon; title: string; text: string }[] = [
   { icon: UsersRound, title: 'Make a team', text: 'You’re its owner, so you’re the one who gives the tasks.' },
@@ -68,7 +69,11 @@ export default function TeamHome({ user, teams, waiting, onNewTeam, onEditName }
                       {t.memberCount === 1 ? 'person' : 'people'}
                     </span>
                   </span>
-                  {t.role === 'owner' && <Crown size={15} className="team-tile-crown" aria-label="You own this team" />}
+                  {t.role === 'owner' && (
+                    <span className="team-tile-crown" aria-hidden="true">
+                      <OverviewIcon kind="crown" />
+                    </span>
+                  )}
                   <ChevronRight size={18} className="team-tile-arrow" aria-hidden="true" />
                 </Link>
               </li>

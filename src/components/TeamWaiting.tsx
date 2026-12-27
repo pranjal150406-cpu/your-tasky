@@ -1,19 +1,22 @@
-import { CircleAlert, CircleCheckBig, Clock, MessageCircle, Send, X, type LucideIcon } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { X } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
 import type { DmChat, TeamTask, User } from '../types';
 import { dueWhen, timeAgo } from '../utils/dates';
 import { chatPartner, dueSoon, isWaiting, teamTaskState } from '../utils/teamTasks';
+import OverviewIcon from './OverviewIcons';
 
 /** How many of the most urgent show before "Show all". */
 const SHOW_FIRST = 3;
 
 type Kind = 'check' | 'late' | 'today' | 'chat';
-const BOXES: { kind: Kind; label: string; icon: LucideIcon }[] = [
-  { kind: 'check', label: 'To check', icon: Send },
-  { kind: 'late', label: 'Overdue', icon: CircleAlert },
-  { kind: 'today', label: 'Due today', icon: Clock },
-  { kind: 'chat', label: 'New messages', icon: MessageCircle },
+const BOXES: { kind: Kind; label: string }[] = [
+  { kind: 'check', label: 'To check' },
+  { kind: 'late', label: 'Overdue' },
+  { kind: 'today', label: 'Due today' },
+  { kind: 'chat', label: 'New messages' },
 ];
+/** How long an icon's little act takes: the longest of the "act-…" in styles.css, and a moment more. */
+const ACT_MS = 1150;
 
 interface Item {
   key: string;
@@ -24,6 +27,51 @@ interface Item {
   n: number;
   button: string;
   open: () => void;
+}
+
+interface BoxProps {
+  kind: Kind;
+  label: string;
+  /** null: still loading. */
+  count: number | null;
+  /** The list below shows only this kind. */
+  picked: boolean;
+  onPick: () => void;
+  /** Today's number, for the calendar. */
+  day: number;
+}
+
+/**
+ * One of the four boxes. Its plate lies a little crooked, like a sticker. With the mouse or the keyboard on it, it
+ * straightens and the icon does its little act: once, and to the end, also when the mouse has already gone on.
+ */
+function WaitBox({ kind, label, count, picked, onPick, day }: BoxProps) {
+  const [acting, setActing] = useState(false);
+  useEffect(() => {
+    if (!acting) return;
+    const done = setTimeout(() => setActing(false), ACT_MS);
+    return () => clearTimeout(done);
+  }, [acting]);
+
+  return (
+    <button
+      type="button"
+      className={`wait-box wait-${kind}${acting ? ' acting' : ''}`}
+      disabled={!count}
+      aria-pressed={picked}
+      onClick={onPick}
+      onPointerEnter={() => setActing(true)}
+      onFocus={(e) => e.currentTarget.matches(':focus-visible') && setActing(true)}
+      title={!count ? undefined : picked ? 'Show everything again' : `Show only: ${label}`}
+    >
+      <span className="wait-plate" aria-hidden="true" />
+      <span className="wait-icon" aria-hidden="true">
+        <OverviewIcon kind={kind} day={day} />
+      </span>
+      <strong>{count ?? '–'}</strong>
+      <span className="wait-label">{label}</span>
+    </button>
+  );
 }
 
 interface Props {
@@ -40,8 +88,9 @@ interface Props {
 }
 
 /**
- * The top of the Team Overview (picked by the user 26 Dec 2026, option C): four boxes that count what needs you, and
- * the 3 most urgent, each with its button. Pressing a box shows only those, all of them. With nothing waiting, one line.
+ * The top of the Team Overview (picked by the user 26 Dec 2026, option C; full of colour since 27 Dec): four boxes that
+ * count what needs you, and the 3 most urgent, each with its button. Pressing a box shows only those, all of them.
+ * With nothing waiting, one line.
  */
 export default function TeamWaiting({ user, tasks, chats, now, onTask, onTaskChat, onChat }: Props) {
   const [picked, setPicked] = useState<Kind | null>(null);
@@ -92,10 +141,11 @@ export default function TeamWaiting({ user, tasks, chats, now, onTask, onTaskCha
   if (!loading && items.length === 0) {
     return (
       <p className="wait-none">
-        <CircleCheckBig size={18} aria-hidden="true" /> Nothing waiting for you.
+        <OverviewIcon kind="check" /> Nothing waiting for you.
       </p>
     );
   }
+  const day = now.getDate();
   const countOf = (kind: Kind) => items.reduce((n, i) => n + (i.kind === kind ? i.n : 0), 0);
   // (The last one of its kind was just done: back to the most urgent.)
   const only = picked && countOf(picked) > 0 ? picked : null;
@@ -105,26 +155,17 @@ export default function TeamWaiting({ user, tasks, chats, now, onTask, onTaskCha
   return (
     <>
       <div className="wait-boxes" role="group" aria-label="What needs you">
-        {BOXES.map(({ kind, label, icon: Icon }) => {
-          const n = countOf(kind);
-          return (
-            <button
-              key={kind}
-              type="button"
-              className={`wait-box wait-${kind}`}
-              disabled={n === 0}
-              aria-pressed={only === kind}
-              onClick={() => setPicked(only === kind ? null : kind)}
-              title={n === 0 ? undefined : only === kind ? 'Show everything again' : `Show only: ${label}`}
-            >
-              <span className="wait-icon" aria-hidden="true">
-                <Icon size={18} />
-              </span>
-              <strong>{loading ? '–' : n}</strong>
-              <span className="wait-label">{label}</span>
-            </button>
-          );
-        })}
+        {BOXES.map(({ kind, label }) => (
+          <WaitBox
+            key={kind}
+            kind={kind}
+            label={label}
+            count={loading ? null : countOf(kind)}
+            picked={only === kind}
+            onPick={() => setPicked(only === kind ? null : kind)}
+            day={day}
+          />
+        ))}
       </div>
       {!loading && (
         <section className="team-card wait-card" aria-labelledby="wait-title">
@@ -138,23 +179,20 @@ export default function TeamWaiting({ user, tasks, chats, now, onTask, onTaskCha
             )}
           </h2>
           <ul className="wait-list">
-            {shown.map((i) => {
-              const Icon = BOXES.find((b) => b.kind === i.kind)!.icon;
-              return (
-                <li key={i.key} className={`wait-row wait-${i.kind}`}>
-                  <span className="wait-icon" aria-hidden="true">
-                    <Icon size={15} />
-                  </span>
-                  <span className="wait-text">
-                    <strong title={i.title}>{i.title}</strong>
-                    <span title={i.text}>{i.text}</span>
-                  </span>
-                  <button type="button" className={`btn btn-sm ${i.kind === 'check' ? 'btn-primary' : 'btn-ghost'}`} onClick={i.open} aria-label={`${i.button}: ${i.title}`}>
-                    {i.button}
-                  </button>
-                </li>
-              );
-            })}
+            {shown.map((i) => (
+              <li key={i.key} className={`wait-row wait-${i.kind}`}>
+                <span className="wait-icon" aria-hidden="true">
+                  <OverviewIcon kind={i.kind} day={day} />
+                </span>
+                <span className="wait-text">
+                  <strong title={i.title}>{i.title}</strong>
+                  <span title={i.text}>{i.text}</span>
+                </span>
+                <button type="button" className={`btn btn-sm ${i.kind === 'check' ? 'btn-primary' : 'btn-ghost'}`} onClick={i.open} aria-label={`${i.button}: ${i.title}`}>
+                  {i.button}
+                </button>
+              </li>
+            ))}
           </ul>
           {!only && list.length > SHOW_FIRST && (
             <button type="button" className="btn btn-ghost btn-sm wait-more" onClick={() => setAll(!all)} aria-expanded={all}>
