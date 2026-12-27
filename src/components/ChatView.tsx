@@ -37,6 +37,7 @@ import {
 import ConfirmWindow from './ConfirmWindow';
 import { FILES_STEP, useBackCloses } from '../hooks/useBackCloses';
 import { useMediaQuery } from '../hooks/useMediaQuery';
+import { chatHeight, scrollToEnd, useMessageMotion } from '../hooks/useMessageMotion';
 import { useScrollLock } from '../hooks/useScrollLock';
 import type { ChatState } from '../hooks/useTaskChat';
 import { loadDraft, saveDraft } from '../services/drafts';
@@ -268,8 +269,10 @@ export default function ChatView<M extends ChatLine>({
     return true;
   });
   const bodyRef = useRef<HTMLDivElement>(null);
+  const motion = useMessageMotion(); // how messages come in
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const atBottom = useRef(true);
+  const opened = useRef(false); // the messages (or "No messages yet") have been on screen
   const lastSeen = useRef<string | null>(null); // the last message (or "sending" bubble) on screen
   const newestSeen = useRef(''); // when the newest message so far was sent
   const keepFromBottom = useRef<number | null>(null); // set while older messages load in above
@@ -334,7 +337,7 @@ export default function ChatView<M extends ChatLine>({
   const isPicking = picking !== null;
   useLayoutEffect(() => {
     const el = bodyRef.current;
-    if (el && atBottom.current) el.scrollTop = el.scrollHeight;
+    if (el && atBottom.current) scrollToEnd(el);
   }, [isPicking]);
 
   // Esc: closes a message's menu, else stops changing a message, else stops selecting, else closes the Files panel, else the chat.
@@ -392,11 +395,14 @@ export default function ChatView<M extends ChatLine>({
   useLayoutEffect(() => {
     const el = bodyRef.current;
     if (!el || loading) return;
+    const opening = !opened.current;
+    opened.current = true;
+    motion.replaced(el);
     const oldest = messages[0]?.id ?? null;
     const olderCame = oldest !== firstShown.current;
     firstShown.current = oldest;
     if (keepFromBottom.current !== null && olderCame) {
-      el.scrollTop = el.scrollHeight - keepFromBottom.current;
+      el.scrollTop = chatHeight(el) - keepFromBottom.current;
       keepFromBottom.current = null;
       return;
     }
@@ -417,18 +423,22 @@ export default function ChatView<M extends ChatLine>({
     const line = newLineRef.current;
     if (first && line) {
       // Opened with new messages: at their line if they don't all fit, else at the bottom.
-      el.scrollTop = el.scrollHeight;
+      scrollToEnd(el);
       const above = line.getBoundingClientRect().top - el.getBoundingClientRect().top;
       if (above < NEW_LINE_ROOM_PX) el.scrollTop += above - NEW_LINE_ROOM_PX;
-      atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+      atBottom.current = chatHeight(el) - el.scrollTop - el.clientHeight < 80;
+      motion.open(el);
     } else if (first || atBottom.current || lastMine) {
-      el.scrollTop = el.scrollHeight;
+      scrollToEnd(el);
       atBottom.current = true;
       setNewBelow(false);
+      // (The first message in an empty chat comes in like any other new one.)
+      if (first && (opening || messages.length > 1)) motion.open(el);
+      else motion.add(el);
     } else {
       setNewBelow(true);
     }
-  }, [messages, pending, uploads, loading, user.id]);
+  }, [messages, pending, uploads, loading, user.id, motion]);
 
   // They're in (or couldn't be loaded): nothing to hold in place any more.
   useEffect(() => {
@@ -438,8 +448,13 @@ export default function ChatView<M extends ChatLine>({
   // Their dots showed up while you're at the bottom: keep them in sight.
   useLayoutEffect(() => {
     const el = bodyRef.current;
-    if (chat.typing && el && atBottom.current) el.scrollTop = el.scrollHeight;
+    if (chat.typing && el && atBottom.current) scrollToEnd(el);
   }, [chat.typing]);
+
+  // After every change: what's on screen now isn't new the next time.
+  useLayoutEffect(() => {
+    if (bodyRef.current) motion.remember(bodyRef.current);
+  });
 
   // Computers: the cursor goes straight into the message box. (Not on phones: the keyboard would cover the chat.)
   useEffect(() => {
@@ -448,16 +463,17 @@ export default function ChatView<M extends ChatLine>({
 
   function onScroll() {
     const el = bodyRef.current!;
-    atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    motion.scrolled(el);
+    atBottom.current = chatHeight(el) - el.scrollTop - el.clientHeight < 80;
     if (atBottom.current) setNewBelow(false);
-    if (keepFromBottom.current !== null) keepFromBottom.current = el.scrollHeight - el.scrollTop; // still scrolling while they load
+    if (keepFromBottom.current !== null) keepFromBottom.current = chatHeight(el) - el.scrollTop; // still scrolling while they load
     // Near the top: the earlier messages come by themselves. (After an error, only with the button.)
     else if (more && !loadingOlder && !error && el.scrollTop < OLDER_NEAR_PX) showOlder();
   }
 
   function toBottom() {
     const el = bodyRef.current!;
-    el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+    el.scrollTo({ top: chatHeight(el), behavior: 'smooth' });
     setNewBelow(false);
   }
 
@@ -550,7 +566,7 @@ export default function ChatView<M extends ChatLine>({
 
   function showOlder() {
     const el = bodyRef.current!;
-    keepFromBottom.current = el.scrollHeight - el.scrollTop;
+    keepFromBottom.current = chatHeight(el) - el.scrollTop;
     void loadOlder();
   }
 
@@ -903,6 +919,11 @@ export default function ChatView<M extends ChatLine>({
   });
 
   const tooLong = draft.length > CHAT_MAX;
+  // A message on its way sits as close to yours before it as it will once it's saved (or it would hop up then).
+  const lastOne = messages[messages.length - 1];
+  const afterMine = lastOne?.senderId === user.id && Date.now() - new Date(lastOne.createdAt).getTime() < GROUP_GAP_MS;
+  // The day's first one brings its "Today" line at once, not only when it's saved (that would push it down).
+  const startsDay = pending.length > 0 && (!lastOne || new Date(lastOne.createdAt).getTime() < startOfDay().getTime());
 
   return (
     <section className={`chat-pane ${drop.over ? 'drop-over' : ''}`} aria-labelledby="chat-title" {...drop.props}>
@@ -985,8 +1006,13 @@ export default function ChatView<M extends ChatLine>({
                 </div>
               )}
               {items}
-              {pending.map((p) => (
-                <div key={p.key} className={`chat-msg mine ${p.failed ? 'failed' : 'sending'}`}>
+              {startsDay && (
+                <div className="chat-day" role="separator">
+                  <span>{dayLabel(new Date().toISOString())}</span>
+                </div>
+              )}
+              {pending.map((p, i) => (
+                <div key={p.key} className={`chat-msg mine ${i > 0 || afterMine ? 'run' : ''} ${p.failed ? 'failed' : 'sending'}`}>
                   <div className="chat-bubble">
                     <span className="chat-text">{p.body}</span>
                     <span className="chat-time" title={p.failed ? 'Not sent' : 'Sending…'}>

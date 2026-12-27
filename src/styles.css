@@ -4513,12 +4513,13 @@ kbd {
   font-weight: 600;
 }
 .chat-body {
+  position: relative; /* the messages' places are measured in it (hooks/useMessageMotion.ts) */
   flex: 1;
   min-height: 0;
   display: flex;
   flex-direction: column;
   padding: 12px 16px 16px;
-  overflow-y: auto;
+  overflow: hidden auto; /* (sideways: messages sliding in from the right would bring a scrollbar) */
   overscroll-behavior: contain;
   /* Soft dots behind the messages. */
   background: radial-gradient(color-mix(in srgb, var(--accent) 26%, transparent) 1.3px, transparent 1.5px) 0 0 / 20px 20px var(--chat-bg);

@@ -1,5 +1,5 @@
 import { useCallback, useLayoutEffect, useRef, type RefObject } from 'react';
-import { reducedMotion } from '../utils/motion';
+import { GLIDE, reducedMotion } from '../utils/motion';
 
 /**
  * What's about to happen to the list (asked by the user 24 Dec 2026, ideas A and B of the animation preview):
@@ -44,7 +44,6 @@ const CARDS = '.task-list > li.task[data-id]';
 const ROWS = '[data-move]';
 /** Our own animations (the cards' CSS ones, like the overdue "breathing", are left alone). */
 const MOVE = 'list-move';
-const GLIDE = 'cubic-bezier(0.2, 0.8, 0.2, 1)';
 
 /** When things happen (ms): the cards leave, the others start to move (and for how long), new ones come in. */
 const TIMES: Record<ListChange['kind'], { leave: number; move: number; moveFor: number; enter: number }> = {

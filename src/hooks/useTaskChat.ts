@@ -85,6 +85,7 @@ export function useChat<M extends ChatLine>(chatKey: string, source: ChatSource<
   const seenUpTo = useRef(new Map<string, string>());
   const lastPing = useRef(0); // 0: you're not writing (as far as they know)
   const pingsOff = useRef(false); // the database can't pass it on (schema.sql not run again): stop trying
+  const answered = useRef(new Set<string>()); // your messages the database said are saved
 
   /** Their dots: on (for a few seconds, unless they're still writing then) or off. */
   const showTyping = useCallback((on: boolean) => {
@@ -176,6 +177,14 @@ export function useChat<M extends ChatLine>(chatKey: string, source: ChatSource<
     void loadNewest(true);
     const stop = sourceRef.current.watch(
       (m) => {
+        // Yours, heard live before the answer to sending it: its "sending" bubble goes now (or it would show twice for
+        // a moment, and jump).
+        if (m.senderId === userId && !answered.current.has(m.id)) {
+          setPending((prev) => {
+            const sent = prev.find((p) => !p.failed && p.body === m.body);
+            return sent ? prev.filter((p) => p !== sent) : prev;
+          });
+        }
         setMessages((prev) => withSeen(merge(prev, [m])));
         if (m.senderId !== userId) {
           markRead();
@@ -246,6 +255,7 @@ export function useChat<M extends ChatLine>(chatKey: string, source: ChatSource<
     async (key: string, body: string) => {
       try {
         const saved = await sourceRef.current.send(body);
+        answered.current.add(saved.id);
         const mine = sourceRef.current.own(saved);
         setPending((prev) => prev.filter((p) => p.key !== key));
         setMessages((prev) => withSeen(merge(prev, [mine])));
