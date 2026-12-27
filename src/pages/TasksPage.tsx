@@ -1,6 +1,7 @@
 import { ArrowUpDown, Check, ChevronsRight, ClipboardList, Inbox, ListChecks, ListFilter, Menu, PartyPopper, Plus, Search, Send, ShieldCheck, Trash2, UserRound, UsersRound, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useMatch, useNavigate, useSearchParams } from 'react-router-dom';
+import BoxEdge from '../components/BoxEdge';
 import ChatPage from '../components/ChatPage';
 import ConfirmWindow from '../components/ConfirmWindow';
 import FilterMenu from '../components/FilterMenu';
@@ -35,6 +36,7 @@ import { useReminders } from '../hooks/useReminders';
 import { useScrollLock } from '../hooks/useScrollLock';
 import { useAnnounceOnline } from '../hooks/usePresence';
 import { FILES_STEP, useBackCloses } from '../hooks/useBackCloses';
+import { useBoxWidth } from '../hooks/useBoxWidth';
 import { useChatDeletes } from '../hooks/useChatDeletes';
 import { useListMotion, type ListChange, type PrepareMove } from '../hooks/useListMotion';
 import { useTasks } from '../hooks/useTasks';
@@ -61,6 +63,15 @@ import { teamTaskState } from '../utils/teamTasks';
 
 const MOBILE_QUERY = '(max-width: 860px)';
 const COLLAPSED_KEY = 'tm.sidebarCollapsed';
+/**
+ * The menu's width on computers: its right edge can be dragged (asked by the user 27 Dec 2026). Dragged under `away`,
+ * the menu is tucked away, as with the tick.
+ */
+const MENU = { min: 200, normal: 260, max: 360, away: 120 };
+/** Wider than normal only where the Chats page keeps room for its two cards (the same in styles.css: `--menu-w`). */
+const menuRoom = () => Math.min(MENU.max, Math.max(MENU.normal, window.innerWidth - 780));
+/** How long the menu takes to slide away or back (0.35s in styles.css), and a moment to be sure. */
+const MENU_SLIDE_MS = 380;
 // The list you were on and the order you picked, kept in this browser (tm.view, tm.sort), so a refresh, or the
 // phone opening the app again, brings you back to them (asked by the user 24 Dec 2026). Search and filters aren't.
 const SORTS: SortKey[] = ['due', 'priority', 'created'];
@@ -425,8 +436,44 @@ export default function TasksPage({ user }: { user: User }) {
     localStorage.setItem(COLLAPSED_KEY, sidebarCollapsed ? '1' : '0');
   }, [sidebarCollapsed]);
 
+  // Desktop: the menu's width, and tucking it away (or back). The page beside it glides along only while it slides
+  // (`menu-sliding`): when you drag the menu's edge, the page has to stay with the mouse.
+  const menu = useBoxWidth({
+    key: 'menuWidth',
+    cssVar: '--menu-width',
+    el: () => document.documentElement, // (the bell's list is next to the menu too, but outside the app's box)
+    boxes: () => document.querySelectorAll<HTMLElement>('.sidebar, .menu-edge, .chat-page'),
+    min: MENU.min,
+    normal: MENU.normal,
+    most: menuRoom,
+  });
+  const [menuSliding, setMenuSliding] = useState(false);
+  const tuckMenu = (away: boolean) => {
+    if (away === sidebarCollapsed) return;
+    setSidebarCollapsed(away);
+    setMenuSliding(true);
+  };
+  useEffect(() => {
+    if (!menuSliding) return;
+    const done = setTimeout(() => setMenuSliding(false), MENU_SLIDE_MS);
+    return () => clearTimeout(done);
+  }, [menuSliding, sidebarCollapsed]);
+  // Tucked away by dragging it thinner and thinner: once it's out of sight, it gets back the width it had before.
+  const { undo: undoMenuDrag } = menu;
+  useEffect(() => {
+    if (sidebarCollapsed && !menuSliding) undoMenuDrag();
+  }, [sidebarCollapsed, menuSliding]); // (undoMenuDrag is read as it is then)
+  const bringMenuBack = () => {
+    undoMenuDrag();
+    tuckMenu(false);
+  };
+  const resizeMenu = (wanted: number, done: boolean) => {
+    tuckMenu(wanted < MENU.away);
+    if (wanted >= MENU.away) menu.resize(wanted, done);
+  };
+
   // Pressing the tick: close the drawer on phones, tuck the sidebar away on desktop.
-  const hideSidebar = () => (isMobile ? setSidebarOpen(false) : setSidebarCollapsed(true));
+  const hideSidebar = () => (isMobile ? setSidebarOpen(false) : tuckMenu(true));
 
   // A notification pressed in the bell: go to what it's about.
   const openNotification = (n: AppNotification) => {
@@ -834,12 +881,12 @@ export default function TasksPage({ user }: { user: User }) {
   const bellDot = (notes.unread > 0 || waiting.size > 0) && <span className={`bell-dot ${waiting.size ? 'waiting' : ''}`} aria-hidden="true" />;
 
   return (
-    <div className={`app-shell ${!isMobile && sidebarCollapsed ? 'sidebar-collapsed' : ''}`}>
+    <div className={`app-shell ${!isMobile && sidebarCollapsed ? 'sidebar-collapsed' : ''} ${menuSliding ? 'menu-sliding' : ''}`}>
       {/* Desktop: a tick pinned exactly where the sidebar's tick sits, so it stays put as the sidebar slides away. */}
       {!isMobile && (
         <button
           className={`logo-mark sidebar-reveal ${sidebarCollapsed ? 'show' : ''}`}
-          onClick={() => setSidebarCollapsed(false)}
+          onClick={bringMenuBack}
           aria-label={newNotes ? `Show sidebar (${newNotes})` : 'Show sidebar'}
           title={newNotes ? `Show sidebar (${newNotes})` : 'Show sidebar'}
           tabIndex={sidebarCollapsed ? 0 : -1}
@@ -871,6 +918,27 @@ export default function TasksPage({ user }: { user: User }) {
         onSignOut={handleSignOut}
         bell={notificationService ? <NotificationBell notes={notes} onPick={openNotification} settingsPath={settingsPath} waiting={waiting} replace={sidebarOpen} /> : undefined}
       />
+      {!isMobile && (
+        <BoxEdge
+          className="menu-edge"
+          label="Width of the menu"
+          title={
+            sidebarCollapsed
+              ? 'Drag to bring the menu back (or double-click)'
+              : 'Drag to make the menu thinner or wider. Double-click: hide it, or back to normal'
+          }
+          width={sidebarCollapsed ? 0 : menu.width}
+          min={0}
+          max={MENU.max}
+          now={() => (sidebarCollapsed ? 0 : menu.now())}
+          onResize={resizeMenu}
+          onToggle={() => {
+            if (sidebarCollapsed) bringMenuBack();
+            else if (menu.now() === MENU.normal) tuckMenu(true);
+            else menu.glideTo(MENU.normal);
+          }}
+        />
+      )}
 
       {/* Light/dark button in the top-right corner, like on the log-in page. It sits outside <main>
           on purpose: <main> is a size container, which would pin it to the content column instead. */}

@@ -455,6 +455,18 @@ export default function ChatView<M extends ChatLine>({
     if (chat.typing && el && atBottom.current) scrollToEnd(el);
   }, [chat.typing]);
 
+  // The chat changed size (the boxes beside it dragged thinner or wider, the window, the box you write in growing): at
+  // the newest message, stay there.
+  useEffect(() => {
+    const el = bodyRef.current!;
+    const watch = new ResizeObserver(() => {
+      if (atBottom.current) scrollToEnd(el);
+      motion.remember(el); // (the messages are in other places now: the next new one moves them from there)
+    });
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [motion]);
+
   // After every change: what's on screen now isn't new the next time.
   useLayoutEffect(() => {
     if (bodyRef.current) motion.remember(bodyRef.current);

@@ -1088,6 +1088,21 @@ textarea.input {
 }
 
 /* ───────── App shell ───────── */
+/* The menu's width on computers: 260px, until you drag its edge (TasksPage.tsx puts --menu-width here). Wider than
+   normal only where the Chats page keeps room for its two cards. */
+:root {
+  --menu-w: min(var(--menu-width, 260px), max(260px, 100vw - 780px));
+}
+/* While you drag an edge, the width so far is only on the boxes it moves (hooks/useBoxWidth.ts), not on what's in them:
+   the browser would go through all of that again for every step of the mouse. */
+@property --menu-width-now {
+  syntax: '*';
+  inherits: false;
+}
+@property --list-width-now {
+  syntax: '*';
+  inherits: false;
+}
 .app-shell {
   position: relative; /* the light/dark button (.page-theme) sits in its top-right corner */
   display: flex;
@@ -1123,12 +1138,17 @@ textarea.input {
 /* Desktop: pressing the tick slides the sidebar out to the left. */
 @media (min-width: 861px) {
   .sidebar {
+    width: var(--menu-width-now, var(--menu-w));
     transition: margin-left 0.35s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.25s ease, transform 0.35s cubic-bezier(0.4, 0, 0.2, 1);
   }
   .sidebar.collapsed {
-    margin-left: -260px;
+    margin-left: calc(-1 * var(--menu-width-now, var(--menu-w)));
     opacity: 0;
     transform: translateX(-30px);
+  }
+  /* Once out of sight, it can get another width without the page moving. */
+  .app-shell:not(.menu-sliding) .sidebar.collapsed {
+    transition: none;
   }
 }
 
@@ -1320,6 +1340,11 @@ html:not(.reveal-shrink)::view-transition-new(root) {
   gap: 8px;
   padding-top: 16px;
   border-top: 1px solid var(--sidebar-border);
+  container-type: inline-size;
+}
+/* The menu made thin: your name gets the gear's place. */
+@container (max-width: 205px) {
+  .user-chip .user-chip-gear { display: none; }
 }
 /* Your name and email; a link to Settings (the gear says so). */
 .user-chip {
@@ -2468,7 +2493,7 @@ kbd {
   align-items: center;
   justify-content: center;
   gap: 7px;
-  padding: 7px 8px;
+  padding: 7px 0; /* (centred; at the sides, room for "Personal" in the thinnest menu) */
   border-radius: var(--radius-md);
   color: var(--text-muted);
   font-size: 13px;
@@ -4169,19 +4194,23 @@ kbd {
   top: 0;
   right: 0;
   bottom: 0;
-  left: 260px;
+  left: var(--menu-width-now, var(--menu-w));
   z-index: 35;
   display: flex;
   background: color-mix(in srgb, var(--accent) 17%, var(--bg));
   container-type: inline-size; /* the list shows only when the page is wide enough (below) */
   animation: chat-page-in 0.16s ease;
-  transition: left 0.35s cubic-bezier(0.4, 0, 0.2, 1); /* follows the sidebar sliding away and back */
 }
 @keyframes chat-page-in {
   from { opacity: 0; }
 }
 .app-shell.sidebar-collapsed .chat-page {
   left: 0;
+}
+/* It follows the sidebar sliding away and back. (Not when you drag the sidebar's edge: then it stays with the mouse.) */
+.menu-sliding .chat-page,
+.menu-sliding .menu-edge {
+  transition: left 0.35s cubic-bezier(0.4, 0, 0.2, 1);
 }
 @media (max-width: 860px) {
   .chat-page { left: 0; } /* the sidebar is a slide-in menu there */
@@ -4193,6 +4222,7 @@ kbd {
   flex-direction: column;
   width: 320px;
   flex-shrink: 0;
+  container: chat-list / inline-size; /* what's in it adapts to its width ("The list made thin") */
   --text-muted: #45616b; /* a bit darker than the page's, to read well on the priority colours */
   --accent: #096b87;
   --red-text: #a8193a;
@@ -5286,7 +5316,8 @@ textarea.chat-input {
   .mode-switch-dot,
   .chat-new-below,
   .chat-page { animation: none; }
-  .chat-page,
+  .menu-sliding .chat-page,
+  .menu-sliding .menu-edge,
   .chat-files-panel { transition: none; }
 }
 
@@ -5917,11 +5948,11 @@ button.chat-file:hover {
 .notif-panel {
   position: fixed;
   top: 14px;
-  left: 270px;
+  left: calc(var(--menu-w) + 10px);
   z-index: 48;
   display: flex;
   flex-direction: column;
-  width: min(390px, calc(100vw - 290px));
+  width: min(390px, calc(100vw - var(--menu-w) - 30px));
   max-height: calc(100dvh - 28px);
   background: var(--surface);
   border: 1px solid var(--border);
@@ -6295,8 +6326,10 @@ button.notif-item:hover .notif-check {
   right: 16px;
 }
 @container (min-width: 760px) {
+  .chat-page .chat-list,
   .chat-page.nothing-open .chat-list {
-    width: 320px;
+    width: var(--list-width-now, var(--list-width, 320px)); /* yours, once you've dragged its edge (ChatPage.tsx) */
+    max-width: calc(100cqw - 440px); /* the open chat keeps its room */
   }
   .chat-none { display: flex; }
 }
@@ -6634,6 +6667,204 @@ button.notif-item:hover .notif-check {
   color: var(--text-muted);
   font-size: 13px;
   text-align: center;
+}
+
+/* ───────── Edges to drag (BoxEdge.tsx; asked by the user 27 Dec 2026) ─────────
+   The menu's and the list of chats', on computers: a small grip between two boxes, which grows under the mouse. */
+.box-edge {
+  display: grid;
+  place-items: center;
+  width: 12px; /* the gap between the cards on the Chats page */
+  outline: none;
+  cursor: col-resize;
+  touch-action: pan-y; /* tablets: a finger drags it sideways too (up and down still scrolls the page) */
+  -webkit-user-select: none;
+  user-select: none;
+}
+.box-edge::before {
+  content: '';
+  width: 4px;
+  height: 44px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text) 42%, transparent);
+  transition: height 0.2s cubic-bezier(0.2, 0.8, 0.2, 1), background-color 0.15s, opacity 0.15s;
+}
+.box-edge:is(:hover, :focus-visible, .dragging)::before {
+  height: 96px;
+  background: var(--accent);
+}
+.box-edge:focus-visible::before {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+/* A finger needs more room than a mouse. */
+@media (pointer: coarse) {
+  .box-edge::after {
+    content: '';
+    position: absolute;
+    inset: 0 -8px;
+  }
+}
+/* The mouse keeps its ↔ while you drag, also when it's ahead of the edge. */
+:root:has(.box-edge.dragging) * {
+  cursor: col-resize !important;
+}
+.menu-edge {
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  left: var(--menu-width-now, var(--menu-w));
+  z-index: 36; /* over the chat page (35) */
+}
+.app-shell.sidebar-collapsed .menu-edge {
+  left: 0;
+}
+/* Beside a page that isn't in cards, the grip shows only under the mouse. */
+.app-shell:not(:has(.chat-page)) .menu-edge:not(:hover, :focus-visible, .dragging)::before {
+  opacity: 0;
+}
+.chat-list-edge {
+  position: relative;
+  z-index: 2;
+  display: none;
+  flex: none;
+  margin: 12px -12px 12px 0; /* right in the gap */
+}
+@container (min-width: 760px) {
+  .chat-list-edge { display: grid; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .box-edge::before { transition: none; }
+}
+
+/* The list made thin (under 260px): the names get the room; the time, the numbers in the filter and the tag's word go. */
+@container chat-list (max-width: 259px) {
+  .chat-row-meta time,
+  .chat-row-line > .chat-row-meta,
+  .chat-prio-n {
+    display: none;
+  }
+  .chat-tabs button {
+    padding-inline: 4px;
+  }
+  .chat-prio-filter button {
+    padding-inline: 2px;
+  }
+  .chat-row-prio {
+    gap: 0;
+    padding: 3px;
+    font-size: 0; /* only its flag */
+  }
+}
+@container chat-list (max-width: 219px) {
+  .app-shell.sidebar-collapsed .chat-list-title {
+    visibility: hidden; /* (the pinned tick takes its room) */
+  }
+}
+/* Thinner still (under 180px, THIN_PX in ChatPage.tsx): pictures with the names under them. */
+@container chat-list (max-width: 179px) {
+  .chat-list-head,
+  .app-shell.sidebar-collapsed .chat-list-head {
+    flex-direction: column;
+    gap: 2px;
+    height: auto;
+    padding: 12px 0 8px;
+  }
+  .app-shell.sidebar-collapsed .chat-list-head {
+    padding-top: 48px; /* under the pinned tick */
+  }
+  .chat-list-title,
+  .chat-search,
+  .chat-new-search,
+  .chat-prio-filter,
+  .chat-row-last,
+  .chat-row-said,
+  .chat-row-prio,
+  .chat-row-line:has(> .chat-row-team),
+  .chat-list-empty .muted {
+    display: none;
+  }
+  .chat-tabs {
+    flex-direction: column;
+    margin: 8px 6px 2px; /* ("People 99+" fits) */
+  }
+  .chat-tabs::before {
+    inset: 3px 3px auto;
+    width: auto;
+    height: calc((100% - 8px) / 2);
+  }
+  .chat-tabs.on-tasks::before {
+    transform: translateY(calc(100% + 2px));
+  }
+  .chat-tabs button {
+    gap: 3px;
+    min-height: 28px;
+    padding-inline: 0;
+    font-size: 11.5px;
+  }
+  .chat-tab-count {
+    min-width: 16px;
+    height: 16px;
+    padding: 0 3px;
+    font-size: 10px;
+    line-height: 16px;
+  }
+  .chat-list .chat-list-items {
+    padding: 8px 8px 12px;
+    scrollbar-width: none; /* (it would take a fifth of the width; the list still scrolls) */
+  }
+  .chat-list .chat-row {
+    flex-direction: column;
+    gap: 5px;
+    padding: 8px 3px 7px;
+    text-align: center;
+  }
+  .chat-row.active::after,
+  .chat-row[class*='prio-']::after {
+    opacity: 0.2; /* the lines are under the names here */
+  }
+  .chat-row-text {
+    flex: none;
+    width: 100%;
+  }
+  .chat-row-title {
+    justify-content: center;
+    gap: 3px;
+    font-size: 11.5px;
+    line-height: 1.25;
+  }
+  .chat-row-title > span {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  /* The red number: on the picture's corner (a long one reaches further over the picture, not out of the box). */
+  .chat-row > .chat-row-meta {
+    position: absolute;
+    top: 4px;
+    right: calc(50% - 26px);
+  }
+  .chat-row-line > .chat-row-count {
+    position: absolute;
+    top: -43px;
+    right: calc(50% - 26px);
+  }
+  .chat-new-head {
+    flex-direction: column-reverse;
+    padding: 6px 4px 0;
+  }
+  .chat-new-head h3 {
+    font-size: 12px;
+  }
+  .chat-list-empty {
+    padding: 20px 8px;
+  }
+  .chat-list-empty p {
+    font-size: 12px;
+    overflow-wrap: anywhere;
+  }
 }
 
 /* 💬 next to people on a team's page, and "Chat" under the owner for members. */

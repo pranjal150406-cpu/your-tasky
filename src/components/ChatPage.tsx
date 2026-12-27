@@ -1,5 +1,6 @@
 import { ArrowLeft, CircleCheck, Flag, MessageCircle, Paperclip, Plus, Search, UsersRound, X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useBoxWidth } from '../hooks/useBoxWidth';
 import { useOnline } from '../hooks/usePresence';
 import { useRowMotion } from '../hooks/useRowMotion';
 import { PRIORITY_LABELS } from '../constants';
@@ -9,6 +10,7 @@ import { startOfDay } from '../utils/dates';
 import { reducedMotion } from '../utils/motion';
 import { chatPartner } from '../utils/teamTasks';
 import Avatar from './Avatar';
+import BoxEdge from './BoxEdge';
 import { firstName } from './ChatView';
 import DmChat from './DmChat';
 import TaskChat from './TaskChat';
@@ -21,6 +23,13 @@ type Tab = 'people' | 'tasks';
 
 /** The search box shows once one of the lists is longer than this. */
 const SEARCH_FROM = 5;
+
+/** The list's width on computers: its right edge can be dragged (asked by the user 27 Dec 2026). */
+const LIST = { min: 88, normal: 320, max: 460 };
+/** What the open chat keeps next to it, with the gaps (the same in styles.css: `.chat-list`). */
+const CHAT_ROOM_PX = 440;
+/** Thinner than this, the list is only pictures with the names under them (styles.css, "The list made thin"). */
+const THIN_PX = 180;
 
 interface Props {
   /** The open chat (none: only the list, on the Chats page). */
@@ -142,6 +151,23 @@ export default function ChatPage(props: Props) {
   }
   const [picking, setPicking] = useState(false); // "New chat"
 
+  const listRef = useRef<HTMLElement>(null);
+  const list = useBoxWidth({
+    key: 'chatListWidth',
+    cssVar: '--list-width',
+    el: () => listRef.current!,
+    boxes: () => [listRef.current!],
+    min: LIST.min,
+    normal: LIST.normal,
+    most: () => Math.min(LIST.max, listRef.current!.parentElement!.clientWidth - CHAT_ROOM_PX),
+  });
+  const [thin, setThin] = useState(false);
+  useEffect(() => {
+    const watch = new ResizeObserver(([{ contentRect }]) => setThin(contentRect.width > 0 && contentRect.width < THIN_PX));
+    watch.observe(listRef.current!);
+    return () => watch.disconnect();
+  }, []);
+
   // Finished tasks nobody wrote about stay out of the list (the open one always shows).
   const openTask = open?.kind === 'task' ? open.task : null;
   const taskRows = useMemo(() => {
@@ -153,17 +179,19 @@ export default function ChatPage(props: Props) {
   }, [tasks, openTask]);
   // Telling task chats apart by priority (picked by the user 22 Dec 2026): a filter under the tabs (All, High, Medium,
   // Low) and, while it's on All, a tag on each row. Each row is a box in its priority's colour (styles.css).
-  const [prio, setPrio] = useState<Priority | 'all'>('all');
+  const [prioPicked, setPrio] = useState<Priority | 'all'>('all');
+  const prio = thin ? 'all' : prioPicked; // (no filter or search box in the thin list: it always has every chat)
   // A chat the filter hides was opened (from a notification, a card…): show them all again, so its row is there.
   const [prioFor, setPrioFor] = useState(openTask?.id);
   if (openTask?.id !== prioFor) {
     setPrioFor(openTask?.id);
-    if (openTask && prio !== 'all' && openTask.priority !== prio) setPrio('all');
+    if (openTask && prioPicked !== 'all' && openTask.priority !== prioPicked) setPrio('all');
   }
   // The search box over both lists (Chats page review #5): each word can be anywhere, in any order, in the task's
   // name, the person's or the team's.
   const [query, setQuery] = useState('');
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const typed = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const words = thin ? [] : typed;
   const found = (...texts: (string | null)[]) => {
     const text = texts.join('\n').toLowerCase();
     return words.every((w) => text.includes(w));
@@ -183,7 +211,7 @@ export default function ChatPage(props: Props) {
   const [searchFor, setSearchFor] = useState(openRow);
   if (openRow !== searchFor) {
     setSearchFor(openRow);
-    if (openRow && words.length && ![...foundTasks, ...shownDmRows].some((r) => r.id === openRow)) setQuery('');
+    if (openRow && typed.length && (thin || ![...foundTasks, ...shownDmRows].some((r) => r.id === openRow))) setQuery('');
   }
   const canSearch = words.length > 0 || query !== '' || dmRows.length > SEARCH_FROM || taskRows.length > SEARCH_FROM;
   const nothingFound = (
@@ -224,7 +252,7 @@ export default function ChatPage(props: Props) {
 
   return (
     <div className={`chat-page ${open ? '' : 'nothing-open'}`}>
-      <aside className="chat-list" aria-label="Chats">
+      <aside ref={listRef} className="chat-list" aria-label="Chats">
         <header className="chat-list-head">
           <button type="button" className="icon-btn" onClick={onLeave} aria-label={leaveLabel} title={`${leaveLabel}${open ? '' : ' (Esc)'}`}>
             <ArrowLeft size={20} />
@@ -480,6 +508,17 @@ export default function ChatPage(props: Props) {
           </>
         )}
       </aside>
+      <BoxEdge
+        className="chat-list-edge"
+        label="Width of the list of chats"
+        title="Drag to make the list thinner or wider. Double-click: only the pictures, or back to normal"
+        width={list.width}
+        min={LIST.min}
+        max={LIST.max}
+        now={list.now}
+        onResize={list.resize}
+        onToggle={() => list.glideTo(list.now() === LIST.normal ? LIST.min : LIST.normal)}
+      />
 
       {open?.kind === 'task' ? (
         <TaskChat
@@ -543,7 +582,8 @@ function NewChat({ onPick, onCancel }: { onPick: (person: DmPerson) => Promise<v
   // The keyboard lands in the search box, or on the first person.
   useEffect(() => {
     if (!people) return;
-    (searchRef.current ?? boxRef.current?.querySelector<HTMLButtonElement>('.chat-row'))?.focus({ preventScroll: true });
+    const search = searchRef.current?.offsetParent ? searchRef.current : null; // (not in the thin list)
+    (search ?? boxRef.current?.querySelector<HTMLButtonElement>('.chat-row'))?.focus({ preventScroll: true });
   }, [people]);
 
   async function pick(person: DmPerson) {
