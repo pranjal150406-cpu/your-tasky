@@ -12,7 +12,7 @@ const PEOPLE: Place[] = [[1, 225], [2, 315], [2, 75], [3, 150], [3, 294], [3, 78
 const TOYS: [toy: string, ...Place][] = [['👋', 1, 45], ['🎉', 2, 195], ['💬', 3, 222], ['❤️', 3, 6]];
 
 interface Props {
-  /** Your personal chats, newest message first (null while loading). */
+  /** Your personal chats, newest message first (null: they couldn't be loaded). */
   chats: DmChat[] | null;
   /** Who's online now. */
   online: ReadonlySet<string>;
@@ -121,7 +121,7 @@ export default function ChatOrbit({ chats, online, onPick, onNew }: Props) {
         )}
       </div>
       <h2 className="orbit-title">{people.length > 0 || chats === null ? 'Pick a chat' : 'Say hello!'}</h2>
-      <p>{people.length > 0 || chats === null ? 'press a face, or start a new one' : 'start a chat with someone in your teams'}</p>
+      <p>{people.length > 0 ? 'press a face, or start a new one' : 'start a chat with someone in your teams'}</p>
       {onNew && (
         <button type="button" className="btn btn-primary orbit-new" onClick={onNew} aria-haspopup="dialog">
           <Plus size={17} />

@@ -1,5 +1,6 @@
 import { ArrowLeft, CircleCheck, Flag, MessageCircle, Paperclip, Plus, Search, UsersRound, X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useAfterPaint } from '../hooks/useAfterPaint';
 import { NEW_CHAT_STEP, useBackCloses } from '../hooks/useBackCloses';
 import { useBoxWidth } from '../hooks/useBoxWidth';
 import { useOnline } from '../hooks/usePresence';
@@ -243,6 +244,8 @@ export default function ChatPage(props: Props) {
   const peopleNew = peopleUnread - (dmRows.find((c) => c.id === openDm?.id)?.unread ?? 0);
   const tasksUnread = taskRows.reduce((n, t) => n + t.chatUnread, 0);
   const tasksNew = tasksUnread - (taskRows.find((t) => t.id === openTask?.id)?.chatUnread ?? 0);
+  // The empty side comes right after the list, not with it (and not while the chats are loading).
+  const listDrawn = useAfterPaint(dms !== null || dmError !== '');
   // Green dots for the people you can still write to.
   const online = useOnline(dmRows.filter((c) => c.canWrite && c.otherId).map((c) => c.otherId!));
 
@@ -564,12 +567,12 @@ export default function ChatPage(props: Props) {
           deleteError={props.deleteError}
         />
       ) : (
-        <section className={`chat-none ${coming ? 'waiting' : ''}`} aria-label={coming ? 'Loading the chat' : 'No chat open'}>
+        <section className={`chat-none ${coming || !listDrawn ? 'waiting' : ''}`} aria-label={coming ? 'Loading the chat' : 'No chat open'}>
           <ThemeToggle className="chat-none-theme" />
           {coming ? (
             <div className="spinner" />
           ) : (
-            <ChatOrbit chats={dms} online={online} onPick={onPickDm} onNew={dmService ? () => setPicking(true) : undefined} />
+            listDrawn && <ChatOrbit chats={dms} online={online} onPick={onPickDm} onNew={dmService ? () => setPicking(true) : undefined} />
           )}
         </section>
       )}

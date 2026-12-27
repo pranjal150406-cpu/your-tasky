@@ -7019,17 +7019,29 @@ button.notif-item:hover .notif-check {
   justify-content: center;
   overflow: hidden;
   container: chat-none / size; /* the rings are as big as fits (.orbit) */
+  background: var(--surface);
+  isolation: isolate; /* so the colours (::before) lie on this, and not behind it */
+}
+/* Soft colours behind it (not while it waits for a chat, or for the list to be there). */
+.chat-none:not(.waiting)::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
   background:
     radial-gradient(ellipse 40% 42% at 12% 27%, rgb(34 205 189 / var(--glow)), transparent),
     radial-gradient(ellipse 44% 46% at 94% 34%, rgb(123 123 255 / var(--glow)), transparent),
-    radial-gradient(ellipse 48% 36% at 52% 100%, rgb(255 140 172 / var(--glow)), transparent),
-    var(--surface);
+    radial-gradient(ellipse 48% 36% at 52% 100%, rgb(255 140 172 / var(--glow)), transparent);
   --glow: 0.26;
 }
-[data-theme='dark'] .chat-none {
-  --glow: 0.17;
+[data-theme='dark'] .chat-none::before { --glow: 0.17; }
+.chat-none:not(.waiting)::before,
+.chat-none > :is(.orbit-title, p, .orbit-new) {
+  animation: orbit-show 0.45s ease backwards;
 }
-.chat-none.waiting { background: var(--surface); } /* a chat is on its way */
+@keyframes orbit-show {
+  from { opacity: 0; }
+}
 .chat-none p {
   margin: 4px 0 0;
   color: var(--text-muted);
@@ -7292,7 +7304,9 @@ button.notif-item:hover .notif-check {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .orbit * { animation: none; transition: none; }
+  .orbit *,
+  .chat-none:not(.waiting)::before,
+  .chat-none > :is(.orbit-title, p, .orbit-new) { animation: none; transition: none; }
 }
 @container (min-width: 760px) {
   .chat-page .chat-list,
