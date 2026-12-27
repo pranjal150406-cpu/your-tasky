@@ -39,8 +39,9 @@ export default function Toast({ note }: { note: ToastNote | null }) {
   }, [leaving]);
 
   // Its time: the line shrinking along the bottom (an animation, shown or not), so pausing the line pauses the time.
+  // (In a layout effect, like Ctrl+Z below: from the moment the note is there, not a blink later.)
   const latest = useRef(note);
-  useEffect(() => {
+  useLayoutEffect(() => {
     latest.current = note;
   });
   const bar = useRef<HTMLElement>(null);
@@ -68,7 +69,7 @@ export default function Toast({ note }: { note: ToastNote | null }) {
 
   // Ctrl+Z / ⌘Z: Undo (not while typing: there it undoes the typing).
   const undoKey = Boolean(note?.undoKey);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!undoKey) return;
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement;
@@ -113,6 +114,7 @@ export default function Toast({ note }: { note: ToastNote | null }) {
           key={shown.key}
           className={`toast ${leaving ? 'leaving' : ''}`}
           onPointerEnter={pause}
+          onPointerMove={pause} // (React hears no "enter" for a note that took another one's place under the mouse)
           onPointerLeave={resume}
           onFocus={pause}
           onBlur={resume}
