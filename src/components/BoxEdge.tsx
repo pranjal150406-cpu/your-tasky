@@ -11,10 +11,12 @@ interface Props {
   label: string;
   /** Shown when the mouse rests on it: what you can do with it. */
   title: string;
-  /** How wide the box on its left is (0: tucked away), and how thin and wide it can be. */
+  /** How wide the box on its left is, and how thin and wide it can be. */
   width: number;
   min: number;
   max: number;
+  /** It's never between these two widths (the menu: only its icons, or at least so wide): the arrow keys jump over it. */
+  gap?: [number, number];
   /** How wide it is on the screen at this moment. */
   now: () => number;
   /** The width you're dragging it to, for each step of the mouse; `done`: you let go. */
@@ -27,7 +29,7 @@ interface Props {
  * The edge between two boxes, with a small grip on it (asked by the user 27 Dec 2026): drag it to make the box on its
  * left thinner or wider; the one on its right gets the rest. With the keyboard: Tab to it, then ← and →.
  */
-export default function BoxEdge({ className, label, title, width, min, max, now, onResize, onToggle }: Props) {
+export default function BoxEdge({ className, label, title, width, min, max, gap, now, onResize, onToggle }: Props) {
   /** Where the mouse was pressed, how wide the box was then, and the width dragged to (null: it hasn't moved yet). */
   const drag = useRef<{ x: number; from: number; wanted: number | null } | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -54,9 +56,13 @@ export default function BoxEdge({ className, label, title, width, min, max, now,
     setDragging(false);
     if (wanted != null) onResize(wanted, true);
   }
+  function step(by: number) {
+    const to = now() + by;
+    onResize(gap && to > gap[0] && to < gap[1] ? gap[by < 0 ? 0 : 1] : to, true);
+  }
   function onKeyDown(e: KeyboardEvent) {
-    if (e.key === 'ArrowLeft') onResize(now() - STEP_PX, true);
-    else if (e.key === 'ArrowRight') onResize(now() + STEP_PX, true);
+    if (e.key === 'ArrowLeft') step(-STEP_PX);
+    else if (e.key === 'ArrowRight') step(STEP_PX);
     else if (e.key === 'Enter') onToggle();
     else return;
     e.preventDefault();

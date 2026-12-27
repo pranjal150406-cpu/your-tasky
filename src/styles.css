@@ -1131,89 +1131,33 @@ textarea.input {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  min-height: 34px; /* keeps the tick exactly where .sidebar-reveal is pinned (top: 23px) */
-  padding-left: 8px;
+  min-height: 34px;
+  padding-left: 5px; /* the tick's middle is over the icons' */
 }
-
-/* Desktop: pressing the tick slides the sidebar out to the left. */
 @media (min-width: 861px) {
-  .sidebar {
-    width: var(--menu-width-now, var(--menu-w));
-    transition: margin-left 0.35s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.25s ease, transform 0.35s cubic-bezier(0.4, 0, 0.2, 1);
-  }
-  .sidebar.collapsed {
-    margin-left: calc(-1 * var(--menu-width-now, var(--menu-w)));
-    opacity: 0;
-    transform: translateX(-30px);
-  }
-  /* Once out of sight, it can get another width without the page moving. */
-  .app-shell:not(.menu-sliding) .sidebar.collapsed {
-    transition: none;
-  }
+  .sidebar { width: var(--menu-width-now, var(--menu-w)); }
 }
 
-/* The tick buttons: show a check normally, and arrows on hover to hint at the action. */
-.logo-toggle,
-.sidebar-reveal {
+/* The tick button: shows a check normally, and arrows on hover to hint at the action. */
+.logo-toggle {
   border: none;
   cursor: pointer;
   transition: transform 0.2s cubic-bezier(0.3, 1.5, 0.5, 1), box-shadow 0.2s;
 }
-.logo-toggle:hover,
-.sidebar-reveal:hover {
+.logo-toggle:hover {
   transform: scale(1.1);
 }
-.logo-toggle:active,
-.sidebar-reveal:active {
+.logo-toggle:active {
   transform: scale(0.92);
 }
-.logo-toggle .icon-hover,
-.sidebar-reveal .icon-hover {
+.logo-toggle .icon-hover {
   display: none;
 }
-.logo-toggle:is(:hover, :focus-visible) .icon-default,
-.sidebar-reveal:is(:hover, :focus-visible) .icon-default {
+.logo-toggle:is(:hover, :focus-visible) .icon-default {
   display: none;
 }
-.logo-toggle:is(:hover, :focus-visible) .icon-hover,
-.sidebar-reveal:is(:hover, :focus-visible) .icon-hover {
+.logo-toggle:is(:hover, :focus-visible) .icon-hover {
   display: block;
-}
-/* Pinned at the exact spot of the sidebar's tick (sidebar padding 20/14px + header padding 8px),
-   so the tick appears to stay still while the sidebar slides out from under it. */
-.sidebar-reveal {
-  position: fixed;
-  top: 23px;
-  left: 22px;
-  z-index: 45;
-  width: 28px;
-  height: 28px;
-  border-radius: var(--radius-md);
-  opacity: 0;
-  visibility: hidden;
-  pointer-events: none;
-  /* When the sidebar comes back, stay until it has fully slid in (0.35s), then hand over in one instant. */
-  transition: transform 0.2s cubic-bezier(0.3, 1.5, 0.5, 1), opacity 0s linear 0.35s, visibility 0s linear 0.35s;
-}
-.sidebar-reveal.show {
-  opacity: 1;
-  visibility: visible;
-  pointer-events: auto;
-  transition: transform 0.2s cubic-bezier(0.3, 1.5, 0.5, 1), opacity 0s, visibility 0s;
-}
-/* Only one tick is ever visible:
-   - hiding: the sidebar's own tick vanishes instantly (the pinned one takes its place);
-   - showing: it reappears only once the sidebar has finished sliding in. */
-.sidebar .logo-toggle {
-  transition: transform 0.2s cubic-bezier(0.3, 1.5, 0.5, 1), box-shadow 0.2s, opacity 0s linear 0.35s;
-}
-.sidebar.collapsed .logo-toggle {
-  opacity: 0;
-  transition: none;
-}
-/* Keep page content clear of the pinned tick. */
-.app-shell.sidebar-collapsed .main {
-  padding-left: 76px;
 }
 @media (prefers-reduced-motion: reduce) {
   .sidebar { transition: none !important; }
@@ -1380,6 +1324,187 @@ html:not(.reveal-shrink)::view-transition-new(root) {
 }
 .user-chip.active .user-chip-gear {
   color: var(--accent);
+}
+
+/* The menu made small, on computers (the tick, its edge dragged, or a double-click there): a strip with only the icons
+   (picked by the user 27 Dec 2026). They stay where they are in the wide menu, 33px from the left. The names are still
+   read out, and show beside the icon the mouse is on (components/MenuTip.tsx). */
+.app-shell.menu-small :is(.sidebar, .menu-edge, .chat-page) {
+  --menu-width-now: 66px !important; /* also over a width left from dragging */
+}
+:root:has(.app-shell.menu-small) .notif-panel {
+  --menu-w: 66px;
+}
+.sidebar.small {
+  gap: 18px;
+  padding-inline: 11px;
+}
+.sidebar.small > * {
+  flex-shrink: 0;
+  width: 44px;
+}
+.sidebar.small .sidebar-header {
+  flex-direction: column;
+  gap: 14px;
+  padding: 3px 0 0; /* the tick stays in its place */
+}
+.sidebar.small .logo-text,
+.sidebar.small .sidebar-empty {
+  display: none;
+}
+/* Only read out: the names, and the numbers that aren't about something new or late. */
+.sidebar.small :is(.nav-item, .mode-switch-option) > span:not([class]),
+.sidebar.small :is(.team-nav-name, .team-nav-crown, .user-info),
+.sidebar.small .nav-item:not(.warn) > .nav-count:not(.nav-count-chat, .nav-count-waiting) {
+  position: absolute;
+  width: 1px;
+  min-width: 0;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+/* The numbers and dots are on the icon's corner. (The name beside it says what they are.) */
+.sidebar.small :is(.nav-count, .nav-chat-dot, .mode-switch-dot) {
+  pointer-events: none;
+}
+.sidebar.small .mode-switch {
+  grid-template-columns: 1fr;
+}
+.sidebar.small .mode-switch-option {
+  padding: 9px 0;
+}
+.sidebar.small .mode-switch-pill {
+  right: 4px;
+  bottom: auto;
+  width: auto;
+  height: calc(50% - 4px);
+}
+.sidebar.small .mode-switch.team .mode-switch-pill {
+  transform: translateY(100%);
+}
+.sidebar.small .mode-switch-dot {
+  top: 5px;
+  right: 6px;
+}
+/* A low window: this part scrolls (as wide as the strip, so nothing on it is cut off). */
+.sidebar.small > :is(.nav, .sidebar-section) {
+  flex-shrink: 1;
+  min-height: 0;
+  width: 66px;
+  margin: -4px -11px;
+  padding: 4px 11px;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.sidebar.small .team-nav {
+  flex-shrink: 0;
+  overflow: visible;
+}
+.sidebar.small .nav-item {
+  position: relative;
+  flex-shrink: 0;
+  justify-content: center;
+  padding: 9px 0;
+}
+.sidebar.small .nav-item > svg {
+  width: 20px;
+  height: 20px;
+}
+.sidebar.small .nav-item > .nav-count {
+  position: absolute;
+  top: 1px;
+  left: calc(50% + 5px);
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  font-size: 10px;
+  line-height: 16px;
+}
+.sidebar.small .nav-item.warn > .nav-count {
+  background: var(--red);
+  color: #4a0b1b;
+}
+.sidebar.small .nav-item > .nav-chat-dot {
+  position: absolute;
+  top: 7px;
+  left: calc(50% + 7px);
+}
+.sidebar.small .nav-item:is(.warn, :has(> .nav-count-waiting)) > .nav-chat-dot {
+  top: auto;
+  bottom: 7px;
+}
+/* "Your teams": a line. */
+.sidebar.small .sidebar-section-title {
+  flex-shrink: 0;
+  height: 1px;
+  margin: 10px 6px;
+  padding: 0;
+  overflow: hidden;
+  background: var(--sidebar-border);
+  color: transparent;
+  font-size: 1px;
+}
+.sidebar.small .sidebar-footer {
+  flex-direction: column;
+  gap: 6px;
+}
+.sidebar.small .user-chip {
+  flex: none;
+  margin: 0;
+  padding: 5px;
+}
+/* The name beside the icon. It's in <body>, over the page. */
+.menu-tip {
+  position: fixed;
+  left: 75px;
+  z-index: 44;
+  max-width: min(340px, calc(100vw - 90px));
+  padding: 6px 11px;
+  overflow: hidden;
+  border-radius: 9px;
+  background: #1c2440;
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.45;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  box-shadow: 0 8px 22px -6px rgba(0, 0, 0, 0.55);
+  transform: translateY(-50%);
+  pointer-events: none;
+  animation: menu-part-in 0.12s ease;
+}
+[data-theme='dark'] .menu-tip {
+  background: #f3fbfc;
+  color: #10323d;
+}
+@keyframes menu-part-in {
+  from { opacity: 0; }
+}
+/* On its way to small or wide: the page beside it glides along. (Not when you drag its edge: then it's with the mouse.) */
+@media (prefers-reduced-motion: no-preference) {
+  .menu-sliding .sidebar {
+    overflow: clip;
+    transition: width 0.28s cubic-bezier(0.4, 0, 0.2, 1);
+  }
+  .menu-sliding .sidebar:not(.small) > * {
+    min-width: 171px; /* as in the thinnest wide menu: the words don't wrap while it's still on its way */
+  }
+  .menu-sliding .sidebar :is(.logo-text, .bell-btn),
+  .menu-sliding .sidebar > :not(.sidebar-header) {
+    animation: menu-part-in 0.24s ease;
+  }
+  .menu-sliding .mode-switch-pill {
+    transition: none; /* (it would fly from one side to the other) */
+  }
+  .menu-sliding :is(.chat-page, .menu-edge) {
+    transition: left 0.28s cubic-bezier(0.4, 0, 0.2, 1);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .menu-tip { animation: none; }
 }
 .avatar {
   display: grid;
@@ -4188,7 +4313,7 @@ kbd {
 
 /* The chat page (picked 21 Dec 2026): the chat takes the place of the page, from the sidebar's edge to the right
    (the sidebar stays), with the list of chats on its left when there's room. Phones: the whole screen.
-   Above the page and its light/dark button (20), under the pinned sidebar tick (45) and windows (50). */
+   Above the page and its light/dark button (20), under the bell's list (48) and windows (50). */
 .chat-page {
   position: fixed;
   top: 0;
@@ -4203,14 +4328,6 @@ kbd {
 }
 @keyframes chat-page-in {
   from { opacity: 0; }
-}
-.app-shell.sidebar-collapsed .chat-page {
-  left: 0;
-}
-/* It follows the sidebar sliding away and back. (Not when you drag the sidebar's edge: then it stays with the mouse.) */
-.menu-sliding .chat-page,
-.menu-sliding .menu-edge {
-  transition: left 0.35s cubic-bezier(0.4, 0, 0.2, 1);
 }
 @media (max-width: 860px) {
   .chat-page { left: 0; } /* the sidebar is a slide-in menu there */
@@ -4280,10 +4397,6 @@ kbd {
   flex-shrink: 0;
   padding: 0 14px 0 10px;
   border-bottom: 1px solid var(--border);
-}
-/* Sidebar tucked away: keep clear of the tick pinned in the top-left corner. */
-.app-shell.sidebar-collapsed .chat-list-head {
-  padding-left: 62px;
 }
 .chat-list-title {
   min-width: 0;
@@ -5316,8 +5429,6 @@ textarea.chat-input {
   .mode-switch-dot,
   .chat-new-below,
   .chat-page { animation: none; }
-  .menu-sliding .chat-page,
-  .menu-sliding .menu-edge,
   .chat-files-panel { transition: none; }
 }
 
@@ -5883,7 +5994,7 @@ button.chat-file:hover {
   box-shadow: 0 2px 6px rgba(255, 61, 99, 0.45);
   animation: online-pop 0.3s cubic-bezier(0.3, 1.5, 0.5, 1);
 }
-/* While the bell is out of sight: a dot on the tick (sidebar tucked away) or on the phone's menu button. */
+/* While the bell is out of sight, in the closed phone menu: a dot on the button that opens it. */
 .menu-btn {
   position: relative;
 }
@@ -5920,7 +6031,7 @@ button.chat-file:hover {
 .bell-btn.waiting .bell-count {
   box-shadow: 0 0 0 2px rgba(6, 14, 24, 0.9), 0 2px 6px rgba(255, 61, 99, 0.45);
 }
-/* The dot on the tick / phone menu button pulses too. */
+/* The dot on the phone's menu button pulses too. */
 .bell-dot.waiting {
   animation: online-pop 0.3s cubic-bezier(0.3, 1.5, 0.5, 1), bell-dot-waiting 1.6s ease-in-out infinite;
 }
@@ -6716,9 +6827,6 @@ button.notif-item:hover .notif-check {
   left: var(--menu-width-now, var(--menu-w));
   z-index: 36; /* over the chat page (35) */
 }
-.app-shell.sidebar-collapsed .menu-edge {
-  left: 0;
-}
 /* Beside a page that isn't in cards, the grip shows only under the mouse. */
 .app-shell:not(:has(.chat-page)) .menu-edge:not(:hover, :focus-visible, .dragging)::before {
   opacity: 0;
@@ -6756,22 +6864,13 @@ button.notif-item:hover .notif-check {
     font-size: 0; /* only its flag */
   }
 }
-@container chat-list (max-width: 219px) {
-  .app-shell.sidebar-collapsed .chat-list-title {
-    visibility: hidden; /* (the pinned tick takes its room) */
-  }
-}
 /* Thinner still (under 180px, THIN_PX in ChatPage.tsx): pictures with the names under them. */
 @container chat-list (max-width: 179px) {
-  .chat-list-head,
-  .app-shell.sidebar-collapsed .chat-list-head {
+  .chat-list-head {
     flex-direction: column;
     gap: 2px;
     height: auto;
     padding: 12px 0 8px;
-  }
-  .app-shell.sidebar-collapsed .chat-list-head {
-    padding-top: 48px; /* under the pinned tick */
   }
   .chat-list-title,
   .chat-search,

@@ -8,6 +8,7 @@ import type { AppNotification } from '../types';
 import { dueWhen, timeAgo, startOfDay } from '../utils/dates';
 import { NOTIFICATION_FILTERS, targetOf, waitingText, type NotificationFilter } from '../utils/notifications';
 import Avatar from './Avatar';
+import { hint } from './MenuTip';
 
 /** What a notification says. Names and titles are in bold. */
 function describe(n: AppNotification, waits: boolean): ReactNode {
@@ -128,6 +129,8 @@ interface Props {
   waiting: ReadonlySet<string>;
   /** In the open phone menu: the gear's page takes the menu's step in the history (see useBackCloses). */
   replace?: boolean;
+  /** It's in the small menu (only icons). */
+  small?: boolean;
 }
 
 /** "3 chat notifications", "1 notification". */
@@ -140,7 +143,7 @@ const howMany = (n: number, what: string) => `${n} ${what ? `${what} ` : ''}noti
  * At the top: a filter (All, Tasks, Chats, Reminders, Teams & people) and a bin that clears what's shown; each
  * notification has a ✕ (when you point at it; always on phones).
  */
-export default function NotificationBell({ notes, onPick, settingsPath, waiting, replace = false }: Props) {
+export default function NotificationBell({ notes, onPick, settingsPath, waiting, replace = false, small }: Props) {
   const { items, unread, error, missing, markRead, clear } = notes;
   const [open, setOpen] = useState(false);
   const [fresh, setFresh] = useState<Set<string>>(() => new Set());
@@ -352,7 +355,7 @@ export default function NotificationBell({ notes, onPick, settingsPath, waiting,
         className={`bell-btn ${open ? 'active' : ''} ${waiting.size ? 'waiting' : ''}`}
         onClick={() => (open ? close() : setOpen(true))}
         aria-label={label}
-        title={label}
+        {...hint(label, small)}
         aria-expanded={open}
         aria-haspopup="dialog"
       >

@@ -51,25 +51,20 @@ export default function ModeSwitch({
     });
   }
 
+  // In Personal mode, a dot says there are new chat messages over in Team mode.
+  const news = mode === 'personal' && teamUnread > 0 && `${teamUnread} new message${teamUnread === 1 ? '' : 's'}`;
+
   return (
     <nav className={`mode-switch ${mode}`} aria-label="Mode">
       <span className="mode-switch-pill" aria-hidden="true" />
-      <NavLink to="/" end className="mode-switch-option" onClick={(e) => handleClick(e, '/', 'personal')}>
+      <NavLink to="/" end className="mode-switch-option" data-tip="Personal" onClick={(e) => handleClick(e, '/', 'personal')}>
         <UserRound size={16} />
         <span>Personal</span>
       </NavLink>
-      <NavLink to="/team" className="mode-switch-option" onClick={(e) => handleClick(e, '/team', 'team')}>
+      <NavLink to="/team" className="mode-switch-option" data-tip={news ? `Team · ${news}` : 'Team'} onClick={(e) => handleClick(e, '/team', 'team')}>
         <UsersRound size={16} />
         <span>Team</span>
-        {/* In Personal mode, a dot says there are new chat messages over in Team mode. */}
-        {mode === 'personal' && teamUnread > 0 && (
-          <span
-            className="mode-switch-dot"
-            role="img"
-            aria-label={`${teamUnread} new message${teamUnread === 1 ? '' : 's'}`}
-            title={`${teamUnread} new message${teamUnread === 1 ? '' : 's'} in Team mode`}
-          />
-        )}
+        {news && <span className="mode-switch-dot" role="img" aria-label={news} title={`${news} in Team mode`} />}
       </NavLink>
     </nav>
   );

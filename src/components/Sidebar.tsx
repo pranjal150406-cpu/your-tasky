@@ -1,11 +1,12 @@
 import { CalendarDays, CircleAlert, CircleCheckBig, Crown, Inbox, LayoutGrid, ListTodo, LogOut, MessageCircle, Plus, Send, Settings, SunMedium, UsersRound, type LucideIcon } from 'lucide-react';
-import type { MouseEvent, ReactNode } from 'react';
+import { useRef, type MouseEvent, type ReactNode } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import type { Team, User } from '../types';
 import type { View } from '../utils/taskFilters';
 import Avatar, { initials } from './Avatar';
 import InstallAppButton from './InstallApp';
 import Logo from './Logo';
+import MenuTip, { hint } from './MenuTip';
 import ModeSwitch, { type Mode } from './ModeSwitch';
 
 export const VIEWS: { id: View; label: string; icon: LucideIcon }[] = [
@@ -36,12 +37,16 @@ export interface TeamTaskCounts {
   unreadChats: number;
 }
 
+const newMessages = (n: number) => `${n} new message${n === 1 ? '' : 's'}`;
+
 /** A small dot that says "new chat messages here". */
 function ChatDot({ count }: { count: number }) {
   if (!count) return null;
-  const text = `${count} new message${count === 1 ? '' : 's'}`;
-  return <span className="nav-chat-dot" role="img" aria-label={text} title={text} />;
+  return <span className="nav-chat-dot" role="img" aria-label={newMessages(count)} title={newMessages(count)} />;
 }
+
+/** The small menu: a name, and what's behind the number or dot on its icon ("Chats · 2 new messages"). */
+const tip = (name: string, ...more: (string | number | false)[]) => [name, ...more.filter(Boolean)].join(' · ');
 
 interface Props {
   user: User;
@@ -55,12 +60,12 @@ interface Props {
   teamCounts: TeamTaskCounts;
   /** Phone: the slide-in drawer is open. */
   open: boolean;
-  /** Desktop: the sidebar has been tucked away to the left. */
-  collapsed?: boolean;
+  /** Desktop: made small, a strip with only the icons. */
+  small?: boolean;
   onSelect: (view: View) => void;
   onClose: () => void;
-  /** Called when the tick logo is pressed. */
-  onHide?: () => void;
+  /** The tick logo is pressed: small, or wide again (on phones: close the menu). */
+  onTick?: () => void;
   /** Settings is open (no task view is highlighted then). */
   onSettings: boolean;
   /** Where your name at the bottom leads: Settings, in the current mode. */
@@ -70,8 +75,9 @@ interface Props {
   bell?: ReactNode;
 }
 
-export default function Sidebar({ user, mode, view, counts, teams, onNewTeam, teamCounts, open, collapsed = false, onSelect, onClose, onHide, onSettings, settingsPath, onSignOut, bell }: Props) {
+export default function Sidebar({ user, mode, view, counts, teams, onNewTeam, teamCounts, open, small = false, onSelect, onClose, onTick, onSettings, settingsPath, onSignOut, bell }: Props) {
   const { pathname, search } = useLocation();
+  const menuRef = useRef<HTMLElement>(null);
   // The phone menu is a step in the history (Back closes it, see useBackCloses): a link from it takes that step's
   // place (so Back from the new page doesn't bring the menu back), and a link to the page you're on just closes it.
   const link = (to: string) => ({
@@ -85,9 +91,9 @@ export default function Sidebar({ user, mode, view, counts, teams, onNewTeam, te
   return (
     <>
       <div className={`sidebar-backdrop ${open ? 'show' : ''}`} onClick={onClose} />
-      <aside className={`sidebar ${open ? 'open' : ''} ${collapsed ? 'collapsed' : ''}`} inert={collapsed}>
+      <aside ref={menuRef} className={`sidebar ${open ? 'open' : ''} ${small ? 'small' : ''}`}>
         <div className="sidebar-header">
-          <Logo onMarkClick={onHide} />
+          <Logo onMarkClick={onTick} small={small} label={open ? 'Close the menu' : small ? 'Make the menu wide' : 'Make the menu small'} />
           {bell}
         </div>
 
@@ -99,6 +105,7 @@ export default function Sidebar({ user, mode, view, counts, teams, onNewTeam, te
               <button
                 key={id}
                 className={`nav-item ${view === id && !onSettings ? 'active' : ''} ${id === 'overdue' && counts.overdue > 0 ? 'warn' : ''}`}
+                data-tip={tip(label, counts[id])}
                 onClick={() => {
                   onSelect(id);
                   onClose();
@@ -112,13 +119,17 @@ export default function Sidebar({ user, mode, view, counts, teams, onNewTeam, te
           </nav>
         ) : (
           <section className="sidebar-section" aria-labelledby="sidebar-teams">
-            <NavLink {...link('/team')} end className="nav-item">
+            <NavLink {...link('/team')} end className="nav-item" data-tip="Overview">
               <LayoutGrid size={18} />
               <span>Overview</span>
             </NavLink>
             {Boolean(teams?.length) && (
               <>
-                <NavLink {...link('/team/to-me')} className={`nav-item ${teamCounts.overdue ? 'warn' : ''}`}>
+                <NavLink
+                  {...link('/team/to-me')}
+                  className={`nav-item ${teamCounts.overdue ? 'warn' : ''}`}
+                  data-tip={tip('Given to me', teamCounts.toDo > 0 && `${teamCounts.toDo} to do`, teamCounts.unreadToMe > 0 && newMessages(teamCounts.unreadToMe))}
+                >
                   <Inbox size={18} />
                   <span>Given to me</span>
                   <ChatDot count={teamCounts.unreadToMe} />
@@ -127,20 +138,32 @@ export default function Sidebar({ user, mode, view, counts, teams, onNewTeam, te
                   )}
                 </NavLink>
                 {/* Personal chats with people in your teams, and the chats on tasks (two tabs). */}
-                <NavLink {...link('/team/chats')} className="nav-item">
+                <NavLink
+                  {...link('/team/chats')}
+                  className="nav-item"
+                  data-tip={tip('Chats', teamCounts.unreadChats > 0 && newMessages(teamCounts.unreadChats))}
+                >
                   <MessageCircle size={18} />
                   <span>Chats</span>
                   {teamCounts.unreadChats > 0 && (
                     <span
                       className="nav-count nav-count-chat"
-                      title={`${teamCounts.unreadChats} new message${teamCounts.unreadChats === 1 ? '' : 's'}`}
+                      title={newMessages(teamCounts.unreadChats)}
                     >
                       {teamCounts.unreadChats > 99 ? '99+' : teamCounts.unreadChats}
                     </span>
                   )}
                 </NavLink>
                 {teamCounts.ownsTeam && (
-                  <NavLink {...link('/team/by-me')} className="nav-item">
+                  <NavLink
+                    {...link('/team/by-me')}
+                    className="nav-item"
+                    data-tip={tip(
+                      'Tasks I gave',
+                      teamCounts.waiting > 0 && `${teamCounts.waiting} waiting for your check`,
+                      teamCounts.unreadByMe > 0 && newMessages(teamCounts.unreadByMe),
+                    )}
+                  >
                     <Send size={18} />
                     <span>Tasks I gave</span>
                     <ChatDot count={teamCounts.unreadByMe} />
@@ -157,7 +180,7 @@ export default function Sidebar({ user, mode, view, counts, teams, onNewTeam, te
             {teams && teams.length > 0 && (
               <nav className="nav team-nav" aria-labelledby="sidebar-teams">
                 {teams.map((t) => (
-                  <NavLink key={t.id} {...link(`/team/${t.id}`)} className="nav-item" title={t.name}>
+                  <NavLink key={t.id} {...link(`/team/${t.id}`)} className="nav-item" {...hint(t.name, small)}>
                     <span className="team-dot" aria-hidden="true">{initials(t.name) || '?'}</span>
                     <span className="team-nav-name">{t.name}</span>
                     {t.role === 'owner' && <Crown size={14} className="team-nav-crown" aria-label="You own this team" />}
@@ -174,6 +197,7 @@ export default function Sidebar({ user, mode, view, counts, teams, onNewTeam, te
             <button
               type="button"
               className="nav-item nav-add"
+              data-tip="New team"
               onClick={() => {
                 onClose();
                 onNewTeam();
@@ -186,13 +210,13 @@ export default function Sidebar({ user, mode, view, counts, teams, onNewTeam, te
         )}
 
         {/* Only where Your Tasky can be installed and isn't yet. */}
-        <InstallAppButton onPress={onClose} />
+        <InstallAppButton onPress={onClose} small={small} />
 
         <div className="sidebar-footer">
           <Link
             {...link(settingsPath)}
             className={`user-chip ${onSettings ? 'active' : ''}`}
-            title="Settings"
+            {...hint(small ? tip(user.name, 'Settings') : 'Settings', small)}
             aria-current={onSettings ? 'page' : undefined}
           >
             <Avatar name={user.name} />
@@ -202,11 +226,12 @@ export default function Sidebar({ user, mode, view, counts, teams, onNewTeam, te
             </span>
             <Settings size={16} className="user-chip-gear" aria-hidden="true" />
           </Link>
-          <button className="icon-btn" onClick={onSignOut} title="Sign out" aria-label="Sign out">
+          <button className="icon-btn" onClick={onSignOut} {...hint('Sign out', small)} aria-label="Sign out">
             <LogOut size={18} />
           </button>
         </div>
       </aside>
+      {small && <MenuTip menu={menuRef} />}
     </>
   );
 }

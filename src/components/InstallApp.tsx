@@ -3,13 +3,14 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { useScrollLock } from '../hooks/useScrollLock';
 import { installApp, installWay, onInstallChange } from '../services/install';
+import { hint } from './MenuTip';
 
 /**
  * "Install app", in the sidebar just above your name. Only there while this phone or computer can install Your Tasky
  * and hasn't yet (opened as the app, it's gone). Chrome, Edge, Samsung Internet: their own install window opens.
  * iPhone and iPad: a window with the steps (Share → Add to Home Screen), as Apple doesn't let a page install itself.
  */
-export default function InstallAppButton({ onPress }: { /** Phones: closes the menu first. */ onPress?: () => void }) {
+export default function InstallAppButton({ onPress, small }: { /** Phones: closes the menu first. */ onPress?: () => void; small?: boolean }) {
   const way = useSyncExternalStore(onInstallChange, installWay);
   const [steps, setSteps] = useState(false);
 
@@ -23,7 +24,7 @@ export default function InstallAppButton({ onPress }: { /** Phones: closes the m
       <button
         type="button"
         className="nav-item nav-install"
-        title={way === 'apple' ? 'Put Your Tasky on your Home Screen, like an app' : 'Install Your Tasky as an app on this device'}
+        {...hint(small ? 'Install app' : way === 'apple' ? 'Put Your Tasky on your Home Screen, like an app' : 'Install Your Tasky as an app on this device', small)}
         onClick={() => {
           onPress?.();
           if (way === 'ask') void installApp();
