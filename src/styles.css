@@ -4471,10 +4471,19 @@ kbd {
   background: var(--surface);
   border-left: 1px solid var(--border);
   box-shadow: var(--shadow-lg);
-  animation: chat-files-in 0.18s ease;
+  /* It slides in from the chat's right edge, and back out when it's closed (asked by the user 27 Dec 2026). One
+     transition for both ways: pressed again half-way, it turns around where it is. */
+  transition: transform 0.28s cubic-bezier(0.4, 0, 0.2, 1), box-shadow 0.28s;
 }
-@keyframes chat-files-in {
-  from { opacity: 0; transform: translateX(16px); }
+.chat-files-panel.leaving {
+  transform: translateX(100%);
+  box-shadow: 0 24px 60px transparent;
+}
+@starting-style {
+  .chat-files-panel {
+    transform: translateX(100%);
+    box-shadow: 0 24px 60px transparent;
+  }
 }
 .chat-files-panel .task-files-head {
   justify-content: flex-start;
@@ -5276,9 +5285,9 @@ textarea.chat-input {
   .nav-chat-dot,
   .mode-switch-dot,
   .chat-new-below,
+  .chat-page { animation: none; }
   .chat-page,
-  .chat-files-panel { animation: none; }
-  .chat-page { transition: none; }
+  .chat-files-panel { transition: none; }
 }
 
 /* ───────── Files on team tasks (Team mode step 4) ───────── */

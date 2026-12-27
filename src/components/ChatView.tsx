@@ -36,6 +36,7 @@ import {
 } from 'react';
 import ConfirmWindow from './ConfirmWindow';
 import { FILES_STEP, useBackCloses } from '../hooks/useBackCloses';
+import { useLeaving } from '../hooks/useLeaving';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import { chatHeight, scrollToEnd, useMessageMotion } from '../hooks/useMessageMotion';
 import { useScrollLock } from '../hooks/useScrollLock';
@@ -66,6 +67,8 @@ const NEW_LINE_ROOM_PX = 60;
 const OLDER_NEAR_PX = 240;
 /** How long "Copied" stays. */
 const SAID_MS = 2000;
+/** How long the Files panel takes to slide out: `.chat-files-panel` in styles.css (0.28s), and a moment to be sure. */
+const FILES_SLIDE_MS = 300;
 
 export const firstName = (name: string) => name.trim().split(/\s+/)[0] || name;
 const timeOf = (iso: string) => new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
@@ -210,6 +213,7 @@ export default function ChatView<M extends ChatLine>({
   const [draft, setDraft] = useState(() => loadDraft(user.id, draftKey));
   const [newBelow, setNewBelow] = useState(false);
   const [filesOpen, setFilesOpen] = useState(false); // the Files panel
+  const filesPanel = useLeaving(filesOpen, FILES_SLIDE_MS); // (closed, it slides out of the chat first)
   // Where the chat fills the screen (phones), Back and the ← close the Files panel first, not the chat. Next to the
   // list of chats (no ← there), the panel is only at the side, so Back does what it did.
   const backRef = useRef<HTMLButtonElement>(null);
@@ -1297,7 +1301,11 @@ export default function ChatView<M extends ChatLine>({
             <p>This can’t be undone.</p>
           </ConfirmWindow>
         )}
-        {filesOpen && <div className="chat-files-panel">{files.panel(() => setFilesOpen(false))}</div>}
+        {filesPanel.shown && (
+          <div className={`chat-files-panel ${filesPanel.leaving ? 'leaving' : ''}`} inert={filesPanel.leaving}>
+            {files.panel(() => setFilesOpen(false))}
+          </div>
+        )}
       </div>
     </section>
   );
