@@ -4200,6 +4200,7 @@ kbd {
   --amber-soft: #fbe6c8;
   --teal-text: #08635c;
   --teal-soft: #cfeeea;
+  --chat-card: var(--surface); /* the card's colour, behind a row on its way up (hooks/useRowMotion.ts) */
   background: var(--surface);
   color: var(--text);
 }
@@ -4224,6 +4225,7 @@ kbd {
   --teal-text: #83e6dc;
   --teal-soft: rgba(79, 209, 197, 0.18);
   --green-text: #7ff0bb;
+  --chat-card: #1a4060;
   background: linear-gradient(180deg, #17465a, #1b3a63);
   color: var(--text);
 }
@@ -6301,17 +6303,41 @@ button.notif-item:hover .notif-check {
   box-shadow: 0 0 0 2px var(--surface); /* a gap in the card's colour */
 }
 [data-theme='dark'] .chat-list .chat-row:not(.active) .online-dot {
-  box-shadow: 0 0 0 2px #1a4060;
+  box-shadow: 0 0 0 2px var(--chat-card);
 }
 .chat-new-btn.active {
   color: var(--accent);
   background: var(--accent-soft);
 }
 
-/* People | Tasks */
+/* People | Tasks: the white box under the tab you're on slides to the other one (picked by the user 26 Dec 2026, from a GIF). */
 .chat-tabs {
+  position: relative;
   flex-shrink: 0;
   margin: 10px 10px 2px;
+}
+.chat-tabs::before {
+  content: '';
+  position: absolute;
+  inset: 3px auto 3px 3px;
+  width: calc((100% - 8px) / 2); /* half, without the space around (3 + 3) and between (2) */
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+  transition: transform 0.26s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.chat-tabs.on-tasks::before {
+  transform: translateX(calc(100% + 2px));
+}
+.chat-tabs button {
+  position: relative; /* over the box */
+}
+.chat-tabs button.active {
+  background: none;
+  box-shadow: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .chat-tabs::before { transition: none; }
 }
 .chat-tab-count {
   min-width: 17px;
@@ -6370,10 +6396,14 @@ button.notif-item:hover .notif-check {
    toward the middle) is on the open person and the tasks; in light mode, medium tasks have dots and low ones flat
    lines, so the three differ in more than colour. */
 .chat-list .chat-list-items {
+  position: relative; /* the rows' places are measured in it */
   display: flex;
   flex-direction: column;
   gap: 4px;
   padding: 8px 10px 14px;
+}
+.chat-list .chat-list-items > li {
+  border-radius: 14px;
 }
 .chat-list .chat-list-items:has(> li > [class*='prio-']) {
   gap: 8px;

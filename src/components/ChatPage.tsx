@@ -1,10 +1,12 @@
 import { ArrowLeft, CircleCheck, Flag, MessageCircle, Paperclip, Plus, Search, UsersRound, X } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useOnline } from '../hooks/usePresence';
+import { useRowMotion } from '../hooks/useRowMotion';
 import { PRIORITY_LABELS } from '../constants';
 import { dmService } from '../services/dmChat';
 import type { DmChat as DmChatInfo, DmMessage, DmPerson, Priority, TaskStatus, TeamTask, User } from '../types';
 import { startOfDay } from '../utils/dates';
+import { reducedMotion } from '../utils/motion';
 import { chatPartner } from '../utils/teamTasks';
 import Avatar from './Avatar';
 import { firstName } from './ChatView';
@@ -69,13 +71,43 @@ function whenLabel(iso: string): string {
   return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', ...(sameYear ? {} : { year: 'numeric' }) });
 }
 
-/** The red number on a row or a tab. */
-function Count({ n, className = 'chat-row-count' }: { n: number; className?: string }) {
+/** The small pop of a red number that went up (picked by the user 26 Dec 2026, from a GIF). */
+const POP: Keyframe[] = [
+  { transform: 'scale(1)', easing: 'ease-out' },
+  { transform: 'scale(1.34)', offset: 0.4, easing: 'ease-in-out' },
+  { transform: 'scale(0.95)', offset: 0.75, easing: 'ease-out' },
+  { transform: 'scale(1)' },
+];
+
+/**
+ * The red number on a row or a tab. It pops when a new message makes it go up. `unread`: every message you haven't read
+ * there, the open chat's too (they aren't in `n`): leaving a chat can bring its number back for a moment, and that's
+ * not a new message. `ready` is false until the chats are loaded.
+ */
+function Count({ n, unread, ready = true, className = 'chat-row-count' }: { n: number; unread: number; ready?: boolean; className?: string }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const before = useRef<{ n: number; unread: number } | null>(null);
+  useLayoutEffect(() => {
+    const was = before.current;
+    before.current = ready ? { n, unread } : null;
+    if (was && n > was.n && unread > was.unread && !reducedMotion()) ref.current?.animate(POP, 330);
+  }, [n, unread, ready]);
   if (!n) return null;
   return (
-    <span className={className} aria-label={`${n} new`}>
+    <span ref={ref} className={className} aria-label={`${n} new`}>
       {n > 99 ? '99+' : n}
     </span>
+  );
+}
+
+/** The rows of one of the lists (`view`: the search and the filter they're shown with). */
+function Rows({ view, children }: { view: string; children: ReactNode }) {
+  const list = useRef<HTMLUListElement>(null);
+  useRowMotion(list, view);
+  return (
+    <ul ref={list} className="chat-list-items">
+      {children}
+    </ul>
   );
 }
 
@@ -165,8 +197,10 @@ export default function ChatPage(props: Props) {
   );
 
   // The numbers on the tabs: new messages (not counting the open chat: you're reading it).
-  const peopleNew = dmRows.reduce((n, c) => n + (c.id === openDm?.id ? 0 : c.unread), 0);
-  const tasksNew = taskRows.reduce((n, t) => n + (t.id === openTask?.id ? 0 : t.chatUnread), 0);
+  const peopleUnread = dmRows.reduce((n, c) => n + c.unread, 0);
+  const peopleNew = peopleUnread - (dmRows.find((c) => c.id === openDm?.id)?.unread ?? 0);
+  const tasksUnread = taskRows.reduce((n, t) => n + t.chatUnread, 0);
+  const tasksNew = tasksUnread - (taskRows.find((t) => t.id === openTask?.id)?.chatUnread ?? 0);
   // Green dots for the people you can still write to.
   const online = useOnline(dmRows.filter((c) => c.canWrite && c.otherId).map((c) => c.otherId!));
 
@@ -224,7 +258,7 @@ export default function ChatPage(props: Props) {
           />
         ) : (
           <>
-            <div className="segmented chat-tabs" role="tablist" aria-label="Which chats">
+            <div className={`segmented chat-tabs ${tab === 'tasks' ? 'on-tasks' : ''}`} role="tablist" aria-label="Which chats">
               <button
                 type="button"
                 role="tab"
@@ -235,7 +269,7 @@ export default function ChatPage(props: Props) {
                 onClick={() => setTab('people')}
               >
                 People
-                <Count n={peopleNew} className="chat-tab-count" />
+                <Count n={peopleNew} unread={peopleUnread} ready={dms !== null} className="chat-tab-count" />
               </button>
               <button
                 type="button"
@@ -247,7 +281,7 @@ export default function ChatPage(props: Props) {
                 onClick={() => setTab('tasks')}
               >
                 Tasks
-                <Count n={tasksNew} className="chat-tab-count" />
+                <Count n={tasksNew} unread={tasksUnread} ready={tasks.length > 0} className="chat-tab-count" />
               </button>
             </div>
             {canSearch && (
@@ -292,7 +326,7 @@ export default function ChatPage(props: Props) {
                     ) : shownDmRows.length === 0 && words.length > 0 ? (
                       nothingFound
                     ) : (
-                      <ul className="chat-list-items">
+                      <Rows view={words.join(' ')}>
                         {shownDmRows.map((c) => {
                           const active = c.id === openDm?.id;
                           const unread = active ? 0 : c.unread;
@@ -328,13 +362,13 @@ export default function ChatPage(props: Props) {
                                 </span>
                                 <span className="chat-row-meta">
                                   {last && <time dateTime={last.at}>{whenLabel(last.at)}</time>}
-                                  <Count n={unread} />
+                                  <Count n={unread} unread={c.unread} />
                                 </span>
                               </button>
                             </li>
                           );
                         })}
-                      </ul>
+                      </Rows>
                     )}
                   </>
                 )
@@ -372,7 +406,7 @@ export default function ChatPage(props: Props) {
                       </button>
                     </div>
                   ) : (
-                    <ul className="chat-list-items">
+                    <Rows view={[where, prio, ...words].join(' ')}>
                       {shownTaskRows.map((t) => {
                         const active = t.id === openTask?.id;
                         const other = chatPartner(t, user.id).name;
@@ -421,7 +455,7 @@ export default function ChatPage(props: Props) {
                                     // (undefined: the database is older than the chat page, so there's no newest message to show.)
                                     <span className={`chat-row-last ${last === null ? 'none' : ''}`}>{last === null ? 'No messages yet' : other}</span>
                                   )}
-                                  <Count n={unread} />
+                                  <Count n={unread} unread={t.chatUnread} />
                                   {!showTeam && tag}
                                 </span>
                                 {showTeam && (
@@ -438,7 +472,7 @@ export default function ChatPage(props: Props) {
                           </li>
                         );
                       })}
-                    </ul>
+                    </Rows>
                   )}
                 </>
               )}
