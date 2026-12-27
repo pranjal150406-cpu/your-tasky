@@ -11,7 +11,20 @@ const key = (import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ?? import.meta.env.VI
 /** Where the login is kept in this browser (the name supabase-js gives it by itself, so older logins stay). */
 const loginKey = url && key ? `sb-${new URL(url).hostname.split('.')[0]}-auth-token` : '';
 
-export const supabase = url && key ? createClient(url, key, { auth: { storageKey: loginKey } }) : null;
+/**
+ * The page is closing, reloading or out of sight (a phone may stop it any moment): what it still sends then goes on
+ * without it (`keepalive`). Otherwise what you deleted just before would come back: it's only sent once its Undo is
+ * over, or when the page goes (hooks/useUndoDelete.ts). Browsers do this for small requests only.
+ */
+let closing = false;
+window.addEventListener('pagehide', () => (closing = true), true);
+window.addEventListener('pageshow', () => (closing = false));
+const send: typeof fetch = (input, init) => {
+  const small = init?.body == null || (typeof init.body === 'string' && init.body.length < 50_000);
+  return fetch(input, small && (closing || document.visibilityState === 'hidden') ? { ...init, keepalive: true } : init);
+};
+
+export const supabase = url && key ? createClient(url, key, { auth: { storageKey: loginKey }, global: { fetch: send } }) : null;
 
 /**
  * The login kept in this browser, read straight from there. A login runs out after an hour and is then renewed; with no

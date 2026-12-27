@@ -14,6 +14,11 @@ const BADGE = '/icons/badge-96.png'; // the small one in Android's status bar (o
 self.addEventListener('install', (event) => {
   self.skipWaiting();
   event.waitUntil(keepNewest().catch(() => undefined)); // (no internet just now: the next time the app opens, then)
+  // What goes to another server (the database) doesn't come by here at all. That's quicker, and in Chrome a closing
+  // page's last request (deleting what still waited for its Undo) could get lost on the way through here.
+  const { hostname, port } = self.location;
+  const others = { condition: { not: { urlPattern: { hostname, port } } }, source: 'network' };
+  Promise.resolve(event.addRoutes && event.addRoutes(others)).catch(() => undefined); // (not in every browser)
 });
 self.addEventListener('activate', (event) => {
   // The browser asks for the page while this program is still starting, so opening the app takes no longer than without it.
