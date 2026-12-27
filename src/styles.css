@@ -7029,6 +7029,7 @@ button.notif-item:hover .notif-check {
 [data-theme='dark'] .chat-none {
   --glow: 0.17;
 }
+.chat-none.waiting { background: var(--surface); } /* a chat is on its way */
 .chat-none p {
   margin: 4px 0 0;
   color: var(--text-muted);

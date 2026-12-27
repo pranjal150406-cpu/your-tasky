@@ -37,6 +37,8 @@ const THIN_PX = 180;
 interface Props {
   /** The open chat (none: only the list, on the Chats page). */
   open: OpenChat;
+  /** None is open yet, but one is on its way (its link was opened): its side waits. */
+  coming: boolean;
   /** The task chats to list: the tasks of the page the chat was opened from, or all of them on the Chats page. */
   tasks: TeamTask[];
   /** Where those tasks are from (under "Chats" on the Tasks tab). */
@@ -145,7 +147,7 @@ function LastMessage({ who, text, file }: { who: string | null; text: string; fi
  * or the open chat fills the screen.
  */
 export default function ChatPage(props: Props) {
-  const { open, tasks, where, showTeam, dms, dmError, user, onPickTask, onPickDm, onStartDm, ownedTeams, onCloseChat, closeChatLabel, onLeave, leaveLabel } = props;
+  const { open, coming, tasks, where, showTeam, dms, dmError, user, onPickTask, onPickDm, onStartDm, ownedTeams, onCloseChat, closeChatLabel, onLeave, leaveLabel } = props;
   const openKind: Tab | null = open?.kind === 'dm' ? 'people' : open?.kind === 'task' ? 'tasks' : null;
   const [tab, setTab] = useState<Tab>(openKind ?? 'people');
   // Another chat opened (from a notification, a card…): show its tab.
@@ -562,9 +564,13 @@ export default function ChatPage(props: Props) {
           deleteError={props.deleteError}
         />
       ) : (
-        <section className="chat-none" aria-label="No chat open">
+        <section className={`chat-none ${coming ? 'waiting' : ''}`} aria-label={coming ? 'Loading the chat' : 'No chat open'}>
           <ThemeToggle className="chat-none-theme" />
-          <ChatOrbit chats={dms} online={online} onPick={onPickDm} onNew={dmService ? () => setPicking(true) : undefined} />
+          {coming ? (
+            <div className="spinner" />
+          ) : (
+            <ChatOrbit chats={dms} online={online} onPick={onPickDm} onNew={dmService ? () => setPicking(true) : undefined} />
+          )}
         </section>
       )}
     </div>

@@ -262,6 +262,8 @@ export default function TasksPage({ user }: { user: User }) {
   const dmId = mode === 'team' && !onSettings && !chatTaskId ? searchParams.get('dm') : null;
   const dmChat = dmId ? (dmChats?.find((c) => c.id === dmId) ?? null) : null;
   const chatPageOpen = Boolean(chatTask || dmChat || chatsPage);
+  // A chat's own link opened, or the page loaded again with a chat open: the chat is still on its way.
+  const chatComing = chatTaskId ? !chatTask && !teamTasksError : Boolean(dmId && !dmChat && !dmError);
   const openChatParam = (param: 'chat' | 'dm', id: string) => {
     // From the list on the chat page: swap chats in place, so Back still goes straight back to the tasks.
     const switching = Boolean(chatTaskId || dmId);
@@ -1453,6 +1455,7 @@ export default function TasksPage({ user }: { user: User }) {
       {chatPageOpen && (
         <ChatPage
           open={chatTask ? { kind: 'task', task: chatTask } : dmChat ? { kind: 'dm', chat: dmChat } : null}
+          coming={chatComing}
           // The Tasks tab: the chats of the page it was opened from (on the Chats page: all of them).
           tasks={
             (listPage === 'to-me'
