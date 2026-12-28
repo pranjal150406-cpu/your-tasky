@@ -1644,6 +1644,9 @@ html:not(.reveal-shrink)::view-transition-new(root) {
   color: var(--text-subtle);
   transition: border-color 0.15s, box-shadow 0.15s;
 }
+.search > svg {
+  flex-shrink: 0; /* (on a phone 360px wide the words took its room, and the magnifying glass was gone) */
+}
 .search:focus-within {
   border-color: var(--accent);
   box-shadow: 0 0 0 3px var(--accent-soft);
