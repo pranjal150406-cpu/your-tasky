@@ -1,4 +1,4 @@
-import { Clock, WifiOff, X } from 'lucide-react';
+import { Clock, Undo2, WifiOff, X } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { PRIORITIES, PRIORITY_LABELS, STATUSES, STATUS_LABELS, TASK_DETAILS_MAX, TASK_TITLE_MAX } from '../constants';
 import { useInternet } from '../hooks/useInternet';
@@ -6,6 +6,7 @@ import { useNow } from '../hooks/useNow';
 import { teamService } from '../services/teams';
 import type { Priority, Reminder, Task, TaskInput, TaskStatus, Team, TeamMember } from '../types';
 import { atHour, formatDateTime, fromInputValue, toInputValue } from '../utils/dates';
+import { reducedMotion } from '../utils/motion';
 import { useCloseRef, type CloseRef } from '../hooks/useBackCloses';
 import { useClosing } from '../hooks/useClosing';
 import { useScrollLock } from '../hooks/useScrollLock';
@@ -180,7 +181,8 @@ export default function TaskModal({ task, giveTo, reminders, onClose, onSave, on
 
   // Something typed or picked that isn't saved yet: closing the window asks first (Esc, a tap outside it, ✕, Cancel,
   // Back), so it isn't lost by accident (asked by the user 24 Dec 2026). Saving doesn't ask.
-  const [opened] = useState(() => ({ title, description, status, priority, start, due, teamId, assigneeId }));
+  const typed = { title, description, status, priority, start, due, teamId, assigneeId, staged, reminderChanges };
+  const [opened] = useState(typed);
   const changed =
     title !== opened.title ||
     description !== opened.description ||
@@ -204,6 +206,34 @@ export default function TaskModal({ task, giveTo, reminders, onClose, onSave, on
     return true;
   }
   useCloseRef(closeRef, requestClose);
+
+  // A new task: "Clear all" empties the window (it's as it was when it opened), and "Undo" brings everything back until
+  // something new is typed (28 Dec 2026: the user had looked for that on the dates' own "Clear").
+  const [cleared, setCleared] = useState<typeof typed | null>(null);
+  const clearedAt = useRef(0);
+  const [filled, setFilled] = useState(0); // (the files' and the reminders' part start afresh with it)
+  const bodyRef = useRef<HTMLDivElement>(null);
+  function clearOrUndo() {
+    if (performance.now() - clearedAt.current < 500) return; // a double click isn't "Clear all" and then "Undo"
+    clearedAt.current = performance.now();
+    const next = changed ? opened : cleared!;
+    setCleared(changed ? typed : null);
+    setTitle(next.title);
+    setDescription(next.description);
+    setStatus(next.status);
+    setPriority(next.priority);
+    setStart(next.start);
+    setDue(next.due);
+    setTeamId(next.teamId);
+    setAssigneeId(next.assigneeId);
+    setStaged(next.staged);
+    setReminderChanges(next.reminderChanges);
+    setFilled((n) => n + 1);
+    setTitleError(false);
+    setAssigneeError(false);
+    setError('');
+    bodyRef.current?.scrollTo({ top: 0, behavior: reducedMotion() ? 'auto' : 'smooth' }); // (so you see it's empty)
+  }
 
   // A task is marked done with the tick on its card, so "Done" only shows here for a task that's
   // already done (to see it, or to undo it). A new task can't be done yet.
@@ -299,7 +329,7 @@ export default function TaskModal({ task, giveTo, reminders, onClose, onSave, on
           </button>
         </header>
 
-        <div className="modal-body">
+        <div className="modal-body" ref={bodyRef}>
           {giveTo && (
             <div className="field-grid give-to">
               {/* Only a new task can go to another team; one you already gave stays in its team. */}
@@ -408,7 +438,7 @@ export default function TaskModal({ task, giveTo, reminders, onClose, onSave, on
 
           {/* Team tasks: the task's files (editing), or files to send with it (giving a new one). */}
           {files}
-          {giveTo && !task && <StagedFiles files={staged} onChange={setStaged} />}
+          {giveTo && !task && <StagedFiles key={filled} files={staged} onChange={setStaged} />}
 
           <div className="field-grid">
             {showStatus && (
@@ -474,25 +504,26 @@ export default function TaskModal({ task, giveTo, reminders, onClose, onSave, on
                   {q.label}
                 </button>
               ))}
-              {/* Only the dates go (it sits with the date buttons), also in a new task: what you typed stays
-                  (asked by the user 24 Dec 2026; it used to empty a new task's whole window). */}
+              {/* Only the dates go: what you typed stays (asked by the user 24 Dec 2026). It was a red "Clear" until 28 Dec
+                  2026, which looked as if it emptied the whole window: that's "Clear all", at the bottom. */}
               <button
                 type="button"
-                className="chip chip-clear"
-                title="Clear the start and due dates"
+                className="chip"
+                title="Take the start and due dates off"
                 onClick={() => {
                   setStart('');
                   setDue('');
                 }}
                 disabled={!start && !due}
               >
-                Clear
+                No date
               </button>
             </div>
           </div>
 
           {reminders && (
             <WindowReminders
+              key={filled}
               saved={reminders.saved}
               missing={reminders.missing}
               due={fromInputValue(due)}
@@ -530,6 +561,18 @@ export default function TaskModal({ task, giveTo, reminders, onClose, onSave, on
               Delete
             </button>
           )}
+          {!task && (changed || cleared) && (
+            <button
+              type="button"
+              className={`btn clear-all ${changed ? 'btn-danger-ghost' : 'btn-ghost'}`}
+              title={changed ? 'Empty this whole window' : 'Bring back what you cleared'}
+              onClick={clearOrUndo}
+              disabled={saving}
+            >
+              {changed ? 'Clear all' : <><Undo2 size={16} /> Undo</>}
+            </button>
+          )}
+          {!task && <span className="sr-only" role="status">{cleared && !changed ? 'Everything is cleared.' : ''}</span>}
           <div className="spacer" />
           <button type="button" className="btn btn-ghost" onClick={requestClose}>
             Cancel

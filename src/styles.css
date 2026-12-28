@@ -3479,12 +3479,6 @@ kbd {
   border-color: var(--accent);
   color: var(--accent);
 }
-.chip-clear,
-.chip-clear:hover {
-  border-color: var(--red);
-  background: var(--red-soft);
-  color: var(--red-text);
-}
 .chip:disabled {
   opacity: 0.45;
   cursor: not-allowed;
@@ -3492,11 +3486,6 @@ kbd {
 .chip:disabled:hover {
   border-color: var(--border);
   color: var(--text-muted);
-}
-.chip-clear:disabled:hover {
-  border-color: var(--red);
-  background: var(--red-soft);
-  color: var(--red-text);
 }
 
 /* Fingers: the small round buttons are taller, and a task's circle can be pressed a little outside it too. */
@@ -3538,6 +3527,11 @@ kbd {
 }
 .spacer {
   flex: 1;
+}
+/* Three buttons ("Clear all", Cancel, Add task) on the narrowest phones: a little closer, or the last one sticks out. */
+@media (max-width: 380px) {
+  .modal-footer { gap: 6px; padding-inline: 14px; }
+  .modal-footer .btn { padding-inline: 12px; }
 }
 
 /* ───────── Responsive ───────── */
@@ -11068,7 +11062,7 @@ button.notif-item:hover .notif-check {
   --btn-edge: color-mix(in srgb, var(--text) 38%, var(--surface));
 }
 :where([data-theme='dark']) :is(.btn-ghost, .btn-google, .filter, .look-switch, .theme-toggle, .chat-btn, .chat-files-btn),
-:where([data-theme='dark']) .chip:where(:not(.chip-clear)),
+:where([data-theme='dark']) .chip,
 :where([data-theme='dark'] .toolbar) .search,
 :where([data-theme='dark']) .task-actions .icon-btn {
   border-color: var(--btn-edge);
@@ -11085,7 +11079,7 @@ button.notif-item:hover .notif-check {
 }
 :where([data-theme='dark']) :is(.filter, .theme-toggle, .menu-btn, .chat-btn, .chat-files-btn, .reminder-add-btn),
 :where([data-theme='dark']) .btn-ghost:where(:not(.btn-danger-ghost)),
-:where([data-theme='dark']) .chip:where(:not(.chip-clear)),
+:where([data-theme='dark']) .chip,
 :where([data-theme='dark']) .look-switch button,
 :where([data-theme='dark']) .task-actions .icon-btn {
   color: var(--text);
