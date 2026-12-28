@@ -15,7 +15,7 @@ export interface TeamsBefore {
   owns: boolean;
 }
 const BEFORE_KEY = 'teamsBefore.';
-export const teamsBefore = (userId: string): TeamsBefore | null => read<TeamsBefore | null>(BEFORE_KEY + userId, null);
+const teamsBefore = (userId: string): TeamsBefore | null => read<TeamsBefore | null>(BEFORE_KEY + userId, null);
 
 /**
  * The teams you're in. Loads when the app opens, in Personal mode too (in the background), because

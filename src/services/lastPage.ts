@@ -4,8 +4,7 @@ import { read } from './storage';
 
 // How you left the app in this browser, so a refresh, or the phone opening the app again, brings you back to it (asked
 // by the user 24 Dec 2026): the list you were on, its order and its look, and the menu's width. Search and filters
-// aren't kept. The page itself starts with it (pages/TasksPage.tsx), and so do its shapes while the app is still opening
-// (components/AppSkeleton.tsx).
+// aren't kept. (pages/TasksPage.tsx starts with it.)
 
 /** What's kept under this name, if it's one of these (else the first one). */
 function kept<T extends string>(key: string, of: T[]): T {

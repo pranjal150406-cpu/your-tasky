@@ -8,8 +8,10 @@ import { GLIDE, reducedMotion } from '../utils/motion';
  * - untick, reorder (another order, or a task saved with new dates): the cards glide to their new places
  * - delete: the cards slide away, and the ones under them move up into the gap
  * - restore (Undo), add: the cards under make room, and it comes in
+ * - news: the newest tasks came from the server, and some are different: those that are gone slide away, the others make
+ *   room, and new ones come in
  */
-export type ListChange = { kind: 'tick' | 'untick'; id: string } | { kind: 'delete' | 'restore' | 'add' | 'reorder' };
+export type ListChange = { kind: 'tick' | 'untick'; id: string } | { kind: 'delete' | 'restore' | 'add' | 'reorder' | 'news' };
 
 /** Called just before a list changes (what `useListMotion` gives back). */
 export type PrepareMove = (change: ListChange | null) => void;
@@ -63,6 +65,7 @@ const TIMES: Record<ListChange['kind'], Times> = {
   restore: { leave: 0, move: 0, moveFor: 340, enter: 120 },
   add: { leave: 0, move: 0, moveFor: 380, enter: 100 },
   reorder: { leave: 0, move: 0, moveFor: 450, enter: 0 },
+  news: { leave: 0, move: 160, moveFor: 420, enter: 340 },
 };
 /**
  * The cards in colour (Today, Upcoming, Overdue, Completed: big ones, or on the line): the others start once the one that
@@ -226,7 +229,7 @@ function play(area: HTMLElement, ghosts: HTMLElement, b: Before, folded: Readonl
     if (!old) {
       // New here: Undo brought it back (it comes from where it went), or it was just added; or it comes into sight
       // (on the team lists, the 4th card, when one of the 3 above "Show all" goes): it fades in.
-      const coming = kind === 'restore' || kind === 'add';
+      const coming = kind === 'restore' || kind === 'add' || kind === 'news';
       const back = WAYS_OUT[wayOf(el)].to;
       el.animate(
         [
@@ -297,8 +300,8 @@ function play(area: HTMLElement, ghosts: HTMLElement, b: Before, folded: Readonl
  * Cards that move instead of jumping (the "FLIP" way): `prepare(change)` is called just before the list changes,
  * and measures where each card is; once the page shows the change, each card is put back where it was and glides
  * to its new place. Cards that left are copied, where they were, into `ghosts` (an empty box over the list, that
- * React never fills), and slide away from there. Changes from elsewhere (another device) aren't prepared: they just
- * show. With "reduce motion" on, nothing moves; the page still stays where it was.
+ * React never fills), and slide away from there. Changes from elsewhere (another device) that aren't prepared just show.
+ * With "reduce motion" on, nothing moves; the page still stays where it was.
  * `folded` (the team lists): the cards that are still on the list but don't show now (under "Show all", or a folded
  * "Done"), as they are after the change.
  */

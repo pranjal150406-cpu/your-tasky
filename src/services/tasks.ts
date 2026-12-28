@@ -136,7 +136,7 @@ export function tooLong(error: { message: string; code?: string }): string | nul
   return null;
 }
 
-function fail(error: { message: string; code?: string }): never {
+function fail(error: { message: string; code?: string }, what = 'save to the cloud'): never {
   // P0001: one of our own messages from schema.sql, already in plain words.
   if (error.code === 'P0001') throw new Error(error.message);
   const long = tooLong(error);
@@ -147,7 +147,7 @@ function fail(error: { message: string; code?: string }): never {
     throw new Error('This account no longer exists, so you’ve been logged out.');
   }
   if (gotNoAnswer(error.message)) throw unreachable();
-  throw new Error(`Couldn’t save to the cloud: ${error.message}`);
+  throw new Error(`Couldn’t ${what}: ${error.message}`);
 }
 
 // completed_at and updated_at are set by a database trigger, so every device agrees on them.
@@ -161,7 +161,7 @@ function cloudTasks(client: NonNullable<typeof supabase>): TaskService {
       // or were given. Those belong to Team mode, so they're left out here (filtered in the browser, which
       // also works on a database from before Team tasks, where the team_id column doesn't exist yet).
       const { data, error } = await client.from('tasks').select('*').order('created_at');
-      if (error) fail(error);
+      if (error) fail(error, 'load your tasks');
       return (data as TaskRow[]).filter((r) => !r.team_id).map(fromRow);
     },
 

@@ -9914,6 +9914,19 @@ button.notif-item:hover .notif-check {
     bottom: calc(12px + env(safe-area-inset-bottom, 0px));
   }
 }
+/* Without a button, small and quiet: from when the tasks are, while the newest are on their way on slow internet. */
+.toast.quiet {
+  width: fit-content;
+  min-height: 0;
+  margin: 0 auto;
+  padding: 7px 15px 8px;
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--accent) 15%, var(--surface));
+  color: color-mix(in srgb, var(--accent) 72%, var(--text));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 24%, transparent), 0 8px 22px -8px rgb(40 20 110 / 0.35);
+  font-size: 13px;
+  font-weight: 600;
+}
 /* In a chat: above the box you write in. */
 .app-shell:has(.chat-pane) .toast-area {
   bottom: calc(84px + env(safe-area-inset-bottom, 0px));
@@ -10494,7 +10507,7 @@ button.notif-item:hover .notif-check {
   from { opacity: 0; }
 }
 /* The real thing in the place of a shape doesn't come in from nothing: a card starts as pale as its shape and fills up.
-   And shapes that follow others, or what stood there already while the app opened, are there at once. */
+   And shapes that follow others are there at once. */
 .from-shape {
   --come: from-shape;
 }
@@ -10502,8 +10515,7 @@ button.notif-item:hover .notif-check {
   from { opacity: 0.45; }
 }
 .at-once,
-.sk-alone.at-once .sk-bar,
-.opening :is(.chat-page, .team-home:not(.skeleton)) {
+.sk-alone.at-once .sk-bar {
   animation: none !important;
 }
 .sk-shapes {
@@ -10573,28 +10585,11 @@ button.notif-item:hover .notif-check {
   display: block;
 }
 
-/* The app is still opening (components/AppSkeleton.tsx): what's known already but can't be used yet is there, pale. */
+/* A button that's known already, but can't be pressed yet: pale. */
 .sk-soon {
   opacity: 0.45;
   box-shadow: none;
   animation: sk-in 0.3s 0.2s ease backwards;
-}
-/* Nor these in the left bar: they turn pale after the same moment. (Its pages can be opened already.) */
-.opening .sidebar :is(.nav-add, .nav-tour, .bell-btn, .sidebar-footer > .icon-btn) {
-  pointer-events: none;
-  animation: sk-wait 0.3s 0.2s ease forwards;
-}
-@keyframes sk-wait {
-  to { opacity: 0.45; }
-}
-.sk-chats {
-  display: contents;
-}
-.opening .day-top:not(.at-once) {
-  animation: sk-in 0.3s 0.2s ease backwards;
-}
-.opening .day-top :is(.day-pic, .day-column) * {
-  animation: none; /* (its picture moves once the page is there) */
 }
 
 /* Personal. All tasks: the white card, with the app's own colour in its lines. */

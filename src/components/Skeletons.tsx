@@ -451,26 +451,6 @@ export function TeamRowsSkeleton({ n }: { n: number }) {
   );
 }
 
-/** Settings, only while the app opens: after that, only its switches have to load. */
-export function SettingsSkeleton() {
-  return (
-    <Skeleton label="Loading the settings…" className="team-home settings" fits>
-      {[4, 2, 1, 7].map((lines, i) => (
-        <section key={i} className="team-card settings-card" style={pale(i, 0.2)}>
-          <h2 className="team-card-title">
-            <Bar w={6} />
-          </h2>
-          {times(lines).map((line) => (
-            <p key={line} className="settings-text">
-              <Bar w={[26, 34, 19][(i + line) % 3]} />
-            </p>
-          ))}
-        </section>
-      ))}
-    </Skeleton>
-  );
-}
-
 // ───────────────────────────────────────────────────────────────── Chats ────
 
 /** The list of chats: with people, or on tasks (`showTeam`: with the team on a line of its own). */

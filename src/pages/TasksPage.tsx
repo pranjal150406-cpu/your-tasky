@@ -1,5 +1,5 @@
 import { ArrowUpDown, Check, ClipboardList, ListChecks, ListFilter, Menu, Plus, Search, Send, Trash2, UserRound, UsersRound, WifiOff, X } from 'lucide-react';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useMatch, useNavigate, useSearchParams } from 'react-router-dom';
 import BigCard from '../components/BigCard';
 import BoxEdge from '../components/BoxEdge';
@@ -72,7 +72,7 @@ import type { AppNotification, DmChat, Priority, ReminderWhen, Task, TaskInput, 
 import { noteBeforeDone, statusBeforeDone } from '../utils/beforeDone';
 import { firstTimeSeen, popUp } from '../utils/browserPopUps';
 import { confetti } from '../utils/confetti';
-import { dueWhen, greeting, pastWhen } from '../utils/dates';
+import { agoOrWhen, dueWhen, greeting, pastWhen } from '../utils/dates';
 import { doneToday, pageLine, type Beside, type DayView, type Look } from '../utils/dayPages';
 import { targetOf, waitingText } from '../utils/notifications';
 import { dueLine, reminderAlertKey } from '../utils/reminders';
@@ -129,9 +129,11 @@ const statusMove = (id: string, from: TaskStatus, to?: TaskStatus): ListChange =
 const UNDO_MS = 6000;
 /** How long "Added to Upcoming · Show" stays. */
 const ADDED_MS = 6000;
+/** As many cards as fit in a big window. */
+const FIRST_CARDS = 24;
 
 export default function TasksPage({ user }: { user: User }) {
-  const { signOut, updateName } = useAuth();
+  const { loading: checkingLogin, signOut, updateName } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -150,7 +152,17 @@ export default function TasksPage({ user }: { user: User }) {
   const teamPageMatch = useMatch('/team/:teamId');
   const membersPageMatch = useMatch('/team/:teamId/members'); // "See all … members"
   const teamId = listPage || onSettings || chatsPage ? null : ((teamPageMatch ?? membersPageMatch)?.params.teamId ?? null);
-  const { tasks: allTasks, loading, error, setError, savedAt, waiting: waitingChanges, sent, createTask, updateTask, deleteTasks } = useTasks(user.id);
+  // The cards move to their new places instead of jumping there (ticked, deleted, brought back, sorted, saved):
+  // `moveCards` is called just before the list changes (useListMotion).
+  const listArea = useRef<HTMLDivElement>(null);
+  const listGhosts = useRef<HTMLDivElement>(null);
+  const moveCards = useListMotion(listArea, listGhosts);
+  // (The newest tasks came, and some are different: they only move while you're at the top of the page. Further down
+  // you're reading, and the browser keeps your place.)
+  const { tasks: allTasks, loading, onlyCopy, old, error, setError, savedAt, waiting: waitingChanges, sent, createTask, updateTask, deleteTasks } = useTasks(
+    user.id,
+    () => moveCards(window.scrollY < 60 ? { kind: 'news' } : null),
+  );
   // No internet (asked by the user 27 and 28 Dec 2026): Personal shows the tasks kept on this device, and what you change
   // waits there to be sent (useTasks). What does need internet (reminders, the bell) says so in the note at the bottom
   // instead (`locked`). Team needs internet: see `teamAway`.
@@ -189,11 +201,6 @@ export default function TasksPage({ user }: { user: User }) {
   const [newTeamOpen, setNewTeamOpen] = useState(false);
   // Shows a failed toggle/delete (e.g. offline) in the banner instead of failing silently.
   const report = (p: Promise<unknown>) => p.catch(showError);
-  // The cards move to their new places instead of jumping there (ticked, deleted, brought back, sorted, saved):
-  // `moveCards` is called just before the list changes (useListMotion).
-  const listArea = useRef<HTMLDivElement>(null);
-  const listGhosts = useRef<HTMLDivElement>(null);
-  const moveCards = useListMotion(listArea, listGhosts);
   // The tick on a card (and Done on a reminder): unticking puts back what it was (In progress stays In progress).
   const setDone = (task: Task, done: boolean) => {
     if (done) noteBeforeDone(task.id, task.status);
@@ -559,6 +566,7 @@ export default function TasksPage({ user }: { user: User }) {
       return left;
     });
   const alerts = useMemo(() => {
+    if (onlyCopy) return []; // (the task may be done already, on another device)
     const dayAgo = now.getTime() - 24 * 60 * 60 * 1000;
     return (notes.items ?? []).filter(
       (n) =>
@@ -569,7 +577,7 @@ export default function TasksPage({ user }: { user: User }) {
         Date.parse(n.remindFor) > dayAgo &&
         tasks.some((t) => t.id === n.taskId && t.status !== 'done'),
     );
-  }, [notes.items, handled, tasks, now]);
+  }, [notes.items, handled, tasks, onlyCopy, now]);
   const openReminder = (n: AppNotification) => {
     handle(n);
     notes.markRead([n.id]);
@@ -628,8 +636,8 @@ export default function TasksPage({ user }: { user: User }) {
   // (its address can change). Pressing one opens what it's about, like pressing it in the bell: the app was open
   // (the service worker says which), or it opened at /?notification=<id>. Once the bell has it, it opens (and is read).
   useEffect(() => {
-    void pushService?.refresh(user.id).catch(() => undefined);
-  }, [user.id]);
+    if (!checkingLogin) void pushService?.refresh(user.id).catch(() => undefined); // (not with a login that has ended)
+  }, [user.id, checkingLogin]);
   const [pressed, setPressed] = useState<string | null>(null);
   const reloadBell = notes.reload;
   useEffect(() => onPopUpPressed((id) => void reloadBell().finally(() => setPressed(id))), [reloadBell]);
@@ -800,6 +808,11 @@ export default function TasksPage({ user }: { user: User }) {
     () => sortTasks(tasks.filter((t) => matchesView(t, view, now) && passes(t)), sort === 'due' && view === 'completed' ? 'finished' : sort),
     [tasks, view, passes, sort, now],
   );
+  // A long list that's there as the app opens (the copy kept on this device): the cards you can see come first, and the rest
+  // right after. On a slow phone, 300 cards take two seconds, and until then the page would be empty.
+  const [wholeList, setWholeList] = useState(false);
+  useEffect(() => startTransition(() => setWholeList(true)), []);
+  const listed = wholeList ? visibleTasks : visibleTasks.slice(0, FIRST_CARDS);
   // Today, Upcoming, Overdue and Completed have a colour and two looks of their own (asked by the user 27 Dec 2026).
   const dayPage: DayView | null = mode === 'personal' && !onSettings && view !== 'all' ? view : null;
   const dayTop = dayPage !== null && look === 'list'; // (the page's name is in it, not in the heading)
@@ -928,6 +941,8 @@ export default function TasksPage({ user }: { user: User }) {
       ? { key: `added-${added.n}`, text: added.text, action: 'Show', onAction: showAdded, time: ADDED_MS, onTimeUp: () => setAdded(null) }
       : sent && sent.n !== sentSeen
       ? { key: `sent-${sent.n}`, text: `Back online: ${sent.count} change${sent.count === 1 ? '' : 's'} sent`, action: 'OK', onAction: () => setSentSeen(sent.n), time: ADDED_MS, onTimeUp: () => setSentSeen(sent.n) }
+      : old && mode === 'personal' && !onSettings
+      ? { key: 'old', text: `From ${agoOrWhen(old.at)}${old.coming ? ' · updating…' : ''}` }
       : null;
 
   // No internet, and this device has never had your tasks.
@@ -1276,7 +1291,7 @@ export default function TasksPage({ user }: { user: User }) {
                 type="button"
                 className="btn btn-danger-ghost bulk-delete"
                 onClick={handleDeleteCompleted}
-                disabled={!tasks.some((task) => task.status === 'done')}
+                disabled={onlyCopy || !tasks.some((task) => task.status === 'done')} // (one may be open again, on another device)
                 title="Delete all completed tasks"
                 aria-label="Delete all completed tasks"
               >
@@ -1475,7 +1490,7 @@ export default function TasksPage({ user }: { user: User }) {
                 )
               ) : dayPage && look === 'cards' ? (
                 <ul className="task-list big-cards">
-                  {visibleTasks.map((task, i) => (
+                  {listed.map((task, i) => (
                     <BigCard
                       key={task.id}
                       task={task}
@@ -1490,9 +1505,9 @@ export default function TasksPage({ user }: { user: User }) {
                   ))}
                 </ul>
               ) : dayPage ? (
-                <DayLine key={view} view={dayPage} tasks={visibleTasks} byTime={sort === 'due'} now={now} card={taskCard} />
+                <DayLine key={view} view={dayPage} tasks={listed} byTime={sort === 'due'} now={now} card={taskCard} />
               ) : (
-                <ul className="task-list">{visibleTasks.map((task) => taskCard(task))}</ul>
+                <ul className="task-list">{listed.map((task) => taskCard(task))}</ul>
               )}
               {/* Copies of cards leaving the list slide away in here (useListMotion). React leaves it empty. */}
               <div className="task-ghosts" ref={listGhosts} aria-hidden="true" />
@@ -1546,8 +1561,12 @@ export default function TasksPage({ user }: { user: User }) {
               await saveReminders(made.id, reminderChanges);
               afterClose.current = () => landed(made); // where it went: said once the window has closed
             } else {
-              moveCards({ kind: 'reorder' }); // new dates or priority: it moves to its new place
-              await updateTask(modalTask.id, input);
+              // Only what was changed in the window: the rest may be newer by now, changed on another device.
+              const changes = Object.fromEntries(Object.entries(input).filter(([field, value]) => value !== modalTask[field as keyof TaskInput]));
+              if (Object.keys(changes).length) {
+                moveCards({ kind: 'reorder' }); // new dates or priority: it moves to its new place
+                await updateTask(modalTask.id, changes);
+              }
               await saveReminders(modalTask.id, reminderChanges);
             }
           }}

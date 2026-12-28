@@ -1,6 +1,7 @@
-// A copy of your own tasks on this device, so Personal opens with no internet too (asked by the user 27 Dec 2026). It
-// follows the list on the page. Gone once nobody is logged in here (AuthContext): the next person at this computer
-// shouldn't find them. Team has no copy: old chats and steps could mislead you, so it needs internet.
+// A copy of your own tasks on this device, so Personal opens with no internet too (asked by the user 27 Dec 2026), and at
+// once on slow internet, while the newest are on their way (28 Dec 2026). It follows the list on the page. Gone once
+// nobody is logged in here (AuthContext): the next person at this computer shouldn't find them. Team has no copy: old
+// chats and steps could mislead you, so it needs internet.
 // (Without cloud accounts the tasks themselves are in this browser: services/tasks.ts.)
 import type { Task } from '../types';
 import { read, remove, write } from './storage';

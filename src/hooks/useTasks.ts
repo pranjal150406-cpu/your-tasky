@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { answerOrOffline, checkInternet, hasInternet, UnreachableError } from '../services/internet';
 import { loadSavedTasks, saveTasks } from '../services/savedTasks';
 import { newId } from '../services/storage';
-import { taskService } from '../services/tasks';
+import { TaskGoneError, taskService } from '../services/tasks';
 import { addChange, addDeleted, addMade, changed, loadWaiting, onWaitingChange, sendWaiting, withWaiting } from '../services/waiting';
 import type { Task, TaskInput } from '../types';
 import { useInternet } from './useInternet';
@@ -14,16 +14,22 @@ const sameList = (a: Task[], b: Task[]) => a.length === b.length && a.every((t, 
 const RELOAD_EVERY = 60_000;
 /** The list hasn't come after this long: is there internet at all? (The browser itself waits for minutes.) */
 const SLOW_MS = 4_000;
+/** The page says from when its tasks are if they're older than this, and the newest aren't there after this moment. */
+const OLD_MS = 2 * 60_000;
+const MOMENT_MS = 1_000;
 
 /**
- * Your own tasks. With no internet they're the copy kept on this device (services/savedTasks.ts), from `savedAt`. What you
- * change then waits on this device (services/waiting.ts; `waiting`: how many), and shows on top of the copy. Once there's
- * internet again, the list loads and the changes are sent, by itself (`sent`).
+ * Your own tasks. The copy kept on this device (services/savedTasks.ts) shows at once, as on slow internet the newest take
+ * seconds (asked by the user 28 Dec 2026). Once those are there, only what's different changes (`beforeNews` is called just
+ * before, so the page can let the cards move). Until then you can use the page as always; `old` says from when the tasks
+ * are, if that matters.
+ * With no internet they stay the copy, from `savedAt`. What you change then waits on this device (services/waiting.ts;
+ * `waiting`: how many), and shows on top of the copy. Once there's internet again, the list loads and the changes are sent,
+ * by itself (`sent`).
  */
-export function useTasks(userId: string) {
+export function useTasks(userId: string, beforeNews: () => void) {
   const online = useInternet();
-  // Opened with no internet: the copy shows at once.
-  const [saved] = useState(() => (hasInternet() ? null : loadSavedTasks(userId)));
+  const [saved] = useState(() => loadSavedTasks(userId));
   // What the server last said (and changes on their way there). What waits for the internet is put on top of it: `shown`.
   const [tasks, setTasks] = useState<Task[]>(saved?.tasks ?? []);
   const [waiting, setWaiting] = useState(() => loadWaiting(userId));
@@ -34,7 +40,12 @@ export function useTasks(userId: string) {
   }, [shown]);
   /** What was just sent, after having waited: how many changes (a new `n` each time). */
   const [sent, setSent] = useState<{ count: number; n: number } | null>(null);
-  const [loading, setLoading] = useState(hasInternet);
+  // (A copy without any tasks: "No tasks yet" may be wrong by now, so the page waits for the list.)
+  const [loading, setLoading] = useState(() => hasInternet() && !saved?.tasks.length);
+  /** Only this device's copy so far: the server hasn't answered yet since the page opened. */
+  const [onlyCopy, setOnlyCopy] = useState(true);
+  /** The tasks are of a while ago. `coming`: the newest are on their way (else they couldn't be loaded). */
+  const [old, setOld] = useState<{ at: number; coming: boolean } | null>(null);
   const [error, setError] = useState('');
   /** With no internet: when the tasks you see came from the server (null: this device has no copy yet). */
   const [savedAt, setSavedAt] = useState<number | null>(saved?.at ?? null);
@@ -50,6 +61,17 @@ export function useTasks(userId: string) {
   const newest = useRef(new Map<string, number>());
   // The same for each field (`<task id> <field>`): if several changes get no answer, the newest one of a field waits.
   const newestOf = useRef(new Map<string, number>());
+  // A list that couldn't be used, as a change was on its way: it's loaded again once that has arrived.
+  const loadThen = useRef<(() => void) | null>(null);
+  const arrived = useCallback(() => {
+    if (--sending.current > 0) return;
+    loadThen.current?.();
+    loadThen.current = null;
+  }, []);
+  const beforeNewsRef = useRef(beforeNews);
+  useEffect(() => {
+    beforeNewsRef.current = beforeNews;
+  });
 
   // The copy on this device follows the list: also what you change here, once the server has it. (Not after this page
   // went away: logged out, the copy is gone, and an answer that comes later mustn't bring it back.)
@@ -66,8 +88,8 @@ export function useTasks(userId: string) {
   }, [userId]);
   useEffect(() => {
     current.current = tasks;
-    keepCopy();
-  }, [tasks, keepCopy]);
+    if (tasks !== saved?.tasks) keepCopy();
+  }, [tasks, saved, keepCopy]);
 
   // Sends what waits here. Each one's answer goes into the list in the same moment as it stops waiting, so nothing blinks.
   const flushing = useRef(false);
@@ -90,10 +112,10 @@ export function useTasks(userId: string) {
       setError(err instanceof Error ? err.message : 'Something went wrong.');
     } finally {
       flushing.current = false;
-      sending.current--;
+      arrived();
       keepCopy();
     }
-  }, [userId, keepCopy]);
+  }, [userId, arrived, keepCopy]);
 
   // The list of what waits changed: here, or in another tab. When another tab has sent some, the list loads first: taken
   // off before, a new task would be gone from the page for a moment.
@@ -119,6 +141,7 @@ export function useTasks(userId: string) {
       }
     }
     setSavedAt(loadedAt.current);
+    setOld(null); // (the bar along the top says it)
     setLoading(false);
   }, [online, userId]);
 
@@ -130,14 +153,20 @@ export function useTasks(userId: string) {
     let lastLoad = 0;
     let secondTry = false;
     let onceMore = false; // (asked for while one was on its way, which may not have it yet)
-    const load = () => {
+    let problem = ''; // why the list couldn't be loaded
+    /** `afterChange`: once more, right after a change made here. */
+    const load = (afterChange = false) => {
       if (loadingNow) return;
       loadingNow = true;
       lastLoad = Date.now();
       const at = changes.current;
       const slow = setTimeout(() => void checkInternet(), SLOW_MS);
+      const from = loadedAt.current;
+      const sayFrom = (coming: boolean) => active && setOld(from !== null && Date.now() - from > OLD_MS ? { at: from, coming } : null);
+      const moment = setTimeout(() => sayFrom(true), MOMENT_MS);
       const done = () => {
         clearTimeout(slow);
+        clearTimeout(moment);
         loadingNow = false;
         if (onceMore && active) {
           onceMore = false;
@@ -150,13 +179,22 @@ export function useTasks(userId: string) {
           if (!hasInternet()) void checkInternet(); // (an answer after all, just very late: there is internet)
           if (!active) return;
           secondTry = false;
-          loadedAt.current = Date.now();
-          if (changes.current === at && sending.current === 0) {
-            setTasks((prev) => (sameList(prev, list) ? prev : list));
-            saveTasks(userId, list, loadedAt.current); // (also when nothing changed: then the copy is of now)
+          // The page's message goes, but not one about a change made here meanwhile: that's still to be read.
+          const changedHere = changes.current !== at;
+          setError((message) => ((afterChange || changedHere) && message !== problem ? message : ''));
+          // Something was changed here meanwhile, which this list may not have yet: once more, when that has arrived.
+          if (sending.current > 0) {
+            loadThen.current = () => load(true);
+            return;
           }
+          if (changedHere) return load(true);
+          loadedAt.current = Date.now();
+          if (!sameList(current.current, list)) beforeNewsRef.current();
+          setTasks((prev) => (sameList(prev, list) ? prev : list));
+          saveTasks(userId, list, loadedAt.current); // (also when nothing changed: then the copy is of now)
           if (!loadingNow) setWaiting(loadWaiting(userId)); // (loading once more? then after that one)
-          setError('');
+          setOld(null);
+          setOnlyCopy(false);
           setLoading(false);
           void flush();
         },
@@ -172,7 +210,10 @@ export function useTasks(userId: string) {
             }
           }
           if (!active) return;
-          setError(err instanceof Error ? err.message : 'Couldn’t load your tasks.');
+          problem = err instanceof Error ? err.message : 'Couldn’t load your tasks.';
+          setError(problem);
+          sayFrom(false);
+          setOnlyCopy(false); // (it gets no newer for now)
           setLoading(false);
         },
       );
@@ -194,6 +235,7 @@ export function useTasks(userId: string) {
     return () => {
       active = false;
       loadNow.current = null;
+      loadThen.current = null;
       clearInterval(every);
       document.removeEventListener('visibilitychange', again);
       window.removeEventListener('focus', again);
@@ -217,14 +259,15 @@ export function useTasks(userId: string) {
         if (!(err instanceof UnreachableError)) throw err;
         return addMade(userId, id, input, true); // no answer: it's sent (again) later
       } finally {
-        sending.current--;
+        arrived();
       }
     },
-    [userId],
+    [userId, arrived],
   );
 
   // Shown at once (the tick on a card doesn't wait for the server, asked by the user 24 Dec 2026); if the server
-  // refuses, the task goes back to how it was, and the error is thrown (the page shows it). No answer: it waits.
+  // refuses, the task goes back to how it was (deleted on another device: it goes here too), and the error is thrown (the
+  // page shows it). No answer: it waits.
   const updateTask = useCallback(
     async (id: string, change: Partial<TaskInput>) => {
       const seen = shownNow.current.find((t) => t.id === id);
@@ -247,15 +290,16 @@ export function useTasks(userId: string) {
         const waits = err instanceof UnreachableError && before;
         // (Not what was changed again since: that change is the one that counts, whether it arrived or waits.)
         if (waits) addChange(userId, before, Object.fromEntries(fields.filter((f) => newestOf.current.get(`${id} ${f}`) === n).map((f) => [f, change[f]])), true);
-        if (newest.current.get(id) === n && before) setTasks((prev) => prev.map((t) => (t.id === id ? before : t)));
+        if (err instanceof TaskGoneError) setTasks((prev) => prev.filter((t) => t.id !== id));
+        else if (newest.current.get(id) === n && before) setTasks((prev) => prev.map((t) => (t.id === id ? before : t)));
         if (!waits) throw err;
       } finally {
-        sending.current--;
+        arrived();
         if (newest.current.get(id) === n) newest.current.delete(id);
         for (const f of fields) if (newestOf.current.get(`${id} ${f}`) === n) newestOf.current.delete(`${id} ${f}`);
       }
     },
-    [userId, mustWait, flush],
+    [userId, mustWait, flush, arrived],
   );
 
   // Gone from the list at once (the page has already said "Deleted", with Undo); if the server refuses, they come
@@ -281,12 +325,25 @@ export function useTasks(userId: string) {
         setTasks((prev) => [...prev, ...before.filter((t) => !prev.some((p) => p.id === t.id))]);
         throw err;
       } finally {
-        sending.current--;
+        arrived();
         keepCopy(); // (they left the list before the server answered: nothing changes on the page now)
       }
     },
-    [userId, mustWait, flush, keepCopy],
+    [userId, mustWait, flush, keepCopy, arrived],
   );
 
-  return { tasks: shown, waiting: waiting.length, sent, loading, error, setError, savedAt: online ? null : savedAt, createTask, updateTask, deleteTasks };
+  return {
+    tasks: shown,
+    waiting: waiting.length,
+    sent,
+    loading,
+    onlyCopy: online && onlyCopy,
+    old: online && !loading ? old : null,
+    error,
+    setError,
+    savedAt: online ? null : savedAt,
+    createTask,
+    updateTask,
+    deleteTasks,
+  };
 }

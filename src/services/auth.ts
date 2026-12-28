@@ -226,7 +226,7 @@ function fromSupabaseUser(u: SupabaseUser): User {
   };
 }
 
-/** Whose login is kept in this browser: what there is to go by when the server can't be asked (no internet). */
+/** Whose login is kept in this browser: what there is to go by until the server has answered (or with no internet). */
 export function savedUser(): User | null {
   const login = savedLogin();
   return login && fromSupabaseUser(login.user);
@@ -295,6 +295,8 @@ export async function signOutDeletedAccount(
   await dropDeviceHere(); // its pop-ups for the account stop here too
   await client.auth.signOut({ scope: 'local' });
 }
+
+const ENDED_ELSEWHERE = 'You’ve been logged out on this device (for example with “Log out everywhere”). Please log in again.';
 
 /** Why the user was logged out automatically, if they were ('' otherwise). */
 export function getSignedOutReason(): string {
@@ -379,9 +381,14 @@ function cloudAuth(client: NonNullable<typeof supabase>): AuthService {
       // No internet: the login kept in this browser will do, so the app opens (services/internet.ts asks again and again;
       // once there's internet, this runs again and the server has its say).
       if (!hasInternet()) return savedUser();
+      const kept = savedLogin();
       const login = await ifItComes(client.auth.getSession());
       // (None, but still kept here: it ran out and couldn't be renewed just now. Really gone: then this is null too.)
-      if (!login?.data.session) return savedUser();
+      if (!login?.data.session) {
+        // It had run out, and the server doesn't renew it: it was ended meanwhile.
+        if (login && kept && !savedLogin()) await signOutDeletedAccount(client, ENDED_ELSEWHERE);
+        return savedUser();
+      }
       const { data } = login;
       // The saved login can outlive the account (e.g. it was deleted on the server), so ask the server too.
       const answer = await ifItComes(client.auth.getUser());
@@ -394,7 +401,7 @@ function cloudAuth(client: NonNullable<typeof supabase>): AuthService {
       // The login itself was ended elsewhere ("Log out everywhere" on another device). Supabase answers
       // `session_not_found`, which supabase-js turns into this error (and forgets the login by itself).
       if (error?.code === 'session_not_found' || error?.name === 'AuthSessionMissingError') {
-        await signOutDeletedAccount(client, 'You’ve been logged out on this device (for example with “Log out everywhere”). Please log in again.');
+        await signOutDeletedAccount(client, ENDED_ELSEWHERE);
         return null;
       }
       const saved = fromSupabaseUser(data.session.user);

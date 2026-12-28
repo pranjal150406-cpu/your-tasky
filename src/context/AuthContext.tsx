@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { authService } from '../services/auth';
+import { authService, savedUser } from '../services/auth';
 import { forgetDrafts } from '../services/drafts';
 import { dropDeviceHere, forgetDeviceOnLogOut } from '../services/push';
 import { forgetSavedTasks } from '../services/savedTasks';
@@ -8,6 +8,7 @@ import type { User } from '../types';
 
 interface AuthContextValue {
   user: User | null;
+  /** The server hasn't said yet who's logged in. (On the app's own pages `user` is there already: see opensAtOnce.) */
   loading: boolean;
   /** True after the user opened a password-reset link, until they save a new password. */
   passwordRecovery: boolean;
@@ -45,10 +46,23 @@ function savedRecovery(): string | null {
   }
 }
 
+/**
+ * The app's own pages open at once, with the login kept in this browser, and the server is asked meanwhile (asked by the
+ * user 28 Dec 2026: on slow internet that took seconds). If it says that the login has ended, the log-in page comes. Not
+ * with a login on its way in the address: that may be someone else's.
+ */
+function opensAtOnce(): boolean {
+  const { pathname, search, hash } = window.location;
+  return /^\/(settings|team(\/.*)?)?$/.test(pathname) && !/[?#&](code|access_token|token_hash)=/.test(search + hash);
+}
+
+const sameUser = (a: User | null, b: User | null) =>
+  a?.id === b?.id && a?.name === b?.name && a?.email === b?.email && a?.isGuest === b?.isGuest && a?.hasPassword === b?.hasPassword && a?.usesGoogle === b?.usesGoogle;
+
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<User | null>(null);
+  const [user, setUser] = useState<User | null>(() => (opensAtOnce() ? savedUser() : null));
   const [loading, setLoading] = useState(true);
   const [recoveryFor, setRecoveryFor] = useState(savedRecovery); // that person's id
   const passwordRecovery = Boolean(user && recoveryFor === user.id);
@@ -63,28 +77,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   useEffect(() => {
+    // Keeps the same object when nothing changed, so token refreshes don't re-render the app.
+    const itIs = (u: User | null) => setUser((prev) => (sameUser(prev, u) ? prev : u));
     authService.getCurrentUser().then((u) => {
-      setUser(u);
+      itIs(u);
       setLoading(false);
     });
     // Picks up logins from the email link and log-outs in other tabs.
-    // Keeps the same object when nothing changed, so token refreshes don't re-render the app.
     // Re-check when the user comes back to the tab, in case the account was deleted meanwhile.
     const onVisible = () => {
       if (document.visibilityState === 'visible') void authService.getCurrentUser();
     };
     document.addEventListener('visibilitychange', onVisible);
     const unsubscribe = authService.onChange((u, recovery) => {
-      setUser((prev) =>
-        prev?.id === u?.id &&
-        prev?.name === u?.name &&
-        prev?.email === u?.email &&
-        prev?.isGuest === u?.isGuest &&
-        prev?.hasPassword === u?.hasPassword &&
-        prev?.usesGoogle === u?.usesGoogle
-          ? prev
-          : u,
-      );
+      itIs(u);
       if (recovery && u) keepRecovery(u.id);
     });
     return () => {
@@ -93,8 +99,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  // Nobody is logged in here (any more): the copy of the tasks for opening the app with no internet goes, and what still waited to be sent. Here, and not
-  // with each way of logging out below, as it also happens from another tab, or from another device.
+  // Nobody is logged in here (any more): the copy of the tasks that's on this device goes, and so do changes that still waited
+  // to be sent. Here, and not with each way of logging out below, as it also happens from another tab, or from another device.
   useEffect(() => {
     if (loading || user) return;
     forgetSavedTasks();

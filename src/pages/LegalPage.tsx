@@ -109,8 +109,8 @@ function Privacy() {
       <Part title="On your device">
         <p>
           We use your browser’s storage to keep you logged in and to remember things like dark mode, an invite you opened, and a
-          message you haven’t sent yet. It also keeps a copy of your personal tasks, so you can see them without internet, and
-          what you change in them meanwhile, until it’s sent. Both go when you log out. None of it is for ads or for following you to other sites.
+          message you haven’t sent yet. It also keeps a copy of your personal tasks, so you see them at once, also without
+          internet, and what you change in them meanwhile, until it’s sent. Both go when you log out. None of it is for ads or for following you to other sites.
         </p>
       </Part>
 

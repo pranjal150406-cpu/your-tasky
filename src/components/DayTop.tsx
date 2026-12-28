@@ -138,7 +138,7 @@ function LastDays({ week, known, goTo, best }: WeekProps & { best: WeekDay | nul
  * it): a ring for today's work, the next seven days, how late the oldest one is, or what you finished this week.
  */
 export default function DayTop({ view, title, tasks, now, loading = false, waiting, goTo }: Props) {
-  const follows = useFollows(); // (it stood there already while the app opened: it doesn't come in once more)
+  const follows = useFollows(); // (another page's shapes stood here until now: then it's there at once, as they are)
   const known = !loading && waiting === undefined;
   const here = known ? tasks.filter((t) => matchesView(t, view, now)) : [];
   let line: ReactNode = loading ? <WordsSoon w={13} label="Loading your tasks…" /> : (waiting ?? pageLine(view, tasks, now));

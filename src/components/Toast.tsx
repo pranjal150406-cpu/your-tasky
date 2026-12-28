@@ -5,12 +5,12 @@ export interface ToastNote {
   /** A new one for each note: its time starts again (and it slides in again). */
   key: string;
   text: string;
-  /** The button. */
-  action: string;
-  onAction: () => void;
+  /** The button. A note without one is small and quiet: "From 2 hours ago · updating…". */
+  action?: string;
+  onAction?: () => void;
   /** How long it stays (ms). Its time stands still while the pointer is on it or it has the keyboard's focus. */
-  time: number;
-  onTimeUp: () => void;
+  time?: number;
+  onTimeUp?: () => void;
   /** A line along its bottom edge shows the time left (for Undo: how long you have). */
   bar?: boolean;
   /** Ctrl+Z (⌘Z on a Mac) presses the button too, outside text boxes. */
@@ -49,12 +49,13 @@ export default function Toast({ note }: { note: ToastNote | null }) {
   const key = note?.key;
   useEffect(() => {
     const line = bar.current;
-    if (!key || !line) return;
-    const a = line.animate([{ transform: 'scaleX(1)' }, { transform: 'scaleX(0)' }], { duration: latest.current!.time, fill: 'forwards' });
+    const time = latest.current?.time;
+    if (!key || !line || !time) return;
+    const a = line.animate([{ transform: 'scaleX(1)' }, { transform: 'scaleX(0)' }], { duration: time, fill: 'forwards' });
     timer.current = a;
     let live = true;
     a.finished.then(
-      () => live && latest.current?.onTimeUp(),
+      () => live && latest.current?.onTimeUp?.(),
       () => undefined, // stopped: a new note, or it was pressed
     );
     return () => {
@@ -76,7 +77,7 @@ export default function Toast({ note }: { note: ToastNote | null }) {
       const typing = el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable;
       if (typing || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== 'z') return;
       e.preventDefault();
-      latest.current?.onAction();
+      latest.current?.onAction?.();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -112,7 +113,7 @@ export default function Toast({ note }: { note: ToastNote | null }) {
       {shown && (
         <div
           key={shown.key}
-          className={`toast ${leaving ? 'leaving' : ''}`}
+          className={`toast ${shown.action ? '' : 'quiet'} ${leaving ? 'leaving' : ''}`}
           onPointerEnter={pause}
           onPointerMove={pause} // (React hears no "enter" for a note that took another one's place under the mouse)
           onPointerLeave={resume}
@@ -120,9 +121,11 @@ export default function Toast({ note }: { note: ToastNote | null }) {
           onBlur={resume}
         >
           <span className="toast-text">{shown.text}</span>
-          <button type="button" className="toast-action" onClick={() => !leaving && shown.onAction()} tabIndex={leaving ? -1 : 0}>
-            {shown.action}
-          </button>
+          {shown.action && (
+            <button type="button" className="toast-action" onClick={() => !leaving && shown.onAction?.()} tabIndex={leaving ? -1 : 0}>
+              {shown.action}
+            </button>
+          )}
           <i ref={bar} className={`toast-bar ${shown.bar ? '' : 'hidden'}`} aria-hidden="true" />
         </div>
       )}

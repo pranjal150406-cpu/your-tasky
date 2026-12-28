@@ -40,8 +40,6 @@ const THIN_PX = 180;
 interface Props {
   /** The open chat (none: only the list, on the Chats page). */
   open: OpenChat;
-  /** The app itself is still opening (components/AppSkeleton.tsx): only shapes. */
-  opening?: boolean;
   /** None is open yet, but one is on its way (its link was opened): shapes of a chat stand in its place. */
   coming: Tab | null;
   /** The task chats to list: the tasks of the page the chat was opened from, or all of them on the Chats page. */
@@ -154,7 +152,7 @@ function LastMessage({ who, text, file }: { who: string | null; text: string; fi
  * or the open chat fills the screen.
  */
 export default function ChatPage(props: Props) {
-  const { opening = false, open, coming, tasks, tasksLoading, where, showTeam, dms, dmError, user, onPickTask, onPickDm, onStartDm, ownedTeams, onCloseChat, closeChatLabel, onLeave, leaveLabel } = props;
+  const { open, coming, tasks, tasksLoading, where, showTeam, dms, dmError, user, onPickTask, onPickDm, onStartDm, ownedTeams, onCloseChat, closeChatLabel, onLeave, leaveLabel } = props;
   const openKind: Tab | null = open?.kind === 'dm' ? 'people' : open?.kind === 'task' ? 'tasks' : coming;
   const [tab, setTab] = useState<Tab>(openKind ?? 'people');
   // Another chat opened (from a notification, a card…): show its tab.
@@ -259,7 +257,7 @@ export default function ChatPage(props: Props) {
     const timer = setTimeout(() => setSlow(true), 500);
     return () => clearTimeout(timer);
   }, [chatsComing]);
-  const listDrawn = useAfterPaint(!opening && (!chatsComing || slow));
+  const listDrawn = useAfterPaint(!chatsComing || slow);
   const follows = useFollows();
   // Green dots for the people you can still write to.
   const online = useOnline(dmRows.filter((c) => c.canWrite && c.otherId).map((c) => c.otherId!));

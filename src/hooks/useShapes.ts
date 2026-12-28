@@ -15,8 +15,8 @@ export const shapesSeen = () => performance.now() - since > COME_MS && (many > 0
 export const useFollows = (): boolean => useState(shapesSeen)[0];
 
 /**
- * For shapes: true if they follow others. (The app has opened, and now its page loads; your teams are there, and now a
- * team's tasks load.) Then they're there at once: coming in once more, the page would blink.
+ * For shapes: true if they follow others. (Your teams are there, and now a team's tasks load.) Then they're there at once:
+ * coming in once more, the page would blink.
  */
 export function useShapes(): boolean {
   const [follow] = useState(shapesSeen);

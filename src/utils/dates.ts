@@ -97,6 +97,13 @@ export const dueWhen = (iso: string): string => inSentence(formatDateTime(iso));
 /** A moment that has been, inside a sentence: "5:42 pm" (today), "yesterday, 5:42 pm", "24 Dec, 5:42 pm". */
 export const pastWhen = (ms: number): string => dueWhen(new Date(ms).toISOString()).replace(/^today, /, '');
 
+/** The same, but while it's not long ago: "5 minutes ago", "2 hours ago". */
+export function agoOrWhen(ms: number, now: number = Date.now()): string {
+  const mins = Math.max(1, Math.floor((now - ms) / 60_000));
+  const ago = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'} ago`;
+  return mins < 60 ? ago(mins, 'minute') : mins < 6 * 60 ? ago(Math.floor(mins / 60), 'hour') : pastWhen(ms);
+}
+
 /** A day as a heading over its tasks: "Tomorrow", "Wednesday, December 30". */
 export function dayHeading(iso: string, now: Date = new Date()): string {
   const days = daysAway(iso, now);
