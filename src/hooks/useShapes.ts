@@ -1,4 +1,4 @@
-import { useLayoutEffect, useState } from 'react';
+import { useLayoutEffect, useState, useSyncExternalStore } from 'react';
 
 /** The shapes come in after this long (styles.css, `sk-in`): what loads faster never shows them. */
 const COME_MS = 200;
@@ -28,3 +28,41 @@ export function useShapes(): boolean {
   }, [follow]);
   return follow;
 }
+
+// ─────────────────────────────────────── What Tasky waits for with you ────
+
+/** Something that's on its way (components/TaskyWaits.tsx: if it takes long, he comes). */
+export interface Wait {
+  /** What he stands on, at its right end. */
+  on: Element;
+  /** What's coming, as he says it: "Your tasks are" (… on their way). */
+  says: string;
+  /** Several at once: the one in front goes first. 2: the messages of an opened chat, 1: the list of chats, 0: the page (it may lie under those). */
+  rank: number;
+  since: number;
+}
+
+let waits: Wait[] = [];
+let before = { since: 0, until: -1000 };
+const listeners = new Set<() => void>();
+const tell = () => listeners.forEach((f) => f());
+const listen = (f: () => void) => {
+  listeners.add(f);
+  return () => listeners.delete(f);
+};
+
+/** This is on its way, until the function it gives back is called. */
+export function waitFor(what: Omit<Wait, 'since'>): () => void {
+  const now = performance.now();
+  // Right after something else that was on its way (your teams are there, and now their tasks load): it's one wait.
+  const wait = { ...what, since: now - before.until < 100 ? before.since : now };
+  waits = [...waits, wait];
+  tell();
+  return () => {
+    waits = waits.filter((w) => w !== wait);
+    before = { since: wait.since, until: performance.now() };
+    tell();
+  };
+}
+
+export const useWait = (): Wait | null => useSyncExternalStore(listen, () => waits.reduce<Wait | null>((a, b) => (a && a.rank >= b.rank ? a : b), null));

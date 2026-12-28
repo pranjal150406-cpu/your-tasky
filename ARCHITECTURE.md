@@ -65,7 +65,7 @@ There's one extra case. If no kitchen is connected (no Supabase keys in .env.loc
 - Also: Sidebar, ModeSwitch (the Personal/Team switch), TeamPage, ChatPage + ChatView, NotificationBell with [NotificationList.tsx](src/components/NotificationList.tsx) (its coloured boxes), SettingsPage, Reminders, and Toast (the Undo note at the bottom).
 - Today, Upcoming, Overdue and Completed have a colour and two looks of their own: [DayTop.tsx](src/components/DayTop.tsx) is the coloured top and [DayLine.tsx](src/components/DayLine.tsx) the line under it with the tasks on it, [BigCard.tsx](src/components/BigCard.tsx) is a task as a big colour card, [LookSwitch.tsx](src/components/LookSwitch.tsx) is the switch between the two, and [NothingHere.tsx](src/components/NothingHere.tsx) is the drawing on an empty page. TasksPage writes the page and the look on the outermost box (`data-page`, `data-look`); from these, styles.css gives the sky behind the big cards and the left bar their colours (“The sky, and the left bar”). They're registered as colours there (`@property`), so on a computer the browser can melt one page's into the next. The last part of styles.css is for dark mode: it makes every button's box lighter than what's behind it (`--btn-face`, `--btn-edge`).
 - Without internet: [OfflineBar.tsx](src/components/OfflineBar.tsx) is the thin bar at the top, and [OfflineTeam.tsx](src/components/OfflineTeam.tsx) is Team's picture, with the two islands and the plane.
-- While something loads: [Skeletons.tsx](src/components/Skeletons.tsx) has the pale shapes (a “skeleton”) that stand on a page until its tasks, chats or people are there. They're made of the real cards' own boxes, so they have the page's colours by themselves, and nothing jumps when the real ones come.
+- While something loads: [Skeletons.tsx](src/components/Skeletons.tsx) has the pale shapes (a “skeleton”) that stand on a page until its tasks, chats or people are there. They're made of the real cards' own boxes, so they have the page's colours by themselves, and nothing jumps when the real ones come. If it takes more than two seconds, [TaskyWaits.tsx](src/components/TaskyWaits.tsx) lets Tasky wait with you: he peeks over the first card (in a chat: over the box you write in), hops onto it, and says what's on its way. He hears it from the shapes: each one can say what it's waiting for (`waitFor` in [useShapes.ts](src/hooks/useShapes.ts)).
 - The tour for new people: [Tasky.tsx](src/components/Tasky.tsx) is the logo with eyes, arms and legs, and [Tour.tsx](src/components/Tour.tsx) is what happens on the screen: the haze with a hole where the light is, his hops and his speech bubble. It looks for each button on the page by itself, so the buttons know nothing about the tour. What he says is in [tourNotes.ts](src/utils/tourNotes.ts), one line per note: to add one, add a line there.
 
 **[src/hooks/](src/hooks/): the memory and behaviour behind the screens**
@@ -74,7 +74,7 @@ A hook is a reusable bundle of "remember this, and here's how to change it."
 - [useTasks.ts](src/hooks/useTasks.ts) holds your personal task list, loads it, and offers `createTask`, `updateTask` and `deleteTasks`. It starts with the copy kept on your device, so your tasks are there at once (section 7).
 - useTeams, useTeamTasks, useTaskChat, useDmChats, useNotifications and useReminders do the same job for the other features.
 - useInternet says whether there's internet, so any screen can ask.
-- Some only help the screen: useClosing (windows fade out), useListMotion and useNotificationMotion (cards and notifications slide), useUndoDelete, useBackCloses (the phone's Back button closes a window), useTour (when the tour comes, and when it's over), useShapes (cards that take the place of pale shapes fill up, instead of blinking).
+- Some only help the screen: useClosing (windows fade out), useListMotion and useNotificationMotion (cards and notifications slide), useUndoDelete, useBackCloses (the phone's Back button closes a window), useTour (when the tour comes, and when it's over), useShapes (cards that take the place of pale shapes fill up, instead of blinking; and what Tasky waits for with you).
 
 **[src/context/](src/context/): things the whole app shares**
 - AuthContext knows who is logged in. ThemeContext knows light or dark.
@@ -175,12 +175,12 @@ Besides tables, schema.sql holds four other kinds of thing:
 Let's follow "Buy milk, due tomorrow" from the click back to the screen.
 
 **On the screen**
-1. On All tasks you click **+ New task** ([TasksPage.tsx:1216](src/pages/TasksPage.tsx#L1216)) or you press **N** on any of your lists ([TasksPage.tsx:829](src/pages/TasksPage.tsx#L829)). That sets `modalTask` to `'new'`. React notices the change and draws the TaskModal window ([TasksPage.tsx:1537](src/pages/TasksPage.tsx#L1537)).
+1. On All tasks you click **+ New task** ([TasksPage.tsx:1217](src/pages/TasksPage.tsx#L1217)) or you press **N** on any of your lists ([TasksPage.tsx:830](src/pages/TasksPage.tsx#L830)). That sets `modalTask` to `'new'`. React notices the change and draws the TaskModal window ([TasksPage.tsx:1538](src/pages/TasksPage.tsx#L1538)).
 2. You type. The window keeps your text in its own memory (`useState`). Nothing has gone to the database yet.
 3. You press **Save**, and `submit()` runs ([TaskModal.tsx:234](src/components/TaskModal.tsx#L234)). It checks three things: the name isn't empty, the due date isn't before the start date, and no reminder time is in the past. If all is well, Save greys out so you can't save twice. Then it calls `onSave` with a tidy object: `{ title: 'Buy milk', status: 'todo', priority: 'medium', dueDate: … }`.
 
 **In the memory layer**
-4. TasksPage gave the window that `onSave` function ([TasksPage.tsx:1557](src/pages/TasksPage.tsx#L1557)). For a new task, it gets the card animation ready, then calls `createTask(input)`.
+4. TasksPage gave the window that `onSave` function ([TasksPage.tsx:1558](src/pages/TasksPage.tsx#L1558)). For a new task, it gets the card animation ready, then calls `createTask(input)`.
 5. `createTask` lives in [useTasks.ts:248](src/hooks/useTasks.ts#L248). It notes "a save is on its way", so a background reload can't hide your new task for a moment. Then it asks the service to save it.
 
 **The waiter walks to the kitchen**
@@ -201,8 +201,8 @@ Let's follow "Buy milk, due tomorrow" from the click back to the screen.
 **Back to the screen**
 9. The service turns the row back into the app's shape (`fromRow`, [tasks.ts:99](src/services/tasks.ts#L99)). The hook adds it to the list: `setTasks(prev => [...prev, task])`.
 10. Any reminders you set are saved next. Then the window fades out.
-11. The list changed, so React redraws the page. TasksPage keeps only the tasks for the list you're on (Today, Upcoming…), sorts them ([TasksPage.tsx:808](src/pages/TasksPage.tsx#L808)), and draws one TaskItem card for each.
-12. `landed()` ([TasksPage.tsx:893](src/pages/TasksPage.tsx#L893)) finishes the job:
+11. The list changed, so React redraws the page. TasksPage keeps only the tasks for the list you're on (Today, Upcoming…), sorts them ([TasksPage.tsx:809](src/pages/TasksPage.tsx#L809)), and draws one TaskItem card for each.
+12. `landed()` ([TasksPage.tsx:894](src/pages/TasksPage.tsx#L894)) finishes the job:
     - If the task shows on this list, its card glows and the page scrolls to it.
     - If it doesn't (you're on Today and it's due tomorrow), a note says "Added to Upcoming (due …)" with a **Show** button.
 
@@ -277,7 +277,7 @@ Nothing waits for something it doesn't need:
 1. **Who you are.** The login kept in your browser says whose page it is, so the page stands there at once ([AuthContext.tsx](src/context/AuthContext.tsx), `opensAtOnce`). The server is asked meanwhile. If it says the login has ended (you pressed "Log out everywhere" on another device), the log-in page comes, and the copy of your tasks goes.
 2. **Your tasks.** useTasks shows the copy and loads the newest at the same time. Once they're there, only what's different changes: a card slides in or out, and the others stay where they are. If the copy is more than two minutes old and the newest take more than a second, a small note says so: "From 2 hours ago · updating…".
 3. **You change something meanwhile.** It shows at once and is sent, as always. A list that comes while a change is on its way may not have it yet, so it isn't used; it's loaded once more, right after. Only the fields you changed are sent, so an old copy never writes over something newer.
-4. **Team has no copy:** old messages and steps could mislead you. There the pale shapes stand until the real thing is there.
+4. **Team has no copy:** old messages and steps could mislead you. There the pale shapes stand until the real thing is there, and after two seconds Tasky waits with you.
 
 **Opening it without internet**
 1. The browser asks the service worker for the page. The service worker always asks Vercel first, so with internet you get the newest version. It uses the kept page only if there's no answer (or none within 4 seconds).

@@ -34,6 +34,7 @@ import TeamMembersPage from '../components/TeamMembersPage';
 import TeamNameModal from '../components/TeamNameModal';
 import TeamPage from '../components/TeamPage';
 import ThemeToggle from '../components/ThemeToggle';
+import TaskyWaits from '../components/TaskyWaits';
 import Toast, { type ToastNote } from '../components/Toast';
 import Tour from '../components/Tour';
 import TourAgain from '../components/TourAgain';
@@ -1732,6 +1733,7 @@ export default function TasksPage({ user }: { user: User }) {
         />
       )}
       <Toast note={note} />
+      <TaskyWaits off={tour.run !== null} />
       {savingAccount && user.isGuest && <SaveAccountModal onClose={() => setSavingAccount(false)} />}
       {newTeamOpen && teamService && (
         <TeamNameModal

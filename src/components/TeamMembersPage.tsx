@@ -78,7 +78,7 @@ export default function TeamMembersPage({ user, team, onTeamsChanged, onChatWith
           {(members ? sorted.length : team.memberCount - 1) > 1 && <OrderSelect order={order} onChange={setOrder} />}
         </div>
         {!members ? (
-          <MembersSkeleton n={Math.min(team.memberCount - 1, 12)} />
+          <MembersSkeleton n={Math.min(team.memberCount - 1, 12)} page />
         ) : sorted.length === 0 ? (
           <p className="team-empty-note">Nobody has joined yet.</p>
         ) : (

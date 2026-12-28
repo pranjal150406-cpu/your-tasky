@@ -10491,6 +10491,97 @@ button.notif-item:hover .notif-check {
   }
 }
 
+/* ───────── Tasky waits with you (TaskyWaits.tsx) ─────────
+   He stands on the first card, or on the box you write in (a chat). Under that edge he can't be seen: he comes from behind
+   it. What's under him can be pressed. */
+.wait {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 5; /* under the light/dark button (20) */
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+.wait.in-chat {
+  position: fixed;
+  z-index: 36; /* over the chat page (35), under the phone menu (40) */
+}
+.wait-behind {
+  position: absolute;
+  right: 16px;
+  bottom: -1px;
+  width: 76px;
+  height: 111px;
+  clip-path: inset(-60px -40px 0);
+}
+.wait-tasky {
+  position: absolute;
+  bottom: -3px;
+  width: 76px;
+  height: 76px;
+  transform-origin: 50% 96%;
+}
+.tasky.waves .right .tasky-hand {
+  animation: tasky-wave 0.9s 0.15s ease-in-out;
+}
+@keyframes tasky-wave {
+  25%, 75% { transform: rotate(26deg); }
+  50% { transform: rotate(-14deg); }
+}
+.wait-says {
+  position: absolute;
+  right: 102px;
+  bottom: 24px;
+  margin: 0;
+  padding: 9px 15px 10px;
+  border-radius: 17px 17px 5px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 0 0 2.5px var(--tasky-2), 0 16px 30px -12px rgb(20 10 70 / 0.5);
+  font-size: 14.5px;
+  font-weight: 650;
+  line-height: 1.35;
+  white-space: nowrap;
+  transform-origin: 100% 90%;
+  animation: wait-say 0.34s cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+@keyframes wait-say {
+  from { opacity: 0; transform: scale(0.5) translateY(14px); }
+  65% { opacity: 1; transform: scale(1.05); }
+}
+.wait.going .wait-says {
+  opacity: 0;
+  transform: scale(0.7) translateY(8px);
+  transition: opacity 0.16s ease-in, transform 0.16s ease-in;
+}
+.wait-says i {
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  margin-left: 4px;
+  border-radius: 50%;
+  background: var(--tasky-2);
+  animation: wait-dot 1.2s ease-in-out infinite;
+}
+.wait-says i:nth-of-type(2) { animation-delay: 0.15s; }
+.wait-says i:nth-of-type(3) { animation-delay: 0.3s; }
+@keyframes wait-dot {
+  0%, 40%, 100% { transform: none; }
+  20% { transform: translateY(-6px); }
+}
+@media (max-width: 860px) {
+  .wait:not(.in-chat) .wait-behind { right: 4px; }
+  .wait:not(.in-chat) .wait-says { right: 90px; }
+}
+.wait.calm,
+.wait.calm * {
+  animation: none;
+}
+.wait.calm {
+  animation: tour-in 0.2s;
+}
+
 /* ───────── While it loads ─────────
    On slow internet a page shows pale shapes of what's coming (components/Skeletons.tsx; asked by the user 28 Dec 2026):
    the real thing's own boxes, in the page's own colours, with bars where words will be. They come in after a moment, so

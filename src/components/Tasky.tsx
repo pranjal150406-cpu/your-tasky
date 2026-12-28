@@ -18,14 +18,15 @@ function arms(towards: number | undefined) {
 
 /**
  * Tasky: the app's logo come alive (picked by the user 28 Dec 2026, for the tour). The square and its colours are the
- * logo's, in both modes, and his smile is its tick. He looks and points towards the button he's talking about; `cheer`:
- * both hands up. He breathes and blinks by himself (styles.css).
+ * logo's, in both modes, and his smile is its tick. He looks and points towards the button he's talking about, or only
+ * looks somewhere (`looks`), or waves; `cheer`: both hands up. He breathes and blinks by himself (styles.css).
  */
-export default function Tasky({ towards, cheer = false }: { towards?: number; cheer?: boolean }) {
+export default function Tasky({ towards, looks, waves = false, cheer = false }: { towards?: number; looks?: number; waves?: boolean; cheer?: boolean }) {
   const id = useId();
-  const arm = cheer ? { right: -58, left: 238 } : arms(towards);
-  const way = ((cheer ? -90 : (towards ?? 0)) * Math.PI) / 180;
-  const far = cheer || towards !== undefined ? 3.6 : 0; // how far his eyes turn that way
+  const arm = cheer ? { right: -58, left: 238 } : waves ? { right: -58, left: LEFT.rest } : arms(towards);
+  const eyes = cheer ? -90 : (towards ?? looks);
+  const way = ((eyes ?? 0) * Math.PI) / 180;
+  const far = eyes === undefined ? 0 : 3.6; // how far his eyes turn that way
   const pointing = cheer || towards === undefined ? null : Math.abs(towards) <= 100 ? 'right' : 'left';
   const Arm = ({ side, at }: { side: 'left' | 'right'; at: { x: number; y: number } }) => (
     <g className={`tasky-arm ${side} ${side === pointing ? 'pointing' : ''}`} style={{ transform: `translate(${at.x}px, ${at.y}px) rotate(${arm[side]}deg)` }}>
@@ -36,7 +37,7 @@ export default function Tasky({ towards, cheer = false }: { towards?: number; ch
     </g>
   );
   return (
-    <svg className={`tasky ${cheer ? 'cheer' : ''}`} viewBox="0 0 96 96" aria-hidden="true">
+    <svg className={`tasky ${cheer ? 'cheer' : ''} ${waves ? 'waves' : ''}`} viewBox="0 0 96 96" aria-hidden="true">
       <defs>
         <linearGradient id={id} x1="0" y1="0" x2="1" y2="1">
           <stop className="tasky-1" />

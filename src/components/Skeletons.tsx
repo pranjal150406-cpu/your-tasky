@@ -1,6 +1,6 @@
 import { ArrowLeft, Files, Link2, Paperclip, Plus, Search, Trash2 } from 'lucide-react';
 import { useLayoutEffect, useRef, type CSSProperties, type ReactNode } from 'react';
-import { useFollows, useShapes } from '../hooks/useShapes';
+import { useFollows, useShapes, waitFor } from '../hooks/useShapes';
 import { clockTime } from '../utils/dates';
 import type { DayView } from '../utils/dayPages';
 import ThemeToggle from './ThemeToggle';
@@ -9,7 +9,7 @@ import ThemeToggle from './ThemeToggle';
 // turned there). They're made of the real thing's own boxes and classes, with a bar where words will be: so they have
 // the colours of the page you're on (Personal, Team, Today…) by themselves, and nothing jumps once the real thing is
 // there. They come in after a moment, so with fast internet nobody sees them, and a soft light goes over them
-// (styles.css, "While it loads").
+// (styles.css, "While it loads"). If it takes more than two seconds, Tasky comes and waits with you (TaskyWaits.tsx).
 
 /** The further down, the paler: how many there will be isn't known yet. */
 const pale = (i: number, step = 0.13): CSSProperties => ({ opacity: Math.max(0.15, 1 - i * step) });
@@ -51,10 +51,13 @@ interface SkeletonProps {
   fits?: boolean;
   /** It lies over the box that comes after it, and is as high as that one. */
   over?: boolean;
+  /** What Tasky says is on its way ("Your tasks are"), and what he stands on: in the shapes, or beside them. */
+  coming?: string;
+  on?: string;
   children: ReactNode;
 }
 
-function Skeleton({ label, className = '', fits = false, over = false, children }: SkeletonProps) {
+function Skeleton({ label, className = '', fits = false, over = false, coming, on = '', children }: SkeletonProps) {
   const follows = useShapes();
   const box = useRef<HTMLDivElement>(null);
   const light = useRef<HTMLElement>(null);
@@ -76,6 +79,10 @@ function Skeleton({ label, className = '', fits = false, over = false, children 
     sizes.observe(el.nextElementSibling!);
     return () => sizes.disconnect();
   }, [fits, over]);
+  useLayoutEffect(() => {
+    const stand = coming && (box.current!.querySelector(on) ?? box.current!.parentElement!.querySelector(on));
+    return stand ? waitFor({ on: stand, says: coming, rank: over ? 2 : stand.closest('.chat-page') ? 1 : 0 }) : undefined;
+  }, [coming, on, over]);
   return (
     <div ref={box} className={`skeleton ${className} ${follows ? 'at-once' : ''}`} role="status">
       <span className="sr-only">{label}</span>
@@ -114,10 +121,12 @@ function TaskWords({ i }: { i: number }) {
   );
 }
 
+const YOUR_TASKS = 'Your tasks are';
+
 /** All tasks. */
 export function TasksSkeleton() {
   return (
-    <Skeleton label="Loading your tasks…" fits>
+    <Skeleton label="Loading your tasks…" fits coming={YOUR_TASKS} on=".task">
       <ul className="task-list">
         {times(8).map((i) => (
           <li key={i} className="task" style={pale(i)}>
@@ -134,7 +143,7 @@ export function TasksSkeleton() {
 export function DaySkeleton({ view, look }: { view: DayView; look: 'list' | 'cards' }) {
   if (look === 'cards') {
     return (
-      <Skeleton label="Loading your tasks…" fits>
+      <Skeleton label="Loading your tasks…" fits coming={YOUR_TASKS} on=".big-card">
         <ul className="task-list big-cards">
           {times(12).map((i) => (
             <li key={i} className="big-card" style={{ ...pale(i, 0.08), '--tilt': `${(i % 2 ? 1 : -1) * (0.5 + (i % 3) * 0.3)}deg` } as CSSProperties}>
@@ -183,7 +192,7 @@ export function DaySkeleton({ view, look }: { view: DayView; look: 'list' | 'car
   );
   if (view === 'today') {
     return (
-      <Skeleton label="Loading your tasks…" fits>
+      <Skeleton label="Loading your tasks…" fits coming={YOUR_TASKS} on=".task">
         <i className="day-line from-now" />
         {rows(
           0,
@@ -199,7 +208,7 @@ export function DaySkeleton({ view, look }: { view: DayView; look: 'list' | 'car
   }
   const each = view === 'overdue' ? 1 : 2; // tasks on a day
   return (
-    <Skeleton label="Loading your tasks…" fits>
+    <Skeleton label="Loading your tasks…" fits coming={YOUR_TASKS} on=".task">
       <i className="day-line from-day" />
       {[0, 1, 2, 3].map((day) => day * each).map((from) => (
         <section key={from} className="day-group">
@@ -216,10 +225,13 @@ export function DaySkeleton({ view, look }: { view: DayView; look: 'list' | 'car
 
 // ────────────────────────────────────────────────────────────────── Team ────
 
+const THE_TASKS = 'The tasks are'; // (everyone's, on a team's page)
+const THE_MEMBERS = 'The members are';
+
 /** Team's task cards, with the row of search and filters over them. `filters`: how many there will be. */
 export function TeamTasksSkeleton({ filters = 2, fits = true }: { filters?: number; fits?: boolean }) {
   return (
-    <Skeleton label="Loading the tasks…" fits={fits}>
+    <Skeleton label="Loading the tasks…" fits={fits} coming={fits ? YOUR_TASKS : THE_TASKS} on=".task">
       <TeamToolbar filters={filters} />
       <TeamCards />
     </Skeleton>
@@ -293,10 +305,10 @@ const TeamCards = () => (
   </ul>
 );
 
-/** People, one under the other: a team's members. */
-export function MembersSkeleton({ n = 3 }: { n?: number }) {
+/** People, one under the other: a team's members. `page`: they have a page of their own. */
+export function MembersSkeleton({ n = 3, page = false }: { n?: number; page?: boolean }) {
   return (
-    <Skeleton label="Loading the members…">
+    <Skeleton label="Loading the members…" coming={page ? THE_MEMBERS : undefined} on=".member-row">
       <Members n={n} />
     </Skeleton>
   );
@@ -323,7 +335,7 @@ const Members = ({ n }: { n: number }) => (
 /** A team's page, before it's known which teams you're in. */
 export function TeamPageSkeleton({ members = false }: { members?: boolean }) {
   return (
-    <Skeleton label="Loading the team…" className="team-home" fits>
+    <Skeleton label="Loading the team…" className="team-home" fits coming={members ? THE_MEMBERS : THE_TASKS} on={members ? '.member-row' : '.task'}>
       {members ? (
         <section className="team-card">
           <div className="people-head">
@@ -351,7 +363,7 @@ export function WaitingSkeleton() {
   return (
     <section className="team-card wait-card">
       <h2 className="team-card-title">Waiting for you</h2>
-      <Skeleton label="Loading what’s waiting for you…">
+      <Skeleton label="Loading what’s waiting for you…" coming="Your teams are" on=".wait-row">
         <ul className="wait-list">
           {times(3).map((i) => (
             <li key={i} className="wait-row" style={pale(i, 0.2)}>
@@ -456,7 +468,7 @@ export function TeamRowsSkeleton({ n }: { n: number }) {
 /** The list of chats: with people, or on tasks (`showTeam`: with the team on a line of its own). */
 export function ChatRowsSkeleton({ tasks = false, showTeam = false }: { tasks?: boolean; showTeam?: boolean }) {
   return (
-    <Skeleton label="Loading your chats…" className="sk-rows">
+    <Skeleton label="Loading your chats…" className="sk-rows" coming="Your chats are" on=".chat-row">
       {tasks && (
         <div className="segmented chat-prio-filter">
           {[2, 4, 5, 3.5].map((w, i) => (
@@ -519,7 +531,7 @@ export const SHAPES_GO_MS = 260;
  */
 export function MessagesSkeleton({ going = false }: { going?: boolean }) {
   return (
-    <Skeleton label="Loading the messages…" className={`sk-chat ${going ? 'going' : ''}`} over>
+    <Skeleton label="Loading the messages…" className={`sk-chat ${going ? 'going' : ''}`} over coming={going ? undefined : 'Your messages are'} on=".chat-compose">
       {times(Math.ceil(window.innerHeight / 45)) // (as many as fit)
         .map((i) => {
           const { mine, run, lines } = TALK[i % TALK.length];
