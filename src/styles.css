@@ -6674,6 +6674,50 @@ kbd {
   min-height: 46px;
   font-size: 14.5px;
 }
+/* A question with a warning sign ("Delete the whole chat?", asked by the user 28 Dec 2026): the sign big and red, over it all. */
+.modal-warns {
+  text-align: center;
+}
+.modal-warns .modal-header {
+  flex-direction: column;
+  gap: 14px;
+  padding-top: 24px;
+}
+.modal-warns .modal-header h2 {
+  font-size: 18px;
+}
+.modal-warns .modal-body {
+  padding-block: 8px 2px;
+}
+.modal-warn-sign {
+  display: grid;
+  place-items: center;
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+  background: var(--red-soft);
+  color: var(--red-text);
+}
+.modal-warn-sign svg {
+  transform: translateY(-2px); /* (a triangle in a circle looks too low) */
+}
+@media (prefers-reduced-motion: no-preference) {
+  .modal-warn-sign {
+    animation: warn-in 0.42s cubic-bezier(0.34, 1.56, 0.64, 1) 0.06s backwards;
+  }
+  .modal-warn-sign svg {
+    animation: warn-shake 0.5s ease-in-out 0.34s;
+  }
+}
+@keyframes warn-in {
+  from { opacity: 0; transform: scale(0.5); }
+}
+@keyframes warn-shake {
+  0%, 100% { transform: translateY(-2px) rotate(0); }
+  20% { transform: translateY(-2px) rotate(-9deg); }
+  45% { transform: translateY(-2px) rotate(7deg); }
+  70% { transform: translateY(-2px) rotate(-4deg); }
+}
 /* A 🙂 and a ⋯ beside a message when you point at it (phones: press and hold the message), its menu
    (Copy text, Edit, Select, Delete), and a deleted message (a dashed outline, no colour). */
 .chat-msg.has-tools,

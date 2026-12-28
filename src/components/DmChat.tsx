@@ -19,7 +19,7 @@ interface Props {
   /** Messages you've deleted: false = gone (only for you), true = "This message was deleted" (for everyone). */
   deleted: ReadonlyMap<string, boolean>;
   onDeleteMessages: (list: DmMessage[], forEveryone: boolean) => void;
-  /** The 🗑: deletes the whole chat, only for you (the page closes it, with Undo). */
+  /** The 🗑, once you've said yes: deletes the whole chat, only for you (the page closes it, with Undo). */
   onDelete: () => void;
   /** Why a delete didn't work. */
   deleteError: string;
@@ -75,7 +75,7 @@ export default function DmChat({ chat, user, onClose, backLabel, onRead, deleted
       backLabel={backLabel}
       emptyText={closedNote ? 'Nobody can write here now.' : `Say hello to ${first}. Only the two of you can read this chat.`}
       onDeleteMessages={onDeleteMessages}
-      onDeleteChat={onDelete}
+      deleteChat={{ text: `All its messages and files go from your side.${chat.otherGone ? '' : ` ${first} keeps theirs.`}`, go: onDelete }}
       notice={deleteError}
     />
   );

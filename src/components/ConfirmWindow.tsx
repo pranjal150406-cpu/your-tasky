@@ -16,6 +16,8 @@ interface Props {
   cancelLabel?: string;
   /** A second way to do it, in red, over the first ("Delete for everyone"; without a text only). */
   other?: { label: string; icon: ReactNode; onConfirm: () => Promise<void> };
+  /** Something you'd be sorry about: the icon is a big warning sign over the question, the button is red, and the cursor starts on Cancel. */
+  warning?: boolean;
   /** Does it. The window stays open meanwhile, and shows the error if this throws; done, it closes. */
   onConfirm: () => Promise<void>;
   onClose: () => void;
@@ -24,14 +26,14 @@ interface Props {
 }
 
 /** A question in the app's own window, instead of the browser's grey box (Settings review #8 and #11). */
-export default function ConfirmWindow({ icon, title, children, confirmLabel, confirmIcon, cancelLabel = 'Cancel', other, onConfirm, onClose, closeRef }: Props) {
+export default function ConfirmWindow({ icon, title, children, confirmLabel, confirmIcon, cancelLabel = 'Cancel', other, warning = false, onConfirm, onClose, closeRef }: Props) {
   useScrollLock(); // the page behind the window doesn't scroll
   const [busyWith, setBusyWith] = useState<'main' | 'other' | null>(null);
   const busy = busyWith !== null;
   const [error, setError] = useState('');
-  const confirmRef = useRef<HTMLButtonElement>(null);
+  const firstRef = useRef<HTMLButtonElement>(null);
   const { closing, close } = useClosing(onClose);
-  const onlyButtons = !children;
+  const stacked = warning || !children; // (the buttons)
 
   // ✕, Cancel, Esc, a tap outside, Back; not while it's doing it.
   const requestClose = () => {
@@ -49,7 +51,7 @@ export default function ConfirmWindow({ icon, title, children, confirmLabel, con
   // The keyboard starts in the window, and goes back to where it was.
   useEffect(() => {
     const before = document.activeElement as HTMLElement | null;
-    confirmRef.current?.focus();
+    firstRef.current?.focus();
     return () => before?.focus();
   }, []);
 
@@ -67,12 +69,18 @@ export default function ConfirmWindow({ icon, title, children, confirmLabel, con
   }
 
   const cancelButton = (
-    <button type="button" className="btn btn-ghost" onClick={requestClose} disabled={busy}>
+    <button ref={warning ? firstRef : undefined} type="button" className="btn btn-ghost" onClick={requestClose} disabled={busy}>
       {cancelLabel}
     </button>
   );
   const mainButton = (
-    <button ref={confirmRef} type="button" className="btn btn-primary" onClick={() => void confirm()} disabled={busy}>
+    <button
+      ref={warning ? undefined : firstRef}
+      type="button"
+      className={`btn ${warning ? 'btn-danger' : 'btn-primary'}`}
+      onClick={() => void confirm()}
+      disabled={busy}
+    >
       {busyWith === 'main' ? <span className="btn-spinner" /> : confirmIcon}
       <span>{confirmLabel}</span>
     </button>
@@ -81,18 +89,23 @@ export default function ConfirmWindow({ icon, title, children, confirmLabel, con
   return createPortal(
     <div className={`modal-overlay ${closing ? 'closing' : ''}`} onMouseDown={(e) => e.target === e.currentTarget && requestClose()}>
       <div
-        className={`modal modal-narrow ${onlyButtons ? 'modal-choices' : ''}`}
+        className={`modal modal-narrow ${stacked ? 'modal-choices' : ''} ${warning ? 'modal-warns' : ''}`}
         role="alertdialog"
         aria-modal="true"
         aria-labelledby="confirm-title"
-        aria-describedby={onlyButtons ? undefined : 'confirm-text'}
+        aria-describedby={children ? 'confirm-text' : undefined}
       >
         <header className="modal-header">
+          {warning && (
+            <span className="modal-warn-sign" aria-hidden="true">
+              {icon}
+            </span>
+          )}
           <h2 id="confirm-title" className="modal-clock">
-            {icon}
+            {!warning && icon}
             <span>{title}</span>
           </h2>
-          {!onlyButtons && (
+          {!stacked && (
             <button type="button" className="icon-btn" onClick={requestClose} aria-label="Close" disabled={busy}>
               <X size={18} />
             </button>
@@ -108,7 +121,7 @@ export default function ConfirmWindow({ icon, title, children, confirmLabel, con
             )}
           </div>
         )}
-        {onlyButtons ? (
+        {stacked ? (
           <footer className="modal-footer stacked">
             {other && (
               <button type="button" className="btn btn-danger" onClick={() => void confirm('other')} disabled={busy}>

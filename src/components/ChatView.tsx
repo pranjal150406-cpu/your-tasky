@@ -19,6 +19,7 @@ import {
   SendHorizontal,
   SmilePlus,
   Trash2,
+  TriangleAlert,
   X,
 } from 'lucide-react';
 import {
@@ -36,8 +37,9 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from 'react';
+import { useLocation } from 'react-router-dom';
 import ConfirmWindow from './ConfirmWindow';
-import { FILES_STEP, useBackCloses } from '../hooks/useBackCloses';
+import { DELETE_CHAT_STEP, FILES_STEP, useBackCloses } from '../hooks/useBackCloses';
 import { useInternet } from '../hooks/useInternet';
 import { useLeaving } from '../hooks/useLeaving';
 import { useMediaQuery } from '../hooks/useMediaQuery';
@@ -174,8 +176,8 @@ interface Props<M extends ChatLine> {
    * chat at once, with Undo (useChatDeletes); in a task's chat it takes a moment, and throws with the reason if it can't.
    */
   onDeleteMessages: (list: M[], forEveryone: boolean) => Promise<void> | void;
-  /** Personal chats: the 🗑 in the header (deletes the whole chat, only for you). */
-  onDeleteChat?: () => void;
+  /** Personal chats: the 🗑 in the header. It asks first (`text`: what goes, and who keeps it), then `go` deletes the whole chat for you. */
+  deleteChat?: { text: string; go: () => void };
   /** Something that went wrong outside the messages (deleting the chat): shown under them. */
   notice?: string;
 }
@@ -206,7 +208,7 @@ export default function ChatView<M extends ChatLine>({
   emptyText,
   threads,
   onDeleteMessages,
-  onDeleteChat,
+  deleteChat,
   notice,
 }: Props<M>) {
   useScrollLock(); // the page under the chat doesn't scroll
@@ -318,6 +320,22 @@ export default function ChatView<M extends ChatLine>({
     setFilesOpen(false);
     return true;
   });
+  // The 🗑 in the header asks first, in a window with a warning sign (asked by the user 28 Dec 2026). You say yes, the window
+  // closes, and once its step in the history is gone the chat goes (closing the chat is a step back too).
+  const [askingChat, setAskingChat] = useState(false);
+  const [chatGoes, setChatGoes] = useState(false);
+  const closeAskingChat = useRef<(() => boolean) | null>(null);
+  useBackCloses(DELETE_CHAT_STEP, askingChat, () => {
+    if (closeAskingChat.current) return closeAskingChat.current();
+    setAskingChat(false);
+    return true;
+  });
+  const askedStep = Boolean((useLocation().state as Record<string, unknown> | null)?.[DELETE_CHAT_STEP]);
+  useEffect(() => {
+    if (!chatGoes || askingChat || askedStep) return;
+    setChatGoes(false);
+    deleteChat?.go();
+  }, [chatGoes, askingChat, askedStep, deleteChat]);
   const bodyRef = useRef<HTMLDivElement>(null);
   const motion = useMessageMotion(); // how messages come in
   const shapes = useLeaving(loading, SHAPES_GO_MS); // where they'll be: they go while the messages slide in
@@ -1017,11 +1035,12 @@ export default function ChatView<M extends ChatLine>({
             {sub}
           </p>
         </div>
-        {onDeleteChat && (
+        {/* (Not while you select messages: it isn't for those.) */}
+        {deleteChat && !isPicking && (
           <button
             type="button"
             className="icon-btn danger chat-delete-btn"
-            onClick={() => needsInternet('Deleting a chat') || onDeleteChat()}
+            onClick={() => needsInternet('Deleting a chat') || setAskingChat(true)}
             aria-label="Delete chat"
             title="Delete this chat (only for you)"
           >
@@ -1375,6 +1394,20 @@ export default function ChatView<M extends ChatLine>({
             onClose={() => setAsking(null)}
             closeRef={closeAsking}
           />
+        )}
+        {askingChat && (
+          <ConfirmWindow
+            warning
+            icon={<TriangleAlert size={34} />}
+            title="Delete the whole chat?"
+            confirmLabel="Delete chat"
+            confirmIcon={<Trash2 size={16} />}
+            onConfirm={async () => setChatGoes(true)}
+            onClose={() => setAskingChat(false)}
+            closeRef={closeAskingChat}
+          >
+            {deleteChat?.text}
+          </ConfirmWindow>
         )}
         {filesPanel.shown && (
           <div className={`chat-files-panel ${filesPanel.leaving ? 'leaving' : ''}`} inert={filesPanel.leaving}>
