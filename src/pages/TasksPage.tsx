@@ -1,6 +1,6 @@
 import { ArrowUpDown, Check, ClipboardList, ListChecks, ListFilter, Menu, Plus, Search, Send, Trash2, UserRound, UsersRound, WifiOff, X } from 'lucide-react';
 import { startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Link, useLocation, useMatch, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useMatch, useNavigate, useNavigationType, useSearchParams } from 'react-router-dom';
 import BigCard from '../components/BigCard';
 import BoxEdge from '../components/BoxEdge';
 import ChatPage from '../components/ChatPage';
@@ -16,6 +16,7 @@ import NotificationBell from '../components/NotificationBell';
 import OfflineBar from '../components/OfflineBar';
 import OfflineTeam from '../components/OfflineTeam';
 import PageBody from '../components/PageBody';
+import PhoneBar from '../components/PhoneBar';
 import PriorityFilter from '../components/PriorityFilter';
 import ReminderAlerts from '../components/ReminderAlerts';
 import { AddToAllDialog, ReminderPopover, type AddToAll, type ReminderChanges } from '../components/Reminders';
@@ -414,6 +415,15 @@ export default function TasksPage({ user }: { user: User }) {
   const [savingAccount, setSavingAccount] = useState(false); // guest's "Save your account" window
   const isMobile = useMediaQuery(PHONE);
   useScrollLock(isMobile && sidebarOpen); // the page behind the phone menu doesn't scroll either
+  // Phones: the menu is there from everywhere on a page (PhoneBar), and the page picked in it begins at its top. (Not
+  // when you come back to a page with Back: then the browser puts it where it was.)
+  const how = useNavigationType();
+  const pageBefore = useRef({ path: location.pathname, view });
+  useLayoutEffect(() => {
+    const before = pageBefore.current;
+    pageBefore.current = { path: location.pathname, view };
+    if (isMobile && (before.view !== view || (before.path !== location.pathname && how !== 'POP'))) window.scrollTo(0, 0);
+  }, [location.pathname, view]); // (the rest is read as it is then)
   // Ticks every minute, so tasks turn overdue (and counts update) without a refresh.
   const now = useNow();
   // The tour: Tasky, the logo come alive, shows new people the buttons (hooks/useTour.ts).
@@ -1098,6 +1108,7 @@ export default function TasksPage({ user }: { user: User }) {
 
       {/* While the chat page covers it, the page under it can't be reached with the keyboard either. */}
       <main className="main" inert={chatPageOpen}>
+        {isMobile && <PhoneBar card={dayTop} />}
         <header className={`page-header ${dayTop ? 'only-greeting' : ''}`}>
           {isMobile && (
             <button className="icon-btn menu-btn" onClick={() => setSidebarOpen(true)} aria-label={newNotes ? `Open menu (${newNotes})` : 'Open menu'}>

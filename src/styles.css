@@ -2519,9 +2519,10 @@ kbd {
   border-radius: 26px;
   color: var(--day-on);
   --shade: 13%; /* how pale its two circles are */
-  background: radial-gradient(circle 110px at calc(100% - 60px) 10px, rgb(255 255 255 / var(--shade)) 98%, transparent),
+  --day-back: radial-gradient(circle 110px at calc(100% - 60px) 10px, rgb(255 255 255 / var(--shade)) 98%, transparent),
     radial-gradient(circle 60px at calc(100% - 190px) -10px, rgb(255 255 255 / var(--shade)) 98%, transparent),
     linear-gradient(135deg, var(--day-a), var(--day-b));
+  background: var(--day-back);
   box-shadow: 0 18px 30px -20px var(--day-b);
   animation: fade-in 0.25s ease;
 }
@@ -8285,7 +8286,7 @@ button.notif-item:hover .notif-check {
 
 /* Settings → Notifications: a switch for each kind. Opened from the bell's gear, it scrolls to the top, with room above. */
 #notifications {
-  scroll-margin-top: 20px;
+  scroll-margin-top: calc(var(--bar-h, 0px) + 20px); /* (on phones: not under the small bar) */
 }
 .notif-settings {
   margin-top: 14px;
@@ -9347,7 +9348,7 @@ button.notif-item:hover .notif-check {
   box-shadow: var(--shadow-lg);
   cursor: default;
   animation: modal-in 0.15s ease;
-  scroll-margin: 16px;
+  scroll-margin: calc(var(--bar-h, 0px) + 16px) 16px 16px; /* (on phones: not under the small bar) */
 }
 .reminder-popover:focus {
   outline: none;
@@ -10159,6 +10160,207 @@ button.notif-item:hover .notif-check {
     animation: none;
   }
   .main { transition: none; }
+}
+
+/* ───────── Phones: the top turns into a small bar ─────────
+   (Asked by the user 28 Dec 2026: further down the page the menu button was gone, and you had to go all the way up for
+   it. Picked from a film of three ways.) What stays at the top is sticky; utils/phoneTop.ts makes it small on the way
+   there, and says in data-bar which states the bar has (near, over, edge, small). From --top-a to --top-b is the bar's
+   colour, and --top-on the words on it. In Today, Upcoming, Overdue and Completed as a list, the coloured top itself is
+   the bar. */
+@property --strip { syntax: '<color>'; inherits: false; initial-value: transparent; }
+@media (max-width: 860px) {
+  /* What the keyboard goes to isn't under the bar either. (Not as scroll-padding of the whole page: then it would scroll
+     for the buttons in the bar itself, too.) */
+  .main > :not(.page-header) :focus-visible {
+    scroll-margin-top: calc(var(--bar-h) + 10px);
+  }
+  .app-shell {
+    --bar-h: 56px;
+    --edge: var(--offline-bar, 0px); /* (under the bar about the internet) */
+    --top-a: #6457f0;
+    --top-b: #9b48e0;
+    --top-on: #ffffff;
+    --top-mid: color-mix(in srgb, var(--top-a) 50%, var(--top-b));
+    /* The phone's own strip over the app, with the time and the battery: the colour of what's under it. */
+    --strip: var(--bg);
+  }
+  :where([data-mode='team']) .app-shell {
+    --top-a: #0a7d86;
+    --top-b: #2f6be6;
+  }
+  .app-shell[data-page] {
+    --top-a: var(--day-a);
+    --top-b: var(--day-b);
+    --top-on: var(--day-on);
+    --strip: var(--day-page);
+  }
+  .app-shell[data-look='cards'] { --strip: color-mix(in srgb, var(--sky-a) 79%, var(--sky-b)); }
+  .app-shell[data-bar~='edge'] { --strip: var(--top-mid); }
+  .app-shell:has(.chat-page) { --strip: #0a7296; } /* (the chat's top, at its middle) */
+  .app-shell:has(.chat-page.nothing-open) { --strip: var(--surface); }
+  :where([data-theme='dark']) .app-shell:has(.chat-page) { --strip: var(--surface); }
+  :where([data-theme='dark']) .app-shell:has(.chat-page.nothing-open) { --strip: #17465a; }
+  .app-shell.has-offline-bar { --strip: #4a4368; }
+  [data-mode='team'] .app-shell.has-offline-bar { --strip: #2b4f5e; }
+  /* The open menu covers most of the page: then it's the menu's. */
+  .app-shell:has(> .sidebar.open) { --strip: var(--bar-a, #1f1b45); }
+  [data-theme='dark'] .app-shell:has(> .sidebar.open) { --strip: var(--bar-a, #0f0e1c); }
+  [data-mode='team'] .app-shell:has(> .sidebar.open) { --strip: #0b2530; }
+  [data-mode='team'][data-theme='dark'] .app-shell:has(> .sidebar.open) { --strip: #08141a; }
+
+  .phone-bar,
+  .page-header,
+  .page-header > :is(.menu-btn, .btn),
+  .page-theme,
+  .main > .day-top {
+    position: sticky;
+  }
+  /* The bar's back, over the page and under what's in the bar. It takes no room. */
+  .phone-bar {
+    top: var(--edge);
+    z-index: 20;
+    height: var(--bar-h);
+    margin: -20px -16px calc(20px - var(--bar-h)); /* (out of .main's own room) */
+    pointer-events: none;
+  }
+  .phone-bar::before {
+    content: '';
+    position: absolute;
+    inset: -60px 0 0; /* (further up than you see: for the moment in which the bar about the internet comes) */
+    border-radius: 0 0 20px 20px;
+    background: linear-gradient(var(--top-mid) 60px, transparent 98px), linear-gradient(135deg, var(--top-a), var(--top-b));
+    box-shadow: 0 14px 26px -16px var(--top-b);
+    transform: translateY(calc(-100% - 20px));
+    transition: transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  .app-shell[data-bar~='over'] .phone-bar::before {
+    transform: none;
+  }
+  /* Under a coloured top on its way up, what goes by behind the menu button melts into the page. */
+  .phone-bar.pale::before {
+    inset: -60px 0 -6px;
+    border-radius: 0;
+    background: linear-gradient(var(--day-page) calc(100% - 20px), transparent);
+    box-shadow: none;
+    transform: none;
+  }
+
+  .page-header {
+    top: calc(var(--edge) - var(--lift, 0px));
+    z-index: 22;
+  }
+  .page-header.only-greeting {
+    top: calc(var(--edge) + 8px);
+  }
+  .page-header > .menu-btn {
+    top: calc(var(--edge) + 11px);
+  }
+  .page-header > .btn {
+    top: calc(var(--edge) + 9px);
+  }
+  .page-heading :is(h1, .muted),
+  .day-words > * {
+    transform-origin: 0 0;
+  }
+  /* After the page, over its right end: it takes no room there. */
+  .page-theme {
+    order: 1;
+    align-self: flex-start;
+    top: calc(var(--edge) + 11px);
+    z-index: 23;
+    margin: calc(22px + var(--edge)) 16px 0 -50px;
+  }
+  .main > .day-top {
+    top: calc(var(--edge) + var(--bar-h) - var(--top-h, 100vh));
+    z-index: 21;
+    background: none;
+    box-shadow: none;
+  }
+  .day-top::before,
+  .day-top::after {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    inset: 0;
+    border-radius: inherit;
+    background: var(--day-back);
+    box-shadow: 0 18px 30px -20px var(--day-b);
+  }
+  .day-top::after {
+    top: calc(100% - var(--bar-h));
+    border-top-left-radius: 0;
+    border-top-right-radius: 0;
+    background: linear-gradient(var(--top-mid), transparent 38px);
+    box-shadow: none;
+    opacity: 0;
+  }
+
+  /* In the bar: its colour is behind the menu button. */
+  .page-heading :is(h1, .muted, .heading-overdue) {
+    transition: color 0.2s, opacity 0.2s, visibility 0.2s;
+  }
+  /* The greeting, and the switch between the two looks: they go when the top comes up to them. (Not little by little with
+     your finger: on a page that's hardly longer than the screen, they'd stay there half gone.) */
+  .look-switch,
+  .eyebrow {
+    transition: opacity 0.15s, visibility 0.15s;
+  }
+  .app-shell[data-bar~='over'] .page-header {
+    pointer-events: none; /* (it's higher than the bar, over what's under it) */
+  }
+  .app-shell[data-bar~='over'] .page-header > :is(.menu-btn, .btn) {
+    pointer-events: auto;
+  }
+  .app-shell[data-bar~='over'] .page-header :is(h1, .muted, .heading-overdue, .menu-btn) {
+    color: var(--top-on);
+  }
+  .app-shell[data-bar~='over'] .menu-btn:hover {
+    background: rgb(255 255 255 / 0.18);
+  }
+  .app-shell[data-bar~='over'] .page-header > :is(.menu-btn, .btn):focus-visible {
+    outline-color: var(--top-on);
+  }
+  .app-shell[data-bar~='over'] .menu-btn .bell-dot {
+    box-shadow: 0 0 0 2px var(--top-mid);
+  }
+  .app-shell[data-bar~='near'] :is(.look-switch, .eyebrow),
+  .app-shell[data-bar~='small'] :is(.day-week, .day-oldest) {
+    opacity: 0;
+    visibility: hidden; /* (so it can't be pressed either) */
+  }
+  /* New task, Give a task, New team: white glass on the bar. (Its own colours are on a layer that fades.) */
+  .page-header > .btn-primary {
+    isolation: isolate;
+    background: rgb(255 255 255 / 0);
+    transition: background-color 0.2s;
+  }
+  .page-header > .btn-primary::before {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    inset: 0;
+    border-radius: inherit;
+    background: var(--brand-gradient);
+    transition: opacity 0.2s;
+  }
+  .app-shell[data-bar~='over'] .page-header > .btn-primary {
+    background: rgb(255 255 255 / 0.22);
+    box-shadow: none;
+  }
+  .app-shell[data-bar~='over'] .page-header > .btn-primary::before {
+    opacity: 0;
+  }
+}
+@media (max-width: 860px) and (prefers-reduced-motion: reduce) {
+  .phone-bar::before,
+  .page-header > .btn-primary,
+  .page-header > .btn-primary::before,
+  .page-heading :is(h1, .muted, .heading-overdue),
+  .look-switch,
+  .eyebrow {
+    transition: none;
+  }
 }
 
 /* ───────── The tour: Tasky shows you the buttons (Tour.tsx, Tasky.tsx, TourAgain.tsx) ─────────
