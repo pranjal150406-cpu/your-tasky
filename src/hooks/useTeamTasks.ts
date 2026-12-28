@@ -4,6 +4,7 @@ import { UnreachableError } from '../services/internet';
 import { taskFileService } from '../services/taskFiles';
 import { teamTaskService, watchTeamTasks, type TeamTaskChanges } from '../services/teamTasks';
 import type { TaskInput, TeamTask } from '../types';
+import { useSteady } from './useShapes';
 
 /** Changes that come in quick succession (e.g. several tasks given at once) are loaded together. */
 const RELOAD_DELAY_MS = 300;
@@ -179,5 +180,5 @@ export function useTeamTasks(userId: string, enabled: boolean) {
     [reload],
   );
 
-  return { tasks, error, setError, reload, give, update, remove, dropDone, hideDone };
+  return { tasks: useSteady(tasks), error, setError, reload, give, update, remove, dropDone, hideDone };
 }

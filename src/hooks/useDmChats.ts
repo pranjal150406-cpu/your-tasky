@@ -3,6 +3,7 @@ import { dmService } from '../services/dmChat';
 import { UnreachableError } from '../services/internet';
 import { watchDms } from '../services/teamTasks';
 import type { DmChat } from '../types';
+import { useSteady } from './useShapes';
 
 /** Messages that come in quick succession are loaded together. */
 const RELOAD_DELAY_MS = 250;
@@ -66,5 +67,5 @@ export function useDmChats(userId: string, enabled: boolean) {
   const wasDeleted = useCallback((id: string) => deleted.current.has(id), []);
   const markDeleted = useCallback((id: string) => void deleted.current.add(id), []);
 
-  return { chats, error, reload, wasDeleted, markDeleted };
+  return { chats: useSteady(chats), error, reload, wasDeleted, markDeleted };
 }

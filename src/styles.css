@@ -10584,29 +10584,27 @@ button.notif-item:hover .notif-check {
 
 /* ───────── While it loads ─────────
    On slow internet a page shows pale shapes of what's coming (components/Skeletons.tsx; asked by the user 28 Dec 2026):
-   the real thing's own boxes, in the page's own colours, with bars where words will be. They come in after a moment, so
-   fast internet never shows them. A light goes over all of them together: it's one box that moves, which costs the
-   browser next to nothing, also on a slow phone. */
+   the real thing's own boxes, in the page's own colours, with bars where words will be. They come in after a moment
+   (`--sk-wait`: hooks/useShapes.ts), so normal internet never shows them. A light goes over all of them together: it's one
+   box that moves, which costs the browser next to nothing, also on a slow phone. */
 .skeleton {
   position: relative;
   overflow: clip;
   overflow-clip-margin: 14px; /* (room for the cards' shadows) */
   pointer-events: none;
-  animation: sk-in 0.3s 0.2s ease backwards;
+  animation: sk-in 0.3s var(--sk-wait) ease backwards;
 }
 @keyframes sk-in {
   from { opacity: 0; }
 }
-/* The real thing in the place of a shape doesn't come in from nothing: a card starts as pale as its shape and fills up.
-   And shapes that follow others are there at once. */
+/* The real thing in the place of a shape doesn't come in from nothing: a card starts as pale as its shape and fills up. */
 .from-shape {
   --come: from-shape;
 }
 @keyframes from-shape {
   from { opacity: 0.45; }
 }
-.at-once,
-.sk-alone.at-once .sk-bar {
+.at-once {
   animation: none !important;
 }
 .sk-shapes {
@@ -10658,9 +10656,11 @@ button.notif-item:hover .notif-check {
 [data-page] .main .sk-bar {
   --sk: color-mix(in srgb, var(--day-text) 27%, transparent);
 }
-/* In a page's heading they stand by themselves (what they stand for, like "7 open tasks", isn't known yet). */
-.sk-alone .sk-bar {
-  animation: sk-in 0.3s 0.2s ease backwards;
+/* In a page's heading, and at the top of a chat, they stand by themselves (like "7 open tasks", which isn't known yet). */
+.sk-alone .sk-bar,
+.sk-pane .chat-header :is(.sk-face, .sk-bar),
+.sk-pane .chat-status > * {
+  animation: sk-in 0.3s var(--sk-wait) ease backwards;
 }
 .app-shell[data-look='cards'] .page-header .sk-bar,
 .main .day-top .sk-bar {
@@ -10680,7 +10680,7 @@ button.notif-item:hover .notif-check {
 .sk-soon {
   opacity: 0.45;
   box-shadow: none;
-  animation: sk-in 0.3s 0.2s ease backwards;
+  animation: sk-in 0.3s var(--sk-wait) ease backwards;
 }
 
 /* Personal. All tasks: the white card, with the app's own colour in its lines. */
@@ -10843,7 +10843,7 @@ button.notif-item:hover .notif-check {
   --sk: rgb(255 255 255 / 0.8);
 }
 @media (prefers-reduced-motion: reduce) {
-  .skeleton, .sk-bar, .sk-soon { animation: none !important; }
+  .skeleton, .sk-soon, .sk-alone .sk-bar, .sk-pane .chat-header :is(.sk-face, .sk-bar), .sk-pane .chat-status > * { animation-duration: 1ms; } /* (they still wait before they're there) */
   .sk-light { display: none; }
 }
 

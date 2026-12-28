@@ -16,6 +16,7 @@ import { askForPopUps, popUpState, type PopUpState } from '../utils/browserPopUp
 import { NOTIFICATION_SWITCHES } from '../utils/notifications';
 import { useBackCloses } from '../hooks/useBackCloses';
 import { useInternet } from '../hooks/useInternet';
+import { useSteady } from '../hooks/useShapes';
 import Avatar, { initials } from './Avatar';
 import ConfirmWindow from './ConfirmWindow';
 import FieldMessage from './FieldMessage';
@@ -939,7 +940,8 @@ function SessionsCard({ beforeLogOutEverywhere }: Pick<Props, 'beforeLogOutEvery
 
 // ──────────────────────────────────────────────────────── Delete account ────
 
-function DeleteCard({ user, teams, beforeLogOut }: Pick<Props, 'user' | 'teams' | 'beforeLogOut'>) {
+function DeleteCard({ user, teams: loaded, beforeLogOut }: Pick<Props, 'user' | 'teams' | 'beforeLogOut'>) {
+  const teams = useSteady(loaded);
   const { deleteAccount } = useAuth();
   const [typed, setTyped] = useState('');
   const [busy, setBusy] = useState(false);

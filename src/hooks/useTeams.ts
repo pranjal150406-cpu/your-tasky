@@ -3,6 +3,7 @@ import { UnreachableError } from '../services/internet';
 import { read, write } from '../services/storage';
 import { teamService } from '../services/teams';
 import type { Team, TeamInvite, TeamMember } from '../types';
+import { useSteady } from './useShapes';
 
 const message = (err: unknown, fallback: string) => (err instanceof Error ? err.message : fallback);
 
@@ -89,5 +90,5 @@ export function useTeamDetails(teamId: string, isOwner: boolean) {
     return () => document.removeEventListener('visibilitychange', onVisible);
   }, [reload]);
 
-  return { members, setMembers, invite, setInvite, error, setError, reload };
+  return { members: useSteady(members), setMembers, invite: useSteady(invite), setInvite, error, setError, reload };
 }

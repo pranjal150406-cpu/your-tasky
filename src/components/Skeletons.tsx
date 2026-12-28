@@ -1,6 +1,6 @@
 import { ArrowLeft, Files, Link2, Paperclip, Plus, Search, Trash2 } from 'lucide-react';
 import { useLayoutEffect, useRef, type CSSProperties, type ReactNode } from 'react';
-import { useFollows, useShapes, waitFor } from '../hooks/useShapes';
+import { useShapes, waitFor } from '../hooks/useShapes';
 import { clockTime } from '../utils/dates';
 import type { DayView } from '../utils/dayPages';
 import ThemeToggle from './ThemeToggle';
@@ -8,7 +8,7 @@ import ThemeToggle from './ThemeToggle';
 // The shapes a page shows while it's still loading (asked by the user 28 Dec 2026, for slow internet; before, a circle
 // turned there). They're made of the real thing's own boxes and classes, with a bar where words will be: so they have
 // the colours of the page you're on (Personal, Team, Today…) by themselves, and nothing jumps once the real thing is
-// there. They come in after a moment, so with fast internet nobody sees them, and a soft light goes over them
+// there. They come in after a second, so with normal internet nobody sees them, and a soft light goes over them
 // (styles.css, "While it loads"). If it takes more than two seconds, Tasky comes and waits with you (TaskyWaits.tsx).
 
 /** The further down, the paler: how many there will be isn't known yet. */
@@ -24,9 +24,10 @@ const Bar = ({ w }: { w: number }) => (
 
 /** The same by itself, in a page's heading: "7 open tasks" isn't known yet. `label`: for screen readers. */
 export function WordsSoon({ w, label }: { w: number; label?: string }) {
-  const follows = useShapes();
+  const box = useRef<HTMLSpanElement>(null);
+  useShapes(box);
   return (
-    <span className={`sk-words sk-alone ${follows ? 'at-once' : ''}`}>
+    <span ref={box} className="sk-words sk-alone">
       <i className="sk-bar" style={{ width: `${w}em` }} aria-hidden="true" />
       {label && <span className="sr-only">{label}</span>}
     </span>
@@ -35,8 +36,10 @@ export function WordsSoon({ w, label }: { w: number; label?: string }) {
 
 /** A button that's known already, but can't be pressed yet: pale. */
 export function ButtonSoon({ text }: { text: string }) {
+  const box = useRef<HTMLSpanElement>(null);
+  useShapes(box);
   return (
-    <span className={`btn btn-primary sk-soon ${useFollows() ? 'at-once' : ''}`} aria-hidden="true">
+    <span ref={box} className="btn btn-primary sk-soon" aria-hidden="true">
       <Plus size={18} />
       <span>{text}</span>
     </span>
@@ -51,16 +54,20 @@ interface SkeletonProps {
   fits?: boolean;
   /** It lies over the box that comes after it, and is as high as that one. */
   over?: boolean;
+  /** What they stand for is there: they fade away. */
+  going?: boolean;
+  /** Nothing more of the same comes after them: the next shapes are for another chat or team, and wait a second of their own. */
+  own?: boolean;
   /** What Tasky says is on its way ("Your tasks are"), and what he stands on: in the shapes, or beside them. */
   coming?: string;
   on?: string;
   children: ReactNode;
 }
 
-function Skeleton({ label, className = '', fits = false, over = false, coming, on = '', children }: SkeletonProps) {
-  const follows = useShapes();
+function Skeleton({ label, className = '', fits = false, over = false, going = false, own = false, coming, on = '', children }: SkeletonProps) {
   const box = useRef<HTMLDivElement>(null);
   const light = useRef<HTMLElement>(null);
+  const since = useShapes(box, going, own);
   useLayoutEffect(() => {
     const el = box.current!;
     if (fits) {
@@ -80,11 +87,11 @@ function Skeleton({ label, className = '', fits = false, over = false, coming, o
     return () => sizes.disconnect();
   }, [fits, over]);
   useLayoutEffect(() => {
-    const stand = coming && (box.current!.querySelector(on) ?? box.current!.parentElement!.querySelector(on));
-    return stand ? waitFor({ on: stand, says: coming, rank: over ? 2 : stand.closest('.chat-page') ? 1 : 0 }) : undefined;
-  }, [coming, on, over]);
+    const stand = coming && !going && (box.current!.querySelector(on) ?? box.current!.parentElement!.querySelector(on));
+    return stand ? waitFor({ on: stand, says: coming, rank: over ? 2 : stand.closest('.chat-page') ? 1 : 0, since: since.current }) : undefined;
+  }, [coming, on, over, going, since]);
   return (
-    <div ref={box} className={`skeleton ${className} ${follows ? 'at-once' : ''}`} role="status">
+    <div ref={box} className={`skeleton ${className} ${going ? 'going' : ''}`} role="status">
       <span className="sr-only">{label}</span>
       <div className="sk-shapes" aria-hidden="true">
         {children}
@@ -308,7 +315,7 @@ const TeamCards = () => (
 /** People, one under the other: a team's members. `page`: they have a page of their own. */
 export function MembersSkeleton({ n = 3, page = false }: { n?: number; page?: boolean }) {
   return (
-    <Skeleton label="Loading the members…" coming={page ? THE_MEMBERS : undefined} on=".member-row">
+    <Skeleton label="Loading the members…" own coming={page ? THE_MEMBERS : undefined} on=".member-row">
       <Members n={n} />
     </Skeleton>
   );
@@ -423,7 +430,7 @@ export function InviteSkeleton() {
         <Link2 size={17} />
         <span>Invite people</span>
       </h2>
-      <Skeleton label="Loading the invite link…">
+      <Skeleton label="Loading the invite link…" own>
         <p className="invite-intro muted">
           <Bar w={26} />
         </p>
@@ -531,7 +538,7 @@ export const SHAPES_GO_MS = 260;
  */
 export function MessagesSkeleton({ going = false }: { going?: boolean }) {
   return (
-    <Skeleton label="Loading the messages…" className={`sk-chat ${going ? 'going' : ''}`} over coming={going ? undefined : 'Your messages are'} on=".chat-compose">
+    <Skeleton label="Loading the messages…" className="sk-chat" over going={going} own coming="Your messages are" on=".chat-compose">
       {times(Math.ceil(window.innerHeight / 45)) // (as many as fit)
         .map((i) => {
           const { mine, run, lines } = TALK[i % TALK.length];
@@ -559,8 +566,10 @@ export function MessagesSkeleton({ going = false }: { going?: boolean }) {
 
 /** A chat opened by its link (or the page loaded again with a chat open): it isn't known yet with whom it is. `task`: it's a task's chat. */
 export function ChatSkeleton({ task, onBack, backLabel }: { task: boolean; onBack: () => void; backLabel: string }) {
+  const box = useRef<HTMLElement>(null);
+  useShapes(box); // (the bars at its top)
   return (
-    <section className="chat-pane sk-pane" aria-label="Loading the chat">
+    <section ref={box} className="chat-pane sk-pane" aria-label="Loading the chat">
       <header className="chat-header">
         <button type="button" className="icon-btn chat-back" onClick={onBack} aria-label={backLabel} title={backLabel}>
           <ArrowLeft size={20} />

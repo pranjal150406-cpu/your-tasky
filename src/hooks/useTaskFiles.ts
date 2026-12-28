@@ -4,6 +4,7 @@ import { dmTarget, getUploads, onUploadDone, subscribeUploads, type Upload } fro
 import { taskFileService } from '../services/taskFiles';
 import { watchDms, watchTaskFiles } from '../services/teamTasks';
 import type { DmFile, StoredFile, TaskFile } from '../types';
+import { useSteady } from './useShapes';
 
 /**
  * The files on their way to a task (its id) or a personal chat (dmTarget(chat id)), or that failed, from any window.
@@ -98,7 +99,7 @@ function useFileList<F extends StoredFile>(source: FileSource<F>, id: string, up
     [source, reload],
   );
 
-  return { files, error, setError, reload, remove };
+  return { files: useSteady(files), error, setError, reload, remove };
 }
 
 /** A task's files, while its window (or its chat's Files panel) is open. */

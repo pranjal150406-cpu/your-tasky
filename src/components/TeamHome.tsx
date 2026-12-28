@@ -1,6 +1,7 @@
 import { ChevronRight, ClipboardCheck, Link2, Pencil, Plus, UsersRound, type LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
+import { useSteady } from '../hooks/useShapes';
 import type { Team, User } from '../types';
 import Avatar, { initials } from './Avatar';
 import OverviewIcon from './OverviewIcons';
@@ -26,7 +27,8 @@ interface Props {
 }
 
 /** Team mode's start page (/team): what's waiting for you and your teams, or how it works and a button to make the first one. */
-export default function TeamHome({ user, teams, teamsBefore, waiting, onNewTeam, onEditName }: Props) {
+export default function TeamHome({ user, teams: loaded, teamsBefore, waiting, onNewTeam, onEditName }: Props) {
+  const teams = useSteady(loaded);
   const none = (teams?.length ?? teamsBefore) === 0; // (none the last time: then this page has nothing to wait for)
   return (
     <PageBody>

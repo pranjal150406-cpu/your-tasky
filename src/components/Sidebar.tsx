@@ -1,6 +1,7 @@
 import { CalendarDays, CircleAlert, CircleCheckBig, Crown, Inbox, LayoutGrid, ListTodo, LogOut, MessageCircle, Plus, Send, Settings, SunMedium, UsersRound, type LucideIcon } from 'lucide-react';
 import { useRef, type MouseEvent, type ReactNode } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
+import { useSteady } from '../hooks/useShapes';
 import type { TeamsBefore } from '../hooks/useTeams';
 import type { Team, User } from '../types';
 import type { View } from '../utils/taskFilters';
@@ -80,9 +81,10 @@ interface Props {
   tour?: ReactNode;
 }
 
-export default function Sidebar({ user, mode, view, counts, teams, teamsBefore, onNewTeam, teamCounts, open, small = false, onSelect, onClose, onTick, onSettings, settingsPath, onSignOut, bell, tour }: Props) {
+export default function Sidebar({ user, mode, view, counts, teams: loaded, teamsBefore, onNewTeam, teamCounts, open, small = false, onSelect, onClose, onTick, onSettings, settingsPath, onSignOut, bell, tour }: Props) {
   const { pathname, search } = useLocation();
   const menuRef = useRef<HTMLElement>(null);
+  const teams = useSteady(loaded);
   const inTeams = teams ? teams.length > 0 : Boolean(teamsBefore?.n);
   const ownsTeam = teams ? teamCounts.ownsTeam : Boolean(teamsBefore?.owns);
   // The phone menu is a step in the history (Back closes it, see useBackCloses): a link from it takes that step's

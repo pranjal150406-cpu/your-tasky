@@ -11,6 +11,7 @@ import { NAME_MAX } from '../constants';
 import { useAuth } from '../context/AuthContext';
 import { useBackCloses } from '../hooks/useBackCloses';
 import { usePageRestored } from '../hooks/usePageRestored';
+import { useSteady } from '../hooks/useShapes';
 import { TEAM_PEOPLE_MAX, teamService } from '../services/teams';
 import { mayLogOut } from '../services/waiting';
 import type { InvitePreview } from '../types';
@@ -31,6 +32,7 @@ export default function JoinPage() {
   const navigate = useNavigate();
   /** undefined while loading, null when no team has this link. */
   const [preview, setPreview] = useState<InvitePreview | null | undefined>(undefined);
+  const shown = useSteady(preview === undefined ? null : true);
   const [loadError, setLoadError] = useState('');
   const [attempt, setAttempt] = useState(0); // "Try again" after a failed load
   const [name, setName] = useState('');
@@ -156,7 +158,7 @@ export default function JoinPage() {
         </button>
       </Message>
     );
-  } else if (preview === undefined) {
+  } else if (preview === undefined || !shown) {
     body = <JoinSkeleton loggedIn={Boolean(user)} />;
   } else if (preview === null || (!preview.enabled && !preview.joined)) {
     const off = preview !== null;

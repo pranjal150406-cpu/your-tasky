@@ -40,6 +40,7 @@ import { useLeaving } from '../hooks/useLeaving';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import { chatHeight, scrollToEnd, useMessageMotion } from '../hooks/useMessageMotion';
 import { useScrollLock } from '../hooks/useScrollLock';
+import { useSteady } from '../hooks/useShapes';
 import type { ChatState } from '../hooks/useTaskChat';
 import { loadDraft, saveDraft } from '../services/drafts';
 import { cancelUpload, retryUpload, type Upload } from '../services/fileUploads';
@@ -208,7 +209,8 @@ export default function ChatView<M extends ChatLine>({
   notice,
 }: Props<M>) {
   useScrollLock(); // the page under the chat doesn't scroll
-  const { pending, loading, loadingOlder, more, error, loadOlder, send, retry, discard } = chat;
+  const { pending, loadingOlder, more, error, loadOlder, send, retry, discard } = chat;
+  const loading = !useSteady(chat.loading ? null : true); // (the messages' shapes don't go after a blink)
   // A file that was deleted leaves nothing behind (asked by the user 26 Dec 2026).
   const messages = useMemo(() => chat.messages.filter((m) => !m.file || (m.file.id && m.file.path)), [chat.messages]);
   const canDelete = Boolean(onDeleteMessage);

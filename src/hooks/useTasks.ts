@@ -6,6 +6,7 @@ import { TaskGoneError, taskService } from '../services/tasks';
 import { addChange, addDeleted, addMade, changed, loadWaiting, onWaitingChange, sendWaiting, withWaiting } from '../services/waiting';
 import type { Task, TaskInput } from '../types';
 import { useInternet } from './useInternet';
+import { useSteady } from './useShapes';
 
 /** The same list as before (nothing changed on the server): keep the old one, so nothing redraws. */
 const sameList = (a: Task[], b: Task[]) => a.length === b.length && a.every((t, i) => t.id === b[i].id && t.updatedAt === b[i].updatedAt);
@@ -336,7 +337,7 @@ export function useTasks(userId: string, beforeNews: () => void) {
     tasks: shown,
     waiting: waiting.length,
     sent,
-    loading,
+    loading: !useSteady(loading ? null : true),
     onlyCopy: online && onlyCopy,
     old: online && !loading ? old : null,
     error,

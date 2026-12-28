@@ -1,32 +1,72 @@
-import { useLayoutEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 
-/** The shapes come in after this long (styles.css, `sk-in`): what loads faster never shows them. */
-const COME_MS = 200;
+/**
+ * The shapes come in after this long. Most things are there sooner, and then nobody sees them: on the screen for a blink
+ * only, they flicker (the user saw that in the chats, 28 Dec 2026; it was 0.2 s until then).
+ */
+const COME_MS = 1000;
+/** … and once they're there, they stay for at least this long. */
+const STAY_MS = 500;
 
-// The shapes on the screen (components/Skeletons.tsx): how many, since when, and when the last ones went.
-let many = 0;
-let since = 0;
-let until = 0;
+// Every box of shapes on the page (components/Skeletons.tsx) has a clock of its own: a chat you open waits its own second,
+// also while the page behind it is still loading. Only what comes right after something else (your teams are there, and now
+// a team's tasks load) goes on with that one's clock: for whoever looks at the page, it's one wait.
+const waiting = new Set<{ since: number }>();
+let last = { since: 0, until: -1000 }; // the one that ended last
 
-/** There are shapes on the screen, or there were until just now. */
-export const shapesSeen = () => performance.now() - since > COME_MS && (many > 0 || performance.now() - until < 100);
+/** There are shapes to be seen on the page, or there were until just now. */
+export const shapesSeen = () => {
+  const now = performance.now();
+  return [...waiting].some((w) => now - w.since > COME_MS) || (now - last.until < 100 && last.until - last.since > COME_MS);
+};
 
 /** For the real thing: true if it takes the place of shapes. Then it doesn't come in from nothing (styles.css: `from-shape`, `at-once`). */
 export const useFollows = (): boolean => useState(shapesSeen)[0];
 
 /**
- * For shapes: true if they follow others. (Your teams are there, and now a team's tasks load.) Then they're there at once:
- * coming in once more, the page would blink.
+ * For a box of shapes: when they come in (`--sk-wait` in styles.css). If their second is over already, as they follow
+ * others, that's at once: coming in once more, the page would blink. `going`: what they stand for is there now. `own`: the
+ * next shapes will be for something else (another chat), so they wait their own second, unless you saw these. Gives back
+ * when the wait began.
  */
-export function useShapes(): boolean {
-  const [follow] = useState(shapesSeen);
+export function useShapes(box: RefObject<HTMLElement | null>, going = false, own = false): RefObject<number> {
+  const since = useRef(0);
   useLayoutEffect(() => {
-    if (many++ === 0 && !follow) since = performance.now();
+    if (going) return;
+    const now = performance.now();
+    since.current = now - last.until < 100 ? last.since : now;
+    const wait = { since: since.current };
+    waiting.add(wait);
+    box.current!.style.setProperty('--sk-wait', `${Math.round(wait.since + COME_MS - now)}ms`);
     return () => {
-      if (--many === 0) until = performance.now();
+      waiting.delete(wait);
+      const until = performance.now();
+      if (!own || until - wait.since > COME_MS) last = { since: wait.since, until };
     };
-  }, [follow]);
-  return follow;
+  }, [box, going, own]);
+  return since;
+}
+
+/**
+ * What has loaded (null: it's still on its way). If its shapes have only just come in, they stay a moment longer (STAY_MS):
+ * gone after a blink, they'd flicker. Everything on the page is there at the same moment then.
+ */
+export function useSteady<T>(loaded: T | null): T | null {
+  const here = loaded !== null;
+  const [was, setWas] = useState(here);
+  const [stay, setStay] = useState(0);
+  if (here !== was) {
+    setWas(here);
+    // (Several waits: the one that began last is in front, like a chat over its page.)
+    const seen = waiting.size ? performance.now() - Math.max(...[...waiting].map((w) => w.since)) - COME_MS : 0;
+    setStay(here && seen > 0 ? Math.max(0, STAY_MS - seen) : 0);
+  }
+  useEffect(() => {
+    if (!stay) return;
+    const over = setTimeout(() => setStay(0), stay);
+    return () => clearTimeout(over);
+  }, [stay]);
+  return stay ? null : loaded;
 }
 
 // ─────────────────────────────────────── What Tasky waits for with you ────
@@ -43,7 +83,6 @@ export interface Wait {
 }
 
 let waits: Wait[] = [];
-let before = { since: 0, until: -1000 };
 const listeners = new Set<() => void>();
 const tell = () => listeners.forEach((f) => f());
 const listen = (f: () => void) => {
@@ -52,15 +91,11 @@ const listen = (f: () => void) => {
 };
 
 /** This is on its way, until the function it gives back is called. */
-export function waitFor(what: Omit<Wait, 'since'>): () => void {
-  const now = performance.now();
-  // Right after something else that was on its way (your teams are there, and now their tasks load): it's one wait.
-  const wait = { ...what, since: now - before.until < 100 ? before.since : now };
+export function waitFor(wait: Wait): () => void {
   waits = [...waits, wait];
   tell();
   return () => {
     waits = waits.filter((w) => w !== wait);
-    before = { since: wait.since, until: performance.now() };
     tell();
   };
 }

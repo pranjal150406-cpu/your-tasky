@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import { useOnline } from '../hooks/usePresence';
+import { useSteady } from '../hooks/useShapes';
 import { dmService } from '../services/dmChat';
 import type { DmPerson, Team } from '../types';
 import Avatar, { initials } from './Avatar';
@@ -39,7 +40,8 @@ export default function NewChatBox({ button, ownedTeams, onPick, onClose, replac
   const box = useRef<HTMLDivElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const [place, setPlace] = useState<CSSProperties>({});
-  const [people, setPeople] = useState<DmPerson[] | null>(null);
+  const [loaded, setPeople] = useState<DmPerson[] | null>(null);
+  const people = useSteady(loaded);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
   const [query, setQuery] = useState('');

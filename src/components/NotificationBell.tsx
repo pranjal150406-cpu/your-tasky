@@ -5,6 +5,7 @@ import { Link } from 'react-router-dom';
 import { sweepAway, useNotificationMotion } from '../hooks/useNotificationMotion';
 import type { Notifications } from '../hooks/useNotifications';
 import { useNow } from '../hooks/useNow';
+import { useSteady } from '../hooks/useShapes';
 import type { AppNotification } from '../types';
 import { dueWhen, timeAgo } from '../utils/dates';
 import { NOTIFICATION_FILTERS, waitingText, type NotificationFilter } from '../utils/notifications';
@@ -123,7 +124,8 @@ interface Props {
  * note), instead of asking first.
  */
 export default function NotificationBell({ notes, onPick, settingsPath, waiting, mayClear, replace = false, small }: Props) {
-  const { items, unread, error, missing, markRead, clear, cleared } = notes;
+  const { unread, error, missing, markRead, clear, cleared } = notes;
+  const items = useSteady(notes.items);
   const [open, setOpen] = useState(false);
   const [fresh, setFresh] = useState<Set<string>>(() => new Set());
   const [filter, setFilter] = useState<NotificationFilter>('all');
