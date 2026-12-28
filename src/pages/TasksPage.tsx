@@ -32,6 +32,8 @@ import TeamNameModal from '../components/TeamNameModal';
 import TeamPage from '../components/TeamPage';
 import ThemeToggle from '../components/ThemeToggle';
 import Toast, { type ToastNote } from '../components/Toast';
+import Tour from '../components/Tour';
+import TourAgain from '../components/TourAgain';
 import { STATUSES, STATUS_LABELS } from '../constants';
 import { useAuth } from '../context/AuthContext';
 import { useDmChats } from '../hooks/useDmChats';
@@ -50,6 +52,7 @@ import { useListMotion, type ListChange, type PrepareMove } from '../hooks/useLi
 import { useTasks } from '../hooks/useTasks';
 import { useTeamTasks } from '../hooks/useTeamTasks';
 import { useTeams } from '../hooks/useTeams';
+import { useTour } from '../hooks/useTour';
 import { useUndoDelete } from '../hooks/useUndoDelete';
 import { dmService } from '../services/dmChat';
 import { read, write } from '../services/storage';
@@ -70,6 +73,7 @@ import { targetOf, waitingText } from '../utils/notifications';
 import { dueLine, reminderAlertKey } from '../utils/reminders';
 import { matchesView, shortName, sortTasks, type SortKey, type View } from '../utils/taskFilters';
 import { teamTaskState } from '../utils/teamTasks';
+import type { TourNote } from '../utils/tourNotes';
 
 const MOBILE_QUERY = '(max-width: 860px)';
 const SMALL_KEY = 'tm.sidebarCollapsed'; // (named when the menu still went away completely)
@@ -412,6 +416,19 @@ export default function TasksPage({ user }: { user: User }) {
   const [savingAccount, setSavingAccount] = useState(false); // guest's "Save your account" window
   const isMobile = useMediaQuery(MOBILE_QUERY);
   useScrollLock(isMobile && sidebarOpen); // the page behind the phone menu doesn't scroll either
+  // Ticks every minute, so tasks turn overdue (and counts update) without a refresh.
+  const now = useNow();
+  // The tour: Tasky, the logo come alive, shows new people the buttons (hooks/useTour.ts).
+  const tour = useTour({
+    user,
+    mode,
+    ready: !loading && !offline && !onSettings && !chatPageOpen && !sidebarOpen && (mode === 'personal' || teams !== null),
+    page: location.pathname + view,
+    empty: loading ? null : allTasks.length === 0,
+    windowOpen: modalTask !== null || teamWindow !== null || newTeamOpen,
+    landing: flash !== null,
+    now,
+  });
   // Back (the phone's back button or gesture) closes the task's window or the phone menu, not the page under it.
   // (The window asks first if something typed in it isn't saved: then it may stay open.)
   const closeTaskWindow = useRef<(() => boolean) | null>(null);
@@ -420,7 +437,12 @@ export default function TasksPage({ user }: { user: User }) {
     setModalTask(null);
     return true;
   });
-  useBackCloses('menu', sidebarOpen, () => {
+  useBackCloses('tour', tour.run !== null && !tour.run.leaving, () => {
+    tour.leave('ended');
+    return true;
+  });
+  // (Opened for the tour, the menu is part of that: Back ends the tour.)
+  useBackCloses('menu', sidebarOpen && !tour.run, () => {
     setSidebarOpen(false);
     return true;
   });
@@ -539,9 +561,6 @@ export default function TasksPage({ user }: { user: User }) {
         break;
     }
   };
-
-  // Ticks every minute, so tasks turn overdue (and counts update) without a refresh.
-  const now = useNow();
 
   // Reminders that went off: the bell's unread 'reminder' notifications of the last day, for tasks still to do.
   // Each shows in a box in the corner until it's handled (closed, opened, snoozed, stopped, done: hidden at once,
@@ -703,6 +722,27 @@ export default function TasksPage({ user }: { user: User }) {
     currentTeam?.role === 'owner' && !membersPageMatch ? currentTeam.id : listPage === 'by-me' ? (ownedTeams[0]?.id ?? null) : null;
   const openGive = () => giveTeamId && setTeamWindow({ kind: 'give', teamId: giveTeamId });
 
+  // "Take the tour again" (at the bottom of the left bar for some days, and in Settings): from the page it starts on.
+  const tourAgain = (button: Element) => {
+    tour.call(button);
+    setSidebarOpen(false);
+    if (mode === 'personal') setView('all');
+    clearFilters();
+    const start = mode === 'personal' ? '/' : currentTeam && !membersPageMatch ? location.pathname : '/team';
+    if (location.pathname !== start || location.search) navigate(start, { replace: sidebarOpen });
+    window.scrollTo(0, 0);
+  };
+  // The lit button itself, pressed during the tour: it does what it does, and Tasky goes on after it.
+  const pressInTour = (press: TourNote['press']) => {
+    if (offline) return;
+    if (press === 'newTask') setModalTask('new');
+    else if (press === 'give') openGive();
+    else {
+      tour.leave('ended'); // (he comes back for the new team's own buttons)
+      setNewTeamOpen(true);
+    }
+  };
+
   // Delete, "Delete all" (the owner) and "Remove from my list" / "Clear all" (the member): gone at once, with Undo.
   const removeTeamTasks = (list: TeamTask[], text: string) => {
     oneNote();
@@ -782,7 +822,7 @@ export default function TasksPage({ user }: { user: User }) {
       const typing = el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable;
       // (The bell's list too: it lives in the sidebar, so it's looked for on the page.)
       const windowOpen =
-        modalTask || savingAccount || newTeamOpen || teamWindow || chatPageOpen || document.querySelector('.modal-overlay, .notif-panel, .reminder-popover, .add-all');
+        modalTask || savingAccount || newTeamOpen || teamWindow || chatPageOpen || tour.run || document.querySelector('.modal-overlay, .notif-panel, .reminder-popover, .add-all');
       if (!typing && !windowOpen && e.key.toLowerCase() === 'n' && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault();
         if (locked()) return;
@@ -792,7 +832,7 @@ export default function TasksPage({ user }: { user: User }) {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [mode, onSettings, giveTeamId, modalTask, savingAccount, newTeamOpen, teamWindow, chatPageOpen, offline]);
+  }, [mode, onSettings, giveTeamId, modalTask, savingAccount, newTeamOpen, teamWindow, chatPageOpen, tour.run, offline]);
 
   // Something just deleted (its Undo still showing) is deleted first, while you're still logged in: before logging out,
   // here or everywhere, and before deleting the account.
@@ -972,6 +1012,7 @@ export default function TasksPage({ user }: { user: User }) {
       // (Here and not on <main>: the sky behind the page and the left bar take the page's colours too.)
       data-page={dayPage ?? undefined}
       data-look={dayPage ? look : undefined}
+      data-tour={tour.run ? (tour.run.from ? 'button' : 'logo') : undefined} // (Tasky is out of it: it's empty meanwhile)
     >
       <Sidebar
         user={user}
@@ -994,6 +1035,7 @@ export default function TasksPage({ user }: { user: User }) {
         onTick={pressTick}
         onSignOut={handleSignOut}
         bell={notificationService ? <NotificationBell notes={notes} onPick={openNotification} settingsPath={settingsPath} waiting={waiting} mayClear={mayClearNotes} replace={sidebarOpen} small={onlyIcons} /> : undefined}
+        tour={tour.offered && !offline ? <TourAgain onPress={tourAgain} small={onlyIcons} /> : undefined}
       />
       {!isMobile && (
         <BoxEdge
@@ -1149,7 +1191,7 @@ export default function TasksPage({ user }: { user: User }) {
           )}
           {mode === 'team' && giveTeamId && !teamAway && (
             <button
-              className="btn btn-primary"
+              className="btn btn-primary team-give"
               onClick={openGive}
               title="Give a task (N)"
             >
@@ -1249,7 +1291,7 @@ export default function TasksPage({ user }: { user: User }) {
         )}
 
         {onSettings ? (
-          <SettingsPage user={user} teams={teams} onSaveAccount={() => setSavingAccount(true)} beforeLogOut={finishDeletes} onNameDraft={keepNameDraft} />
+          <SettingsPage user={user} teams={teams} onSaveAccount={() => setSavingAccount(true)} beforeLogOut={finishDeletes} onNameDraft={keepNameDraft} onTour={offline ? undefined : tourAgain} />
         ) : teamAway ? (
           <OfflineTeam />
         ) : mode === 'team' ? (
@@ -1674,6 +1716,21 @@ export default function TasksPage({ user }: { user: User }) {
           }}
           closeRef={closeNewTeam}
           onClose={() => setNewTeamOpen(false)}
+        />
+      )}
+      {tour.run && (
+        <Tour
+          run={tour.run}
+          phone={isMobile}
+          waiting={tour.waiting}
+          onMenu={setSidebarOpen}
+          onShown={tour.shown}
+          onLeave={tour.leave}
+          onPress={pressInTour}
+          onGone={() => {
+            tour.gone();
+            setSidebarOpen(false);
+          }}
         />
       )}
     </div>

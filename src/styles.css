@@ -10183,6 +10183,342 @@ button.notif-item:hover .notif-check {
   .main { transition: none; }
 }
 
+/* ───────── The tour: Tasky shows you the buttons (Tour.tsx, Tasky.tsx, TourAgain.tsx) ─────────
+   (Asked by the user 27 Dec 2026, picked from pictures the day after: "Tasky guides you".) The logo comes alive and hops
+   from button to button. Over the page lies a haze in the mode's colours, with a hole for the button he's at. */
+:root {
+  --tasky-1: #6457f0;
+  --tasky-2: #a24ce6;
+  --tasky-3: #e0488f;
+  --tour-haze: linear-gradient(135deg, rgb(67 52 196 / 0.5), rgb(122 60 200 / 0.42) 55%, rgb(209 68 140 / 0.36));
+  --tour-glow: rgb(162 76 230 / 0.5);
+}
+[data-mode='team'] {
+  --tasky-1: #0d9f97;
+  --tasky-2: #0b8fc0;
+  --tasky-3: #3d6ff2;
+  --tour-haze: linear-gradient(135deg, rgb(6 98 112 / 0.52), rgb(10 104 160 / 0.45) 55%, rgb(52 92 226 / 0.4));
+  --tour-glow: rgb(11 143 192 / 0.5);
+}
+[data-theme='dark'] {
+  --tour-haze: linear-gradient(135deg, rgb(24 15 84 / 0.74), rgb(52 20 104 / 0.68) 55%, rgb(96 24 74 / 0.62));
+  --tour-glow: rgb(178 98 246 / 0.6);
+}
+[data-theme='dark'][data-mode='team'] {
+  --tour-haze: linear-gradient(135deg, rgb(3 48 58 / 0.76), rgb(5 48 82 / 0.7) 55%, rgb(20 40 116 / 0.64));
+  --tour-glow: rgb(30 170 220 / 0.55);
+}
+.tour {
+  position: fixed;
+  inset: 0;
+  z-index: 54; /* over the phone menu (40), the note at the bottom (49) and windows (50) */
+  overflow: hidden;
+  /* (What a phone's notch and bar cover: Tour.tsx reads it.) */
+  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+  overscroll-behavior: contain;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+}
+/* A window is open (New task, from the lit button), or he's on his way home: the page can be used. */
+.tour:is(.waiting, .leaving) {
+  pointer-events: none;
+}
+.tour.waiting {
+  visibility: hidden;
+}
+
+/* The light on a button: the haze around it, and its ring. The next one comes as he hops, and this one goes. */
+.tour-light {
+  animation: tour-in 0.3s ease;
+  transition: opacity 0.25s ease;
+}
+.tour-light.out {
+  opacity: 0;
+}
+@keyframes tour-in {
+  from { opacity: 0; }
+}
+.tour-haze {
+  position: absolute;
+  inset: 0;
+  background: var(--tour-haze);
+}
+.tour-ring {
+  position: absolute;
+  box-shadow: 0 0 0 3px #ffffff, 0 0 0 6px var(--tasky-2), 0 0 26px 8px var(--tour-glow);
+}
+.tour-ring::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border: 2.5px solid #ffffff;
+  border-radius: inherit;
+  opacity: 0;
+  animation: tour-wave 1.9s ease-out 0.5s infinite;
+}
+@keyframes tour-wave {
+  0% { opacity: 0.75; transform: none; }
+  70%, 100% { opacity: 0; transform: scale(var(--wide), var(--high)); }
+}
+.tour-button {
+  position: absolute;
+  cursor: pointer;
+}
+
+/* Tasky. The boxes he's in: utils/taskyHop.ts moves them. */
+.tour-walk {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 50% 100%;
+  pointer-events: none;
+}
+.tour-walk > div,
+.tour-body {
+  width: 100%;
+  height: 100%;
+}
+.tour-body {
+  transform-origin: 50% 92%;
+}
+.tour-shade {
+  position: absolute;
+  inset: auto 14% -2.5% 14%;
+  height: 11%;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgb(24 8 70 / 0.42), transparent);
+}
+.tour-trail i {
+  position: absolute;
+  width: 5px;
+  height: 5px;
+  margin: -2.5px;
+  border-radius: 50%;
+  background: #ffffff;
+}
+.tasky-1 { stop-color: var(--tasky-1); }
+.tasky-2 { stop-color: var(--tasky-2); }
+.tasky-3 { stop-color: var(--tasky-3); }
+.tasky {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  transform-origin: 50% 92%;
+  animation: tasky-breathe 3s ease-in-out infinite;
+}
+@keyframes tasky-breathe {
+  50% { transform: scale(1.018, 0.978); }
+}
+.tasky :is(path, circle) {
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.tasky-legs,
+.tasky-hand path,
+.tasky-shine,
+.tasky-smile {
+  fill: none;
+  stroke-width: 6.5;
+}
+.tasky-legs { stroke: color-mix(in srgb, var(--tasky-1) 86%, #14082e); }
+.tasky-arm.left { --arm: color-mix(in srgb, var(--tasky-1) 88%, var(--tasky-2)); }
+.tasky-arm.right { --arm: color-mix(in srgb, var(--tasky-2) 45%, var(--tasky-3)); }
+.tasky-arm path { stroke: var(--arm); }
+.tasky-arm circle { fill: var(--arm); }
+.tasky-arm {
+  transition: transform 0.4s cubic-bezier(0.3, 1.5, 0.5, 1);
+}
+.tasky-shine {
+  stroke: #ffffff;
+  stroke-width: 5;
+  opacity: 0.45;
+}
+.tasky-smile { stroke: #ffffff; }
+.tasky-cheeks {
+  fill: #ff9ec4;
+  opacity: 0.55;
+}
+.tasky-look {
+  transition: transform 0.35s ease;
+}
+/* He opens his eyes, and blinks now and then. */
+.tasky-eyes {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: tasky-wake 0.42s cubic-bezier(0.3, 1.5, 0.5, 1) backwards, tasky-blink 4.4s 2.4s infinite;
+}
+@keyframes tasky-wake {
+  0%, 45% { transform: scaleY(0.06); }
+}
+@keyframes tasky-blink {
+  0%, 95%, 100% { transform: none; }
+  97.5% { transform: scaleY(0.08); }
+}
+/* There: he points at the button. */
+.tour.here .tasky-hand {
+  animation: tasky-point 0.62s ease-in-out 0.1s 3;
+}
+.tasky-arm:not(.pointing) .tasky-hand {
+  animation: none;
+}
+@keyframes tasky-point {
+  50% { transform: rotate(-13deg) scale(1.1); }
+}
+
+/* What he says. It opens out of its tail. */
+.tour-bubble {
+  position: absolute;
+  width: 312px;
+  max-width: calc(100% - 16px);
+  padding: 16px 18px 12px;
+  border-radius: 24px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 15px;
+  line-height: 1.48;
+  box-shadow: 0 0 0 2.5px var(--tasky-2), 0 20px 40px -12px rgb(40 16 100 / 0.5);
+  outline: none;
+  visibility: hidden;
+}
+.tour.phone .tour-bubble {
+  width: 290px;
+}
+.tour-bubble.here {
+  visibility: visible;
+  animation: tour-say 0.34s cubic-bezier(0.25, 1.35, 0.5, 1);
+}
+.tour-bubble.closing {
+  animation: tour-hush 0.12s ease-in forwards;
+}
+@keyframes tour-say {
+  from { opacity: 0; transform: scale(0.35); }
+  45% { opacity: 1; }
+}
+@keyframes tour-hush {
+  to { opacity: 0; transform: scale(0.7); }
+}
+.tour-hello {
+  display: block;
+  margin-bottom: 2px;
+}
+.tour-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 12px;
+}
+.tour-dots {
+  display: flex;
+  gap: 5px;
+  margin-right: auto;
+}
+.tour-dots i {
+  width: 7px;
+  height: 7px;
+  border-radius: 9px;
+  background: var(--tasky-2);
+  opacity: 0.28;
+}
+.tour-dots i.was { opacity: 0.6; }
+.tour-dots i.on {
+  width: 20px;
+  opacity: 1;
+}
+.tour-bubble .btn {
+  gap: 5px;
+  padding: 0 12px 0 14px;
+}
+.tour-bubble .tour-end {
+  padding: 0 8px;
+  color: var(--text-muted);
+}
+.tour-bubble .tour-end:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+/* The tail, drawn pointing up; its foot covers the bubble's line. */
+.tour-tail {
+  position: absolute;
+  width: 26px;
+  height: 18px;
+  margin: 0 -13px;
+  overflow: visible;
+}
+.tour-tail path {
+  fill: var(--surface);
+  stroke: var(--tasky-2);
+  stroke-width: 2.5;
+  stroke-linejoin: round;
+}
+.tour-tail.above { top: -17px; }
+.tour-tail.below {
+  bottom: -17px;
+  rotate: 180deg;
+}
+.tour-tail:is(.left, .right) { margin: -9px 0; }
+.tour-tail.left {
+  left: -21px;
+  rotate: -90deg;
+}
+.tour-tail.right {
+  right: -21px;
+  rotate: 90deg;
+}
+
+/* What he came out of is empty meanwhile: the logo, or "Take the tour again". */
+.logo-toggle .icon-default,
+.nav-tour .tasky-face {
+  transition: transform 0.35s cubic-bezier(0.3, 1.7, 0.5, 1), opacity 0.2s;
+}
+[data-tour='logo'] .logo-mark {
+  background: rgb(255 255 255 / 0.22);
+  box-shadow: none;
+}
+[data-tour='logo'] .logo-mark svg,
+[data-tour='button'] .nav-tour .tasky-face {
+  opacity: 0;
+  transform: scale(0.2);
+}
+/* "Take the tour again": over "Install app" and your name, at the bottom of the left bar. */
+.nav-tour {
+  flex-shrink: 0;
+  margin-top: auto;
+  margin-bottom: -12px;
+}
+.nav-tour .tasky-face,
+.settings-tour .tasky-face {
+  flex-shrink: 0;
+}
+.nav-tour .tasky-face {
+  margin: 0 -1px;
+}
+.nav-tour + .nav-install {
+  margin-top: -10px;
+}
+.nav-tour + .sidebar-footer {
+  margin-top: 0;
+}
+.settings-tour {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 14px;
+}
+.settings-tour .settings-text {
+  flex: 1;
+  min-width: 170px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tour *,
+  .tour *::after,
+  .logo-toggle .icon-default,
+  .nav-tour .tasky-face {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
 /* ── Dark mode: buttons you can see ──
    (Asked by the user 28 Dec 2026, looking at the phone: "in dark mode of phone buttons are not that visible".) Their boxes
    were almost as dark as what's behind them, with grey words and icons. Now a box is lighter and has a clear edge, and

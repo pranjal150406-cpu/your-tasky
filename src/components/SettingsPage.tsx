@@ -1,4 +1,4 @@
-import { ArrowRight, Bell, Check, KeyRound, Lock, LogOut, Mail, MonitorSmartphone, Moon, Palette, ShieldCheck, Sun, Trash2, UserRound, X } from 'lucide-react';
+import { ArrowRight, Bell, Check, Footprints, KeyRound, Lock, LogOut, Mail, MonitorSmartphone, Moon, Palette, ShieldCheck, Sun, Trash2, UserRound, X } from 'lucide-react';
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { Link, useLocation, useNavigationType } from 'react-router-dom';
 import { NAME_MAX } from '../constants';
@@ -20,8 +20,10 @@ import Avatar, { initials } from './Avatar';
 import ConfirmWindow from './ConfirmWindow';
 import FieldMessage from './FieldMessage';
 import GoogleIcon from './GoogleIcon';
+import { modeOf } from './ModeSwitch';
 import PasswordInput from './PasswordInput';
 import PasswordStrength from './PasswordStrength';
+import { TaskyFace } from './Tasky';
 
 const errorText = (err: unknown) => (err instanceof Error ? err.message : 'Something went wrong.');
 
@@ -35,13 +37,15 @@ interface Props {
   beforeLogOut: () => Promise<unknown>;
   /** The name typed but not saved yet (null: none), so the page can ask about it when you leave Settings. */
   onNameDraft: (name: string | null) => void;
+  /** "Take the tour" was pressed. (Not there without internet.) */
+  onTour?: (button: Element) => void;
 }
 
 /**
- * Settings: your profile, the look, notifications, chat privacy, your password, logging out everywhere, and deleting
- * the account.
+ * Settings: your profile, the look, the tour, notifications, chat privacy, your password, logging out everywhere, and
+ * deleting the account.
  */
-export default function SettingsPage({ user, teams, onSaveAccount, beforeLogOut, onNameDraft }: Props) {
+export default function SettingsPage({ user, teams, onSaveAccount, beforeLogOut, onNameDraft, onTour }: Props) {
   // It opens at its top: the page you came from may have been scrolled down (Settings review #6). Not when you come
   // back to it with Back or refresh it: then the browser puts it where it was.
   const how = useNavigationType();
@@ -59,6 +63,7 @@ export default function SettingsPage({ user, teams, onSaveAccount, beforeLogOut,
     <div className="team-home settings">
       <ProfileCard user={user} onNameDraft={onNameDraft} />
       <AppearanceCard />
+      {onTour && <TourCard onTour={onTour} />}
       {notificationService && <NotificationsCard userId={user.id} />}
       {chatPrivacyService && <PrivacyCard />}
       <PasswordCard user={user} onSaveAccount={onSaveAccount} />
@@ -377,6 +382,25 @@ function AppearanceCard() {
           ? `Follows your phone’s or computer’s own light/dark setting (${theme} right now), and changes with it.`
           : 'Match my device follows your phone’s or computer’s own light/dark setting. The round button at the top right switches too.'}
       </p>
+    </Card>
+  );
+}
+
+// ────────────────────────────────────────────────────────────────── Tour ────
+/** Tasky's tour, for good. (In the left bar, "Take the tour again" is only there for the first days.) */
+function TourCard({ onTour }: Required<Pick<Props, 'onTour'>>) {
+  const team = modeOf(useLocation().pathname) === 'team';
+  return (
+    <Card id="settings-tour" icon={<Footprints size={17} />} title="Tour">
+      <div className="settings-tour">
+        <TaskyFace size={44} />
+        <p className="settings-text">
+          {team ? 'Tasky shows you Team: how you give each other tasks, and where the chats are.' : 'Tasky shows you what the buttons are for, one after the other.'}
+        </p>
+        <button type="button" className="btn btn-ghost" onClick={(e) => onTour(e.currentTarget)}>
+          Take the tour
+        </button>
+      </div>
     </Card>
   );
 }

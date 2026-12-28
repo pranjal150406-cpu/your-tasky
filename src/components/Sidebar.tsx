@@ -73,9 +73,11 @@ interface Props {
   onSignOut: () => void;
   /** The notifications bell, next to "Your Tasky" (none without cloud accounts). */
   bell?: ReactNode;
+  /** "Take the tour again", for the first days. */
+  tour?: ReactNode;
 }
 
-export default function Sidebar({ user, mode, view, counts, teams, onNewTeam, teamCounts, open, small = false, onSelect, onClose, onTick, onSettings, settingsPath, onSignOut, bell }: Props) {
+export default function Sidebar({ user, mode, view, counts, teams, onNewTeam, teamCounts, open, small = false, onSelect, onClose, onTick, onSettings, settingsPath, onSignOut, bell, tour }: Props) {
   const { pathname, search } = useLocation();
   const menuRef = useRef<HTMLElement>(null);
   // The phone menu is a step in the history (Back closes it, see useBackCloses): a link from it takes that step's
@@ -209,6 +211,7 @@ export default function Sidebar({ user, mode, view, counts, teams, onNewTeam, te
           </section>
         )}
 
+        {tour}
         {/* Only where Your Tasky can be installed and isn't yet. */}
         <InstallAppButton onPress={onClose} small={small} />
 
