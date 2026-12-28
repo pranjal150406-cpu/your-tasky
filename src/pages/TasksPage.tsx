@@ -1,4 +1,7 @@
-import { ArrowUpDown, Check, ClipboardList, ListChecks, ListFilter, Menu, Plus, Search, Send, Trash2, UserRound, UsersRound, WifiOff, X } from 'lucide-react';
+import {
+  ArrowUpDown, Check, ClipboardList, Inbox, LayoutGrid, ListChecks, ListFilter, Menu, MessageCircle, Plus, Search, Send, Trash2, UserRound,
+  UsersRound, WifiOff, X, type LucideIcon,
+} from 'lucide-react';
 import { startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useMatch, useNavigate, useNavigationType, useSearchParams } from 'react-router-dom';
 import BigCard from '../components/BigCard';
@@ -57,6 +60,7 @@ import { useListMotion, type ListChange, type PrepareMove } from '../hooks/useLi
 import { useTasks } from '../hooks/useTasks';
 import { useTeamTasks } from '../hooks/useTeamTasks';
 import { useTeams } from '../hooks/useTeams';
+import { usePageSwipe } from '../hooks/usePageSwipe';
 import { usePhoneBack } from '../hooks/usePhoneBack';
 import { useTour } from '../hooks/useTour';
 import { useUndoDelete } from '../hooks/useUndoDelete';
@@ -427,8 +431,9 @@ export default function TasksPage({ user }: { user: User }) {
     if (isMobile && (before.view !== view || (before.path !== location.pathname && how !== 'POP'))) window.scrollTo(0, backTo.current);
     if (before.view !== view || how !== 'POP') backTo.current = 0;
   }, [location.pathname, view]); // (the rest is read as it is then)
-  // Phones: Back goes to the mode's first page and from there out of the app, never through the pages before (asked by
-  // the user 28 Dec 2026).
+  // Phones: Back goes to the mode's first page and from there out of the app, never through the pages before; and a
+  // finger from right to left goes to the next page of the left bar, from left to right the bar itself comes (both asked
+  // by the user 28 Dec 2026).
   const firstPage = mode === 'personal' ? '/' : '/team';
   const onFirstPage = !onSettings && (mode === 'personal' ? view === 'all' : location.pathname === '/team');
   const chatOver = Boolean(chatTaskId || dmId);
@@ -444,6 +449,18 @@ export default function TasksPage({ user }: { user: User }) {
       else navigate('/team', { replace: true });
     },
   });
+  // The pages in the order of the left bar.
+  const pages: { id: View | string; label: string; icon: LucideIcon }[] =
+    mode === 'personal'
+      ? VIEWS
+      : [
+          { id: '/team', label: 'Overview', icon: LayoutGrid },
+          ...(inTeams ? [{ id: '/team/to-me', label: 'Given to me', icon: Inbox }, { id: '/team/chats', label: 'Chats', icon: MessageCircle }] : []),
+          ...(ownedTeams.length ? [{ id: '/team/by-me', label: 'Tasks I gave', icon: Send }] : []),
+          ...(teams ?? []).map((t) => ({ id: `/team/${t.id}`, label: t.name, icon: UsersRound })),
+        ];
+  const pageAt = onSettings ? -1 : pages.findIndex((p) => p.id === (mode === 'personal' ? view : teamId ? `/team/${teamId}` : location.pathname));
+  const nextPage = isMobile && pageAt >= 0 && pages.length > 1 ? pages[(pageAt + 1) % pages.length] : null;
   // Ticks every minute, so tasks turn overdue (and counts update) without a refresh.
   const now = useNow();
   // The tour: Tasky, the logo come alive, shows new people the buttons (hooks/useTour.ts).
@@ -456,6 +473,19 @@ export default function TasksPage({ user }: { user: User }) {
     windowOpen: modalTask !== null || teamWindow !== null || newTeamOpen,
     landing: flash !== null,
     now,
+  });
+  const shell = useRef<HTMLDivElement>(null);
+  usePageSwipe(shell, {
+    on: isMobile && !tour.run,
+    next:
+      nextPage &&
+      (() => {
+        if (mode === 'personal') setView(nextPage.id as View);
+        else navigate(nextPage.id, { replace: !onFirstPage });
+      }),
+    menuOpen: sidebarOpen,
+    openMenu: () => setSidebarOpen(true),
+    closeMenu: () => setSidebarOpen(false),
   });
   // Back (the phone's back button or gesture) closes the task's window or the phone menu, not the page under it.
   // (The window asks first if something typed in it isn't saved: then it may stay open.)
@@ -1066,6 +1096,7 @@ export default function TasksPage({ user }: { user: User }) {
 
   return (
     <div
+      ref={shell}
       className={`app-shell ${onlyIcons ? 'menu-small' : ''} ${menuSliding ? 'menu-sliding' : ''} ${offline ? 'offline' : ''} ${offline && !teamAway ? 'has-offline-bar' : ''}`}
       // (Here and not on <main>: the sky behind the page and the left bar take the page's colours too.)
       data-page={dayPage ?? undefined}
@@ -1134,6 +1165,13 @@ export default function TasksPage({ user }: { user: User }) {
         ) : (
           <OfflineBar short={`No internet · Tasks saved ${pastWhen(savedAt)}`}>No internet · You see your tasks from {pastWhen(savedAt)}</OfflineBar>
         ))}
+
+      {nextPage && (
+        <div className="next-page" data-page={mode === 'personal' && nextPage.id !== 'all' ? nextPage.id : undefined} aria-hidden="true">
+          <nextPage.icon size={24} />
+          <span>{nextPage.label}</span>
+        </div>
+      )}
 
       {/* Light/dark button in the top-right corner, like on the log-in page. It sits outside <main>
           on purpose: <main> is a size container, which would pin it to the content column instead. */}

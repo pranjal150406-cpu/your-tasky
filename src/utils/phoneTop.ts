@@ -86,7 +86,8 @@ function colouredTop(card: HTMLElement, bar: HTMLElement, y0: number, edge: numb
   const [pic, name, line, more, side, ring] = ['.day-pic', 'h1', '.day-words p:not(.day-more)', '.day-more', '.day-week, .day-oldest', '.day-ring'].map(find);
   if (!pic || !name) return null;
   const h = card.offsetHeight;
-  const left = quarter(card.getBoundingClientRect().left);
+  const aside = parseFloat(getComputedStyle(card.closest('.main')!).translate) || 0; // (a finger is pushing the page: usePageSwipe)
+  const left = quarter(card.getBoundingClientRect().left - aside);
   const width = document.documentElement.clientWidth;
 
   const from = y0 - edge - BAR; // its upper edge is at the bar's lower edge …
