@@ -2370,6 +2370,14 @@ kbd {
 .app-shell[data-look='cards'] :is(.menu-btn, .page-theme):focus-visible {
   outline-color: var(--day-on);
 }
+.app-shell[data-look='cards'] .bulk-delete:focus-visible {
+  outline-color: var(--text); /* (it stands lower, where the sky is pale already: white got lost there) */
+}
+/* (The light/dark button has a see-through box while you point at it, and on a phone still after the tap: on the sky it
+   was gone. So here the box stays solid: white, or in dark mode dark glass.) */
+.app-shell[data-look='cards'] .page-theme:hover {
+  background: var(--btn-face, var(--surface));
+}
 .app-shell[data-look='cards'] .menu-btn .bell-dot {
   box-shadow: 0 0 0 2px var(--sky-a);
 }
@@ -3160,6 +3168,9 @@ kbd {
 .big-card .check:hover {
   border-color: currentColor;
   background: color-mix(in srgb, currentColor 24%, transparent);
+}
+.big-card .check:focus-visible {
+  outline-color: var(--ink); /* (the app's violet got lost on the cards) */
 }
 .big-card .check svg {
   width: 21px;
