@@ -6364,11 +6364,24 @@ kbd {
   /* Soft dots behind the messages. */
   background: radial-gradient(color-mix(in srgb, var(--accent) 26%, transparent) 1.3px, transparent 1.5px) 0 0 / 20px 20px var(--chat-bg);
 }
+/* Who said what, at a glance (picked by the user 28 Dec 2026, "1 · Line"): yours in the header's green to blue, the other
+   person's white with a green edge, a deleted one plain grey, and the days as words on a line. */
 .chat-pane {
   --chat-bg: #dcecf1;
+  --chat-mine-from: #078280;
+  --chat-mine-to: #2563d9;
+  --chat-edge: #12a594;
+  --chat-gone: #c3d6de;
+  --chat-gone-text: #2f4d59;
+  --chat-day: #0b5f73;
+  --chat-day-line: color-mix(in srgb, #0b7f8f 42%, transparent);
 }
 [data-theme='dark'] .chat-pane {
   --chat-bg: var(--surface-2);
+  --chat-gone: #38505d;
+  --chat-gone-text: #d3e3ea;
+  --chat-day: #8fdbe2;
+  --chat-day-line: color-mix(in srgb, #5cc9d4 40%, transparent);
 }
 .chat-older {
   align-self: center;
@@ -6404,17 +6417,23 @@ kbd {
   margin-bottom: 6px;
   color: var(--text-subtle);
 }
-/* "Today", "Yesterday", "15 Dec": where a new day starts. */
+/* "Today", "Yesterday", "15 Dec": where a new day starts. On a line across the chat, so it isn't taken for a message. */
 .chat-day {
-  align-self: center;
-  margin: 12px 0 4px;
-  padding: 2px 10px;
-  border-radius: 999px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  color: var(--text-muted);
-  font-size: 11px;
-  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 18px 0 8px;
+  color: var(--chat-day);
+  font-size: 12.5px;
+  font-weight: 700;
+}
+.chat-day::before,
+.chat-day::after {
+  content: '';
+  flex: 1;
+  height: 1.5px;
+  border-radius: 2px;
+  background: var(--chat-day-line);
 }
 /* A task chat's status line, under the header: where the task stands, when it's due, and the next step. */
 .chat-status {
@@ -6433,15 +6452,20 @@ kbd {
   gap: 8px;
   margin-left: auto;
 }
-/* "2 new messages": over the first one you hadn't read. */
+/* "2 new messages": over the first one you hadn't read. A filled label on its line (a day's is only words). */
 .chat-new-line {
   display: flex;
   align-items: center;
   gap: 10px;
   margin: 14px 0 4px;
-  color: var(--accent-hover);
   font-size: 12px;
   font-weight: 700;
+}
+.chat-new-line > span {
+  padding: 3px 12px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-contrast);
 }
 .chat-new-line::before,
 .chat-new-line::after {
@@ -6507,13 +6531,16 @@ kbd {
   overflow-wrap: anywhere;
 }
 .chat-msg.theirs .chat-bubble {
+  border-left: 4px solid var(--chat-edge);
   border-bottom-left-radius: 6px;
+  box-shadow: 0 5px 12px -8px rgba(12, 60, 80, 0.55);
 }
 .chat-msg.mine .chat-bubble {
-  background: var(--accent);
+  background: linear-gradient(135deg, var(--chat-mine-from), var(--chat-mine-to)) border-box;
   border-color: transparent;
-  color: var(--accent-contrast);
   border-bottom-right-radius: 6px;
+  box-shadow: 0 6px 14px -8px #1f5bc8;
+  color: #ffffff;
 }
 .chat-text {
   flex: 1 1 auto;
@@ -6568,8 +6595,9 @@ kbd {
   color: var(--red-text);
 }
 .chat-msg.failed .chat-bubble {
-  background: var(--red-soft);
+  background: color-mix(in srgb, var(--red) 12%, var(--surface));
   border-color: color-mix(in srgb, var(--red) 40%, transparent);
+  box-shadow: none;
   color: var(--text);
 }
 .chat-failed {
@@ -6719,7 +6747,7 @@ kbd {
   70% { transform: translateY(-2px) rotate(-4deg); }
 }
 /* A 🙂 and a ⋯ beside a message when you point at it (phones: press and hold the message), its menu
-   (Copy text, Edit, Select, Delete), and a deleted message (a dashed outline, no colour). */
+   (Copy text, Edit, Select, Delete), and a deleted message (plain grey). */
 .chat-msg.has-tools,
 .chat-msg.has-tools .chat-bubble {
   position: relative;
@@ -6818,10 +6846,13 @@ kbd {
   background: var(--red-soft);
 }
 .chat-msg .chat-bubble.chat-deleted {
-  background: transparent;
-  border: 1px dashed var(--border-strong);
-  color: var(--text-subtle);
+  background: var(--chat-gone);
+  border: 1px solid transparent;
+  color: var(--chat-gone-text);
   box-shadow: none;
+}
+.chat-deleted .chat-time {
+  opacity: 0.85;
 }
 .chat-deleted .chat-text {
   display: inline-flex;
@@ -6944,16 +6975,15 @@ kbd {
   font-size: 12px;
   font-weight: 700;
 }
-/* By the time: "edited", and on yours ✓ sent or ✓✓ seen. Seen ticks are blue at full strength: a deep blue on
-   dark mode's light bubbles, a light one on light mode's darker bubbles. */
+/* By the time: "edited", and on yours ✓ sent or ✓✓ seen. Seen ticks are light blue at full strength. */
 .chat-pane {
-  --chat-seen: #8fe3ff;
-}
-[data-theme='dark'] .chat-pane {
-  --chat-seen: #1238a8;
+  --chat-seen: #a5ebff;
 }
 .chat-time {
   gap: 3px;
+}
+.chat-msg.mine .chat-time {
+  opacity: 0.85;
 }
 .chat-edited {
   font-style: italic;
@@ -6964,11 +6994,11 @@ kbd {
 .chat-ticks.seen {
   color: var(--chat-seen);
 }
-.chat-time:has(> .chat-ticks.seen) {
+.chat-msg.mine .chat-time:has(> .chat-ticks.seen) {
   opacity: 1;
 }
 .chat-time:has(> .chat-ticks.seen) > :not(.chat-ticks) {
-  opacity: 0.7;
+  opacity: 0.85;
 }
 /* "typing…": three dots on their side that bounce one after another. */
 .chat-msg.chat-typing {
@@ -7681,9 +7711,6 @@ button.chat-file:hover {
 .chat-msg.mine button.chat-file:hover {
   background: rgba(255, 255, 255, 0.26);
   box-shadow: none;
-}
-[data-theme='dark'] .chat-msg.mine .chat-file {
-  background: rgba(0, 0, 0, 0.14);
 }
 .chat-msg.mine .chat-file .file-icon {
   background: rgba(255, 255, 255, 0.92);
@@ -11131,11 +11158,19 @@ button.notif-item:hover .notif-check {
 .sk-chat .chat-bubble {
   box-shadow: none;
 }
+.sk-chat .theirs .chat-bubble {
+  border-left-color: color-mix(in srgb, var(--chat-edge) 45%, var(--chat-bg));
+}
 .sk-chat .mine .chat-bubble {
-  background: color-mix(in srgb, var(--accent) 48%, var(--chat-bg));
+  background: linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--chat-mine-from) 48%, var(--chat-bg)),
+      color-mix(in srgb, var(--chat-mine-to) 48%, var(--chat-bg))
+    )
+    border-box;
 }
 .sk-chat .mine .sk-bar {
-  --sk: color-mix(in srgb, var(--accent-contrast) 55%, transparent);
+  --sk: rgba(255, 255, 255, 0.55);
 }
 .sk-pane .chat-compose {
   pointer-events: none;
