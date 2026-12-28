@@ -45,6 +45,9 @@ import TourAgain from '../components/TourAgain';
 import { STATUSES, STATUS_LABELS } from '../constants';
 import { useAuth } from '../context/AuthContext';
 import { useDmChats } from '../hooks/useDmChats';
+import { useKeptChats } from '../hooks/useKeptChats';
+import { useReadLater } from '../hooks/useReadLater';
+import { useWaitingMessages } from '../hooks/useWaitingMessages';
 import type { CardFlash } from '../hooks/useFlashCard';
 import { useInternet } from '../hooks/useInternet';
 import { useMediaQuery } from '../hooks/useMediaQuery';
@@ -70,6 +73,7 @@ import { addFiles } from '../services/fileUploads';
 import { checkInternet, hasInternet, UnreachableError } from '../services/internet';
 import { keepMenuSmall, MENU, MENU_WIDTH, menuWasSmall, PHONE, savedLook, savedSort, savedView } from '../services/lastPage';
 import { loadWaiting, mayLogOut } from '../services/waiting';
+import { dropMessage } from '../services/waitingMessages';
 import { notificationService } from '../services/notifications';
 import { closePopUps, onPopUpPressed, popUpsComeByPush, pushService } from '../services/push';
 import { reminderService } from '../services/reminders';
@@ -172,7 +176,7 @@ export default function TasksPage({ user }: { user: User }) {
   );
   // No internet (asked by the user 27 and 28 Dec 2026): Personal shows the tasks kept on this device, and what you change
   // waits there to be sent (useTasks). What does need internet (reminders, the bell) says so in the note at the bottom
-  // instead (`locked`). Team needs internet: see `teamAway`.
+  // instead (`locked`). In Team only the chats are there without it: see `teamAway`.
   const offline = !useInternet();
   const [lockedNote, setLockedNote] = useState<{ text: string; n: number } | null>(null); // (n: pressed again, its time starts again)
   const say = (text: string) => setLockedNote((l) => ({ text, n: (l?.n ?? 0) + 1 }));
@@ -198,8 +202,8 @@ export default function TasksPage({ user }: { user: User }) {
     () => (deleting.hidden.size ? allTasks.filter((t) => !deleting.hidden.has(t.id)) : allTasks),
     [allTasks, deleting.hidden],
   );
-  const { teams, before: teamsBefore, error: teamsError, setError: setTeamsError, reload: reloadTeams } = useTeams(user.id);
-  const inTeams = Boolean(teams?.length);
+  const { teams, onlyKept: teamsKept, before: teamsBefore, error: teamsError, setError: setTeamsError, reload: reloadTeams } = useTeams(user.id);
+  const inTeams = Boolean(teams?.length) && !teamsKept; // (the lists below load once the server has said so)
   const noTeams = teams?.length === 0; // (then nothing of Team is loaded at all: no tasks, no chats)
   // In a team? Then tell your teammates you're online while the app is open (the green dot).
   useAnnounceOnline(user.id, inTeams);
@@ -222,7 +226,8 @@ export default function TasksPage({ user }: { user: User }) {
 
   // Team tasks: the ones you gave and the ones given to you, from all your teams (kept up to date live).
   const {
-    tasks: allTeamTasks,
+    tasks: loadedTasks,
+    onlyKept: tasksKept,
     error: teamTasksError,
     setError: setTeamTasksError,
     give,
@@ -232,6 +237,23 @@ export default function TasksPage({ user }: { user: User }) {
     hideDone: hideDoneTeamTasks,
     reload: reloadTeamTasks,
   } = useTeamTasks(user.id, inTeams);
+  // Personal chats (step 6): yours, with how many new messages (live while you're in a team).
+  const {
+    chats: loadedDms,
+    onlyKept: dmsKept,
+    error: dmError,
+    reload: reloadDms,
+    wasDeleted: dmWasDeleted,
+    markDeleted: markDmDeleted,
+  } = useDmChats(user.id, inTeams);
+  // The chats are there without internet too (asked by the user 28 Dec 2026): these lists are then the ones kept on this
+  // device, and so are the messages of the newest chats. What you write waits here until it's sent.
+  const chatTaskId = mode === 'team' && !onSettings ? searchParams.get('chat') : null;
+  const dmId = mode === 'team' && !onSettings && !chatTaskId ? searchParams.get('dm') : null;
+  const chatLists = useMemo(() => (noTeams ? { tasks: null, dms: null } : { tasks: loadedTasks, dms: loadedDms }), [noTeams, loadedTasks, loadedDms]);
+  const { tasks: allTeamTasks, dms: dmChats } = useReadLater(user.id, chatLists, !tasksKept && !dmsKept, chatTaskId ?? dmId, reloadTeamTasks, reloadDms);
+  useKeptChats(user.id, tasksKept ? null : allTeamTasks, dmsKept ? null : dmChats, chatTaskId ?? dmId);
+  const written = useWaitingMessages(user.id);
   const teamError = (err: unknown) => setTeamTasksError(err instanceof Error ? err.message : 'Something went wrong.');
   const reportTeam = (p: Promise<unknown>) => p.catch(teamError);
   // Team tasks deleted here go at once too, with "Deleted … · Undo" (Team pages review #5), instead of asking first.
@@ -267,30 +289,22 @@ export default function TasksPage({ user }: { user: User }) {
     await Promise.all([reloadTeams(), reloadTeamTasks()]);
   };
 
-  // Personal chats (step 6): yours, with how many new messages (live while you're in a team).
-  const {
-    chats: dmChats,
-    error: dmError,
-    reload: reloadDms,
-    wasDeleted: dmWasDeleted,
-    markDeleted: markDmDeleted,
-  } = useDmChats(user.id, inTeams);
   const [dmNotice, setDmNotice] = useState('');
   // Deletes in them, with Undo. `dmChats` still has a chat that's waiting to be deleted; `chatDeletes.chats` doesn't.
   const chatDeletes = useChatDeletes(dmChats, reloadDms, markDmDeleted);
 
   // The chat page: open while the web address has ?chat=<task id> or ?dm=<chat id> (Team mode), so the browser's
   // Back button (and Android's back gesture) closes it, and a refresh keeps it open; and on the Chats page.
-  const chatTaskId = mode === 'team' && !onSettings ? searchParams.get('chat') : null;
   const chatTask = chatTaskId ? (teamTasks?.find((t) => t.id === chatTaskId) ?? null) : null;
-  const dmId = mode === 'team' && !onSettings && !chatTaskId ? searchParams.get('dm') : null;
   const dmChat = dmId ? (dmChats?.find((c) => c.id === dmId) ?? null) : null;
-  // Team with no internet: two islands take the page's place (components/OfflineTeam.tsx). Not of a chat that's open:
-  // you can go on reading, and what you're writing in it stays.
-  const teamAway = offline && mode === 'team' && !onSettings && !chatTask && !dmChat;
+  // Team with no internet: two islands take the page's place (components/OfflineTeam.tsx). Not of the chats, if they're on
+  // this device: you can read them, and write.
+  const chatsHere = Boolean(teamTasks || dmChats);
+  const teamAway = offline && mode === 'team' && !onSettings && !chatTask && !dmChat && !(chatsPage && chatsHere);
   // A chat's own link opened, or the page loaded again with a chat open: the chat is still on its way. The chat page is
   // open already then, with shapes of a chat in it (on a phone it showed the list first, or the page behind it).
-  const chatComing = !noTeams && (chatTaskId ? !teamTasks && !teamTasksError : Boolean(dmId && !dmChat && !dmError));
+  const chatComing =
+    !noTeams && !offline && (chatTaskId ? !chatTask && (!teamTasks || tasksKept) && !teamTasksError : Boolean(dmId && !dmChat && !dmError));
   const chatPageOpen = Boolean(chatTask || dmChat || ((chatsPage || chatComing) && !teamAway));
   const openChatParam = (param: 'chat' | 'dm', id: string) => {
     // From the list on the chat page: swap chats in place, so Back still goes straight back to the tasks.
@@ -340,18 +354,18 @@ export default function TasksPage({ user }: { user: User }) {
 
   // The open task was deleted (by the owner, on another device) or you left the team: close its window or chat.
   useEffect(() => {
-    if ((teamWindow?.kind === 'task' || teamWindow?.kind === 'view') && teamTasks && !windowTask) {
+    if ((teamWindow?.kind === 'task' || teamWindow?.kind === 'view') && teamTasks && !tasksKept && !windowTask) {
       setTeamWindow(null);
       setTeamTasksError('That task isn’t there any more: it was deleted, or you’re no longer in its team.');
     }
-  }, [teamWindow, teamTasks, windowTask, setTeamTasksError]);
+  }, [teamWindow, teamTasks, tasksKept, windowTask, setTeamTasksError]);
   useEffect(() => {
-    if (!chatTaskId || !teamTasks || chatTask) return;
+    if (!chatTaskId || !teamTasks || tasksKept || chatTask) return; // (only the server's own list can say that it's gone)
     setSearchParams({}, { replace: true });
     if (!deletedHere.current.has(chatTaskId)) {
       setTeamTasksError('That task isn’t there any more: it was deleted, or you’re no longer in its team.');
     }
-  }, [chatTaskId, chatTask, teamTasks, setSearchParams, setTeamTasksError]);
+  }, [chatTaskId, chatTask, teamTasks, tasksKept, setSearchParams, setTeamTasksError]);
   // A personal chat that isn't in your list (it isn't yours, or the list is older than it): load the list again
   // once, and wait for it; if it's still not there, back to the Chats page, saying so.
   const [dmRecheck, setDmRecheck] = useState<{ id: string; done: boolean } | null>(null);
@@ -361,7 +375,7 @@ export default function TasksPage({ user }: { user: User }) {
       return;
     }
     if (dmChat) return setDmNotice(''); // one opened (also by Back, or from the bell): an old note goes
-    if (!dmChats) return;
+    if (!dmChats || dmsKept || offline) return; // (the server says it once you're back online)
     if (dmWasDeleted(dmId)) {
       // You deleted it (on another device, or an old link to it): back to the Chats page, nothing to say.
       navigate('/team/chats', { replace: true });
@@ -375,7 +389,7 @@ export default function TasksPage({ user }: { user: User }) {
     if (!dmRecheck.done) return; // still loading
     setDmNotice('That chat isn’t open to you.');
     navigate('/team/chats', { replace: true });
-  }, [dmId, dmChats, dmChat, dmRecheck, reloadDms, navigate, dmWasDeleted]);
+  }, [dmId, dmChats, dmsKept, offline, dmChat, dmRecheck, reloadDms, navigate, dmWasDeleted]);
   // Once a chat is marked read, load the tasks (or the chats) again, so its number goes (also without live updates).
   const onChatRead = () => void reloadTeamTasks();
   const onDmRead = () => void reloadDms();
@@ -455,7 +469,7 @@ export default function TasksPage({ user }: { user: User }) {
       ? VIEWS
       : [
           { id: '/team', label: 'Overview', icon: LayoutGrid },
-          ...(inTeams ? [{ id: '/team/to-me', label: 'Given to me', icon: Inbox }, { id: '/team/chats', label: 'Chats', icon: MessageCircle }] : []),
+          ...(teams?.length ? [{ id: '/team/to-me', label: 'Given to me', icon: Inbox }, { id: '/team/chats', label: 'Chats', icon: MessageCircle }] : []),
           ...(ownedTeams.length ? [{ id: '/team/by-me', label: 'Tasks I gave', icon: Send }] : []),
           ...(teams ?? []).map((t) => ({ id: `/team/${t.id}`, label: t.name, icon: UsersRound })),
         ];
@@ -989,6 +1003,31 @@ export default function TasksPage({ user }: { user: User }) {
     if (!passes(added.task)) clearFilters();
     pointAt(added.task.id);
   };
+  // What you wrote in a chat without internet has been sent, or the server didn't take it. (In that chat you see it yourself.)
+  const [writtenSeen, setWrittenSeen] = useState({ sent: 0, refused: 0 });
+  const openName = chatTask ? `task ${chatTask.id}` : dmChat ? `dm ${dmChat.id}` : null;
+  const refusedIn = written.refused && `${written.refused.message.kind} ${written.refused.message.chat}`;
+  useEffect(() => {
+    if (openName && written.sent) setWrittenSeen((s) => ({ ...s, sent: written.sent!.n }));
+  }, [written.sent]); // (as it is then)
+  useEffect(() => {
+    if (openName && openName === refusedIn) setWrittenSeen((s) => ({ ...s, refused: written.refused!.n }));
+  }, [written.refused, openName]);
+  const refusedNote = (): ToastNote | null => {
+    if (!written.refused || written.refused.n === writtenSeen.refused) return null;
+    const { message, n } = written.refused;
+    const { kind, chat, key, body, failed } = message;
+    const there = kind === 'dm' ? dmChats?.some((c) => c.id === chat) : teamTasks?.some((t) => t.id === chat);
+    const seen = () => {
+      setWrittenSeen((s) => ({ ...s, refused: n }));
+      if (!there) dropMessage(user.id, key); // (its chat is gone: nobody could find it again)
+    };
+    const show = () => {
+      seen();
+      navigate(kind === 'dm' ? `/team/chats?dm=${chat}` : `/team/chats?chat=${chat}`, { state: { chatOpened: true } satisfies ChatState });
+    };
+    return { key: `refused-${n}`, text: `“${shortName(body)}” wasn’t sent. ${failed}`, action: there ? 'Show' : 'OK', onAction: there ? show : seen, time: 2 * ADDED_MS, onTimeUp: seen };
+  };
   const undoDelete = useCallback(() => {
     moveCards({ kind: 'restore' });
     undo();
@@ -1013,17 +1052,21 @@ export default function TasksPage({ user }: { user: User }) {
       ? { key: `offline-${lockedNote.n}`, text: lockedNote.text, action: 'OK', onAction: () => setLockedNote(null), time: ADDED_MS, onTimeUp: () => setLockedNote(null), near: '.notif-panel' }
       : added
       ? { key: `added-${added.n}`, text: added.text, action: 'Show', onAction: showAdded, time: ADDED_MS, onTimeUp: () => setAdded(null) }
-      : sent && sent.n !== sentSeen
+      : refusedNote() ??
+        (sent && sent.n !== sentSeen
       ? { key: `sent-${sent.n}`, text: `Back online: ${sent.count} change${sent.count === 1 ? '' : 's'} sent`, action: 'OK', onAction: () => setSentSeen(sent.n), time: ADDED_MS, onTimeUp: () => setSentSeen(sent.n) }
+      : written.sent && written.sent.n !== writtenSeen.sent
+      ? { key: `written-${written.sent.n}`, text: `Back online: ${written.sent.count} message${written.sent.count === 1 ? '' : 's'} sent`, action: 'OK', onAction: () => setWrittenSeen((s) => ({ ...s, sent: written.sent!.n })), time: ADDED_MS, onTimeUp: () => setWrittenSeen((s) => ({ ...s, sent: written.sent!.n })) }
       : old && mode === 'personal' && !onSettings
       ? { key: 'old', text: `From ${agoOrWhen(old.at)}${old.coming ? ' · updating…' : ''}` }
-      : null;
+      : null);
 
   // No internet, and this device has never had your tasks.
   const nothingHere = offline && savedAt === null && !allTasks.length;
   // Opened with no internet: there's no copy of the reminders, and "none" would be wrong, so nothing is said about them.
   const remindersKnown = Boolean(reminderService) && !(offline && !reminders.list);
   const changesText = `${waitingChanges} change${waitingChanges === 1 ? '' : 's'}`;
+  const messagesText = `${written.waiting} message${written.waiting === 1 ? '' : 's'}`;
   const currentView = VIEWS.find((v) => v.id === view)!;
   const activeCount = tasks.filter((t) => t.status !== 'done').length;
   const firstName = user.name.split(' ')[0];
@@ -1152,7 +1195,9 @@ export default function TasksPage({ user }: { user: User }) {
 
       {offline &&
         !teamAway &&
-        (chatPageOpen ? (
+        (chatPageOpen && written.waiting > 0 ? (
+          <OfflineBar short={`No internet · ${messagesText} waiting`}>No internet · {messagesText} waiting, sent when you’re back online</OfflineBar>
+        ) : chatPageOpen ? (
           <OfflineBar short="No internet · New messages come later">No internet · New messages come when you’re back online</OfflineBar>
         ) : onSettings ? (
           <OfflineBar short="No internet · Changes can’t be saved">No internet · Changes here can’t be saved now</OfflineBar>
@@ -1389,7 +1434,7 @@ export default function TasksPage({ user }: { user: User }) {
         {onSettings ? (
           <SettingsPage user={user} teams={teams} onSaveAccount={() => setSavingAccount(true)} beforeLogOut={finishDeletes} beforeLogOutEverywhere={beforeLogOutEverywhere} onNameDraft={keepNameDraft} onTour={offline ? undefined : tourAgain} />
         ) : teamAway ? (
-          <OfflineTeam />
+          <OfflineTeam chats={chatsHere} />
         ) : mode === 'team' ? (
           !teamService ? (
             <div className="empty">
@@ -1748,6 +1793,7 @@ export default function TasksPage({ user }: { user: User }) {
                   : teamTasks) ?? []
           }
           tasksLoading={!noTeams && !teamTasks && !teamTasksError}
+          notInList={written.rows}
           where={
             listPage === 'to-me'
               ? 'Given to me'
@@ -1763,6 +1809,7 @@ export default function TasksPage({ user }: { user: User }) {
           user={user}
           onPickTask={openChat}
           onPickDm={(c) => openDm(c.id)}
+          mayStartDm={() => !locked('Starting a new chat')}
           onStartDm={chatWith}
           ownedTeams={ownedTeams}
           onCloseChat={closeChat}

@@ -281,6 +281,7 @@ let channel: RealtimeChannel | null = null;
 let channelUser: string | null = null;
 let users = 0;
 let joinedBefore = false;
+let failedBefore = false;
 let joinedAt = 0;
 let retries = 0;
 let closeTimer: ReturnType<typeof setTimeout> | undefined;
@@ -350,15 +351,18 @@ function connect(userId: string) {
   ch.subscribe((status, err) => {
     if (channel !== ch) return;
     if (status === REALTIME_SUBSCRIBE_STATES.SUBSCRIBED) {
-      // Back after a break (lost connection, closed channel): changes may have been missed, so load again.
-      if (joinedBefore) {
+      // Back after a break (lost connection, closed channel), or there at last (the app was opened without internet):
+      // changes may have been missed, so load again.
+      if (joinedBefore || failedBefore) {
         tellListeners();
         listeners.forEach((l) => l.onResync?.());
       }
       joinedBefore = true;
+      failedBefore = false;
       joinedAt = Date.now();
       return;
     }
+    failedBefore = true;
     if (status === REALTIME_SUBSCRIBE_STATES.CHANNEL_ERROR && /unauthori[sz]ed|permission/i.test(err?.message ?? '')) {
       // Supabase said no: the rules aren't in the database yet. Retrying won't help (the next page load tries again);
       // the page still loads the tasks again whenever you come back to it.
@@ -388,6 +392,7 @@ function stop() {
   channel = null;
   channelUser = null;
   joinedBefore = false;
+  failedBefore = false;
   retries = 0;
   if (ch) {
     const done: Promise<unknown> = supabase!.removeChannel(ch).finally(() => {

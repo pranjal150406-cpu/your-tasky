@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { UnreachableError } from '../services/internet';
+import { UnreachableError, whyNotLoaded } from '../services/internet';
 import { read, write } from '../services/storage';
 import { teamService } from '../services/teams';
 import type { Team, TeamInvite, TeamMember } from '../types';
+import { useKept } from './useKept';
 import { useSteady } from './useShapes';
 
 const message = (err: unknown, fallback: string) => (err instanceof Error ? err.message : fallback);
@@ -22,7 +23,8 @@ const teamsBefore = (userId: string): TeamsBefore | null => read<TeamsBefore | n
  * The teams you're in. Loads when the app opens, in Personal mode too (in the background), because
  * being in a team is what makes the app tell your teammates you're online. Loads again whenever you
  * come back to the tab, so a team you were added to or removed from shows up.
- * `teams` is null until the first load finishes (one that got no answer doesn't count: "no teams" would be wrong).
+ * `teams` is null until the first load finishes (one that got no answer doesn't count: "no teams" would be wrong). With no
+ * internet it's the list kept on this device (`onlyKept`).
  */
 export function useTeams(userId: string) {
   const [before] = useState(() => teamsBefore(userId));
@@ -40,8 +42,9 @@ export function useTeams(userId: string) {
       setError('');
       write(BEFORE_KEY + userId, { n: list.length, owns: list.some((t) => t.role === 'owner') } satisfies TeamsBefore);
     } catch (err) {
+      const why = await whyNotLoaded(err, 'Couldn’t load your teams.');
       if (id !== latest.current) return;
-      setError(message(err, 'Couldn’t load your teams.'));
+      setError(why);
       setTeams((prev) => prev ?? (err instanceof UnreachableError ? null : []));
     }
   }, [userId]);
@@ -54,7 +57,8 @@ export function useTeams(userId: string) {
     return () => document.removeEventListener('visibilitychange', onVisible);
   }, [reload]);
 
-  return { teams, before, error, setError, reload };
+  const { list, onlyKept } = useKept(userId, 'teams', teams);
+  return { teams: list, onlyKept, before, error, setError, reload };
 }
 
 /** One team's people, plus its invite link when you're the owner. Refreshes when you come back to the tab. */

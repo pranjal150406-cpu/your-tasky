@@ -207,8 +207,8 @@ function cloudDms(client: Client) {
     },
 
     /** Sends a message; resolves to it as saved (the database trims spaces at the start and end). */
-    async send(chatId: string, body: string): Promise<{ id: string; body: string; createdAt: string }> {
-      const { data, error } = await client.rpc('send_dm', { chat: chatId, message: body });
+    async send(chatId: string, body: string, signal: AbortSignal): Promise<{ id: string; body: string; createdAt: string }> {
+      const { data, error } = await client.rpc('send_dm', { chat: chatId, message: body }).abortSignal(signal);
       if (error) fail(error, client);
       const row = (data as { id: string; body: string; created_at: string }[] | null)?.[0];
       if (!row) throw new Error('The message wasn’t saved. Try again.');

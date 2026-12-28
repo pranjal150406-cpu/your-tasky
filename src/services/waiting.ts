@@ -6,10 +6,11 @@
 // changed are sent, so a new name from your phone and a new date from your laptop both stay; for the same field, the
 // change that arrives last wins. A task deleted on another device stays deleted.
 import type { Task, TaskInput } from '../types';
-import { answerOrOffline, hasInternet, UnreachableError } from './internet';
+import { answerOrOffline, hasInternet, mayStillSend, UnreachableError } from './internet';
 import { newId, read, remove, write } from './storage';
-import { loginIsFresh, savedLogin, supabase } from './supabase';
+import { supabase } from './supabase';
 import { TaskGoneError, taskService } from './tasks';
+import { sendMessages, waitingMessages } from './waitingMessages';
 
 export interface Waiting {
   /** The task's id (a new task has its id from the start, so sending it twice can't make two). */
@@ -31,6 +32,8 @@ export interface Waiting {
 }
 
 const KEY = 'waiting.';
+/** Logging out waits this long at most for messages that are on their way. */
+const MESSAGES_MS = 10_000;
 const listeners = new Set<() => void>();
 
 export function loadWaiting(userId: string): Waiting[] {
@@ -167,13 +170,6 @@ function arrived(userId: string, sent: Waiting): void {
 
 const short = (title: string) => (title.length > 40 ? `${title.slice(0, 39).trimEnd()}…` : title);
 
-/** Still the same person's login, and one the server takes: without it, it would answer as to a stranger. */
-async function mayStillSend(userId: string): Promise<boolean> {
-  if (!hasInternet() || savedLogin()?.user.id !== userId) return false;
-  if (loginIsFresh()) return true;
-  return answerOrOffline(supabase!.auth.getSession()).then(({ data }) => Boolean(data.session), () => false);
-}
-
 async function sendAll(userId: string, onSent: (id: string, task: Task | null) => void): Promise<SendResult> {
   const result: SendResult = { sent: 0, problems: [] };
   const had = new Set<string>(); // (each once: one the server doesn't take is tried again next time)
@@ -223,11 +219,26 @@ export async function sendWaiting(userId: string, onSent: (id: string, task: Tas
   return navigator.locks.request(`tm.${KEY}${userId}`, { ifAvailable: !queue }, (lock) => (lock ? sendAll(userId, onSent) : null));
 }
 
-/** Before logging out, which takes them off this device: sends them, or asks. False: stay logged in. */
+/**
+ * Before logging out, which takes them off this device, and the messages that wait in your chats too: sends them, or asks.
+ * False: stay logged in.
+ */
 export async function mayLogOut(userId: string): Promise<boolean> {
-  if (hasInternet()) await sendWaiting(userId, () => undefined, true).catch(() => null);
+  const messages = () => waitingMessages(userId).filter((m) => !m.failed).length;
+  if (hasInternet()) {
+    await Promise.all([
+      sendWaiting(userId, () => undefined, true).catch(() => null),
+      messages() ? Promise.race([sendMessages(userId), new Promise((late) => setTimeout(late, MESSAGES_MS))]) : null,
+    ]);
+  }
   const n = loadWaiting(userId).length;
-  if (!n) return true;
-  const what = n === 1 ? 'A change you made hasn’t' : `${n} changes you made haven’t`;
-  return window.confirm(`${what} been sent yet. If you log out now, ${n === 1 ? 'it’s' : 'they’re'} lost. Log out anyway?\n\nTip: press Cancel, and log out once you’re back online.`);
+  const m = messages();
+  if (!n && !m) return true;
+  const what = [n === 1 ? 'a change you made' : n > 1 ? `${n} changes you made` : '', m === 1 ? 'a message you wrote' : m > 1 ? `${m} messages you wrote` : '']
+    .filter(Boolean)
+    .join(' and ');
+  const one = n + m === 1;
+  return window.confirm(
+    `${what[0].toUpperCase()}${what.slice(1)} ${one ? 'hasn’t' : 'haven’t'} been sent yet. If you log out now, ${one ? 'it’s' : 'they’re'} lost. Log out anyway?\n\nTip: press Cancel, and log out once you’re back online.`,
+  );
 }

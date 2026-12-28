@@ -1,5 +1,6 @@
 import { CalendarClock, Check, Play, Send, Undo2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
+import { useInternet } from '../hooks/useInternet';
 import { useNow } from '../hooks/useNow';
 import { useOnline } from '../hooks/usePresence';
 import { useTaskChat } from '../hooks/useTaskChat';
@@ -72,8 +73,13 @@ export default function TaskChat({ task, user, onClose, backLabel = 'Back to the
   const state = teamTaskState(task, now);
   const badge = stateLabel(state, task, isOwner ? 'owner' : 'member');
   const [stepError, setStepError] = useState('');
+  const offline = !useInternet();
+  const [stepAway, setStepAway] = useState(false); // (pressed without internet)
+  if (stepAway && !offline) setStepAway(false);
   const step = (status: TaskStatus) => {
     setStepError('');
+    setStepAway(offline);
+    if (offline) return;
     onStatus(status).catch((err: unknown) => setStepError(err instanceof Error ? err.message : 'That didn’t work. Try again.'));
   };
   const bar = (
@@ -164,7 +170,7 @@ export default function TaskChat({ task, user, onClose, backLabel = 'Back to the
         panel: (close) => <TaskFiles task={task} user={user} onClose={close} />,
       }}
       bar={bar}
-      notice={stepError}
+      notice={stepAway ? 'You’re offline. The task’s next step needs internet.' : stepError}
       closedNote={closedNote}
       filesAsButton
       // The same rules as in Files: the owner any file, the member their own until the task is Done.

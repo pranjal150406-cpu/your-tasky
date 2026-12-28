@@ -54,8 +54,9 @@ function Friend({ x, y, colour }: { x: number; y: number; colour: string }) {
  * offline" (picked by the user 27 Dec 2026, from pictures and a film). In dark mode it's night. The browser moves it all
  * by itself, the page has nothing to do; with less motion set on the device, everything stands still and the plane is in
  * the middle. The page's heading says that you're offline too: for a moment in each round the plane is out of sight.
+ * `chats`: they're on this device, so the way to them is here (asked by the user 28 Dec 2026).
  */
-export default function OfflineTeam() {
+export default function OfflineTeam({ chats }: { chats: boolean }) {
   return (
     <section className="offline-team">
       <div className="isles" aria-hidden="true">
@@ -108,8 +109,20 @@ export default function OfflineTeam() {
       </div>
       <div className="offline-team-words">
         <h2>Your team is across the water</h2>
-        <p>Tasks, chats and members need the internet. You’ll be back together as soon as you’re online.</p>
-        <Link to="/" className="btn btn-primary">Go to my Personal tasks</Link>
+        {chats ? (
+          <>
+            <p>But your chats are here. Read them, and write: your messages are sent as soon as you’re back online. Tasks and members need the internet.</p>
+            <div className="offline-team-ways">
+              <Link to="/team/chats" className="btn btn-primary">Open my chats</Link>
+              <Link to="/" className="btn btn-ghost">Go to my Personal tasks</Link>
+            </div>
+          </>
+        ) : (
+          <>
+            <p>Tasks, chats and members need the internet. You’ll be back together as soon as you’re online.</p>
+            <Link to="/" className="btn btn-primary">Go to my Personal tasks</Link>
+          </>
+        )}
       </div>
     </section>
   );

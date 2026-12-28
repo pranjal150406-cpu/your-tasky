@@ -6375,6 +6375,17 @@ kbd {
   margin-bottom: 6px;
   background: var(--surface);
 }
+/* (In its place without internet.) */
+.chat-older-away {
+  align-self: center;
+  margin: 0 0 6px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text-muted);
+  font-size: 12px;
+  text-align: center;
+}
 .chat-empty {
   margin: auto;
   display: flex;
@@ -6524,6 +6535,37 @@ kbd {
 }
 .chat-msg.sending .chat-bubble {
   opacity: 0.6;
+}
+/* It waits for the internet (services/waitingMessages.ts): as easy to read as the others, with a clock where the ticks come.
+   The × beside it takes it back. */
+.chat-msg.held {
+  position: relative;
+}
+.chat-held-drop {
+  position: absolute;
+  top: 50%;
+  right: calc(100% + 7px);
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text-muted);
+  box-shadow: var(--shadow-sm);
+  transform: translateY(-50%);
+  cursor: pointer;
+}
+.chat-held-drop::after {
+  content: ''; /* a finger needs more room than it looks like */
+  position: absolute;
+  inset: -4px -9px;
+}
+.chat-held-drop:hover {
+  background: var(--surface-hover);
+  color: var(--red-text);
 }
 .chat-msg.failed .chat-bubble {
   background: var(--red-soft);
@@ -8896,6 +8938,9 @@ button.notif-item:hover .notif-check {
 .chat-row-newest svg {
   flex-shrink: 0;
 }
+.chat-row-failed {
+  color: var(--red-text);
+}
 .chat-row-who {
   flex-shrink: 0;
 }
@@ -10153,6 +10198,12 @@ button.notif-item:hover .notif-check {
   color: var(--text-muted);
   font-size: 14px;
   line-height: 1.5;
+}
+.offline-team-ways {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
 }
 @media (prefers-reduced-motion: reduce) {
   .offline-bar,

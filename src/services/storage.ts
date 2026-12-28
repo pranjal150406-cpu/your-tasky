@@ -11,8 +11,33 @@ export function read<T>(key: string, fallback: T): T {
   }
 }
 
+/** Lets something less important go when there's no room left (services/savedChats.ts: a chat). False: there's nothing. */
+let makeRoom = (_key: string): boolean => false;
+export function whenFull(free: (key: string) => boolean): void {
+  makeRoom = free;
+}
+
+/** Throws if there's no room for it, or the browser's storage is off. */
 export function write<T>(key: string, value: T): void {
-  localStorage.setItem(PREFIX + key, JSON.stringify(value));
+  const text = JSON.stringify(value);
+  for (;;) {
+    try {
+      localStorage.setItem(PREFIX + key, text);
+      return;
+    } catch (err) {
+      if (!makeRoom(PREFIX + key)) throw err;
+    }
+  }
+}
+
+/** False instead. */
+export function writeIfRoom<T>(key: string, value: T): boolean {
+  try {
+    write(key, value);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function remove(key: string): void {

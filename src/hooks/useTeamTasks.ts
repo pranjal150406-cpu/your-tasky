@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { dropUploads, onUploadDone } from '../services/fileUploads';
-import { UnreachableError } from '../services/internet';
+import { UnreachableError, whyNotLoaded } from '../services/internet';
 import { taskFileService } from '../services/taskFiles';
 import { teamTaskService, watchTeamTasks, type TeamTaskChanges } from '../services/teamTasks';
 import type { TaskInput, TeamTask } from '../types';
+import { useKept } from './useKept';
 import { useSteady } from './useShapes';
 
 /** Changes that come in quick succession (e.g. several tasks given at once) are loaded together. */
@@ -33,7 +34,8 @@ async function sweepDropped() {
  * Loads while you're in at least one team (`enabled`), in Personal mode too, so the counts in the sidebar
  * are ready when you switch. Stays up to date by itself: the database says when something changed
  * (live updates), and it loads again whenever you come back to the tab.
- * `tasks` is null until the first load finishes (one that got no answer doesn't count).
+ * `tasks` is null until the first load finishes (one that got no answer doesn't count). With no internet it's the list
+ * kept on this device, for the chats (`onlyKept`).
  */
 export function useTeamTasks(userId: string, enabled: boolean) {
   const [tasks, setTasks] = useState<TeamTask[] | null>(null);
@@ -55,8 +57,9 @@ export function useTeamTasks(userId: string, enabled: boolean) {
         void sweepDropped();
       }
     } catch (err) {
+      const why = await whyNotLoaded(err, 'Couldn’t load the team tasks.');
       if (id !== latest.current) return;
-      setError(err instanceof Error ? err.message : 'Couldn’t load the team tasks.');
+      setError(why);
       setTasks((prev) => prev ?? (err instanceof UnreachableError ? null : []));
     }
   }, []);
@@ -180,5 +183,6 @@ export function useTeamTasks(userId: string, enabled: boolean) {
     [reload],
   );
 
-  return { tasks: useSteady(tasks), error, setError, reload, give, update, remove, dropDone, hideDone };
+  const { list, onlyKept } = useKept(userId, 'tasks', tasks);
+  return { tasks: useSteady(list), onlyKept, error, setError, reload, give, update, remove, dropDone, hideDone };
 }

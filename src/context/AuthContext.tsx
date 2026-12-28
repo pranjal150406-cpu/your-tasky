@@ -3,8 +3,10 @@ import { authService, savedUser } from '../services/auth';
 import { forgetDrafts } from '../services/drafts';
 import { openedChatsOf } from '../services/openedChats';
 import { dropDeviceHere, forgetDeviceOnLogOut } from '../services/push';
+import { forgetSavedChats } from '../services/savedChats';
 import { forgetSavedTasks } from '../services/savedTasks';
 import { forgetWaiting } from '../services/waiting';
+import { forgetWaitingMessages } from '../services/waitingMessages';
 import type { User } from '../types';
 
 interface AuthContextValue {
@@ -100,16 +102,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  // Nobody is logged in here (any more): the copy of the tasks that's on this device goes, and so do changes that still waited
-  // to be sent. Here, and not with each way of logging out below, as it also happens from another tab, or from another device.
+  // Nobody is logged in here (any more): the copies of the tasks and the chats that are on this device go, and so do changes
+  // and messages that still waited to be sent. Here, and not with each way of logging out below, as it also happens from
+  // another tab, or from another device.
   useEffect(() => {
     if (loading || user) return;
     forgetSavedTasks();
     forgetWaiting();
+    forgetSavedChats();
+    forgetWaitingMessages();
   }, [loading, user]);
-  // The chats opened before are theirs alone.
+  // The chats are theirs alone: someone else logged in here doesn't find them.
   const userId = user?.id ?? null;
-  useEffect(() => openedChatsOf(userId), [userId]);
+  useEffect(() => {
+    openedChatsOf(userId);
+    if (!userId) return;
+    forgetSavedChats(userId);
+    forgetWaitingMessages(userId);
+  }, [userId]);
 
   const value = useMemo<AuthContextValue>(
     () => ({

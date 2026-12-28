@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { dmService } from '../services/dmChat';
-import { UnreachableError } from '../services/internet';
+import { UnreachableError, whyNotLoaded } from '../services/internet';
 import { forgetOpened } from '../services/openedChats';
 import { watchDms } from '../services/teamTasks';
 import type { DmChat } from '../types';
+import { useKept } from './useKept';
 import { useSteady } from './useShapes';
 
 /** Messages that come in quick succession are loaded together. */
@@ -13,7 +14,8 @@ const RELOAD_DELAY_MS = 250;
  * Your personal chats, newest message first, with how many messages you haven't read in each. Loads while you're
  * in at least one team (`enabled`), in Personal mode too, so the numbers in the sidebar are ready. Stays up to
  * date by itself (a new message, read on another device, files) and loads again when you come back to the tab.
- * `chats` is null until the first load finishes (one that got no answer doesn't count).
+ * `chats` is null until the first load finishes (one that got no answer doesn't count). With no internet it's the list
+ * kept on this device (`onlyKept`).
  */
 export function useDmChats(userId: string, enabled: boolean) {
   const [chats, setChats] = useState<DmChat[] | null>(null);
@@ -36,8 +38,9 @@ export function useDmChats(userId: string, enabled: boolean) {
       setChats(list);
       setError('');
     } catch (err) {
+      const why = await whyNotLoaded(err, 'Couldn’t load your chats.');
       if (id !== latest.current) return;
-      setError(err instanceof Error ? err.message : 'Couldn’t load your chats.');
+      setError(why);
       setChats((prev) => prev ?? (err instanceof UnreachableError ? null : []));
     }
   }, []);
@@ -71,5 +74,6 @@ export function useDmChats(userId: string, enabled: boolean) {
   /** You deleted this chat (here: markDeleted, or on another device). */
   const wasDeleted = useCallback((id: string) => deleted.current.has(id), []);
 
-  return { chats: useSteady(chats), error, reload, wasDeleted, markDeleted };
+  const { list, onlyKept } = useKept(userId, 'dms', chats);
+  return { chats: useSteady(list), onlyKept, error, reload, wasDeleted, markDeleted };
 }

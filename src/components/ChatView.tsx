@@ -7,6 +7,7 @@ import {
   CheckSquare,
   ChevronRight,
   Clock,
+  CloudOff,
   Copy,
   Ellipsis,
   EyeOff,
@@ -37,6 +38,7 @@ import {
 } from 'react';
 import ConfirmWindow from './ConfirmWindow';
 import { FILES_STEP, useBackCloses } from '../hooks/useBackCloses';
+import { useInternet } from '../hooks/useInternet';
 import { useLeaving } from '../hooks/useLeaving';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import { chatHeight, scrollToEnd, useMessageMotion } from '../hooks/useMessageMotion';
@@ -73,6 +75,7 @@ const AROUND_PX = 120;
 const OLDER_NEAR_PX = 240;
 /** How long "Copied" stays. */
 const SAID_MS = 2000;
+const SAID_LONG_MS = 3500;
 /** How long the Files panel takes to slide out: `.chat-files-panel` in styles.css (0.28s), and a moment to be sure. */
 const FILES_SLIDE_MS = 300;
 
@@ -211,9 +214,17 @@ export default function ChatView<M extends ChatLine>({
 }: Props<M>) {
   useScrollLock(); // the page under the chat doesn't scroll
   const { pending, loadingOlder, more, error, loadOlder, send, retry, discard } = chat;
+  // Without internet you can read the chat and write in it (that waits: services/waitingMessages.ts). What does need internet
+  // says so instead.
+  const offline = !useInternet();
+  const needsInternet = (what: string) => {
+    if (offline) say(`You’re offline. ${what} needs internet.`, SAID_LONG_MS);
+    return offline;
+  };
+  const attach = (list: File[]) => needsInternet('Sending a file') || onAttach(list);
   const loading = !useSteady(chat.loading ? null : true); // (the messages' shapes don't go after a blink)
   // A chat you know is there at once. If something newer in it takes more than a second to come, its header says so.
-  const updating = useSlow(!loading && !chat.upToDate && !error);
+  const updating = useSlow(!loading && !chat.upToDate && !error && !offline);
   // A file that was deleted leaves nothing behind (asked by the user 26 Dec 2026).
   const messages = useMemo(() => chat.messages.filter((m) => !m.file || (m.file.id && m.file.path)), [chat.messages]);
   const canDelete = Boolean(onDeleteMessage);
@@ -327,7 +338,7 @@ export default function ChatView<M extends ChatLine>({
   }, [drawnFrom]);
   const firstShown = useRef<string | null>(null); // the oldest message on screen
   const touch = useMediaQuery('(hover: none) and (pointer: coarse)');
-  const drop = useFileDrop(canAttach, onAttach);
+  const drop = useFileDrop(canAttach, attach);
   // A message's ⋯ menu (or its emoji bar, kind 'react'): which message, and where it opens (up: the menu above the
   // message when there isn't room under it; the emoji bar above it when there's room there).
   const [menu, setMenu] = useState<{ id: string; kind: 'menu' | 'react'; up: boolean } | null>(null);
@@ -341,11 +352,11 @@ export default function ChatView<M extends ChatLine>({
   const stash = useRef('');
   const writable = !closedNote;
   // A word that goes by itself, over the message box: "Copied".
-  const [said, setSaid] = useState<{ text: string; n: number } | null>(null);
-  const say = (text: string) => setSaid((prev) => ({ text, n: (prev?.n ?? 0) + 1 }));
+  const [said, setSaid] = useState<{ text: string; n: number; ms: number } | null>(null);
+  const say = (text: string, ms = SAID_MS) => setSaid((prev) => ({ text, n: (prev?.n ?? 0) + 1, ms }));
   useEffect(() => {
     if (!said) return;
-    const t = setTimeout(() => setSaid(null), SAID_MS);
+    const t = setTimeout(() => setSaid(null), said.ms);
     return () => clearTimeout(t);
   }, [said]);
 
@@ -523,7 +534,7 @@ export default function ChatView<M extends ChatLine>({
     if (atBottom.current) setNewBelow(false);
     if (keepFromBottom.current !== null) keepFromBottom.current = chatHeight(el) - el.scrollTop; // still scrolling while they load
     // Near the top: the earlier messages come by themselves. (After an error, only with the button.)
-    else if (more && !drawnFrom && !loadingOlder && !error && el.scrollTop < OLDER_NEAR_PX) showOlder();
+    else if (more && !offline && !drawnFrom && !loadingOlder && !error && el.scrollTop < OLDER_NEAR_PX) showOlder();
   }
 
   function toBottom() {
@@ -540,7 +551,7 @@ export default function ChatView<M extends ChatLine>({
     e.preventDefault();
     if (editing) say('Finish editing first, then paste the file.');
     else if (!canAttach) say('Files can’t be added here any more.');
-    else onAttach(pasted.map(nameForPasted));
+    else attach(pasted.map(nameForPasted));
   }
 
   function submit() {
@@ -558,6 +569,7 @@ export default function ChatView<M extends ChatLine>({
   /** ⋯ → Edit: the message's text goes into the box (what you were writing comes back after). */
   function startEdit(m: M) {
     setMenu(null);
+    if (needsInternet('Editing a message')) return;
     if (!editing) stash.current = draft;
     setEditing({ id: m.id, original: m.body });
     setDraft(m.body);
@@ -610,7 +622,10 @@ export default function ChatView<M extends ChatLine>({
   function pickReaction(m: M, emoji: string) {
     setMenu(null);
     menuFrom.current?.focus();
-    void chat.react(m, emoji);
+    react(m, emoji);
+  }
+  function react(m: M, emoji: string) {
+    if (!needsInternet('A reaction')) void chat.react(m, emoji);
   }
 
   // A menu or the emoji bar: its first button gets the cursor when it opens (only then: the same function each time).
@@ -686,7 +701,7 @@ export default function ChatView<M extends ChatLine>({
   /** "Delete for me" or (your own) "Delete for everyone": at once, with Undo at the bottom (useChatDeletes). */
   function remove(m: M, forEveryone: boolean) {
     setMenu(null);
-    onDeleteMessage?.(m, forEveryone);
+    if (!needsInternet('Deleting a message')) onDeleteMessage?.(m, forEveryone);
   }
 
   async function copy(m: M) {
@@ -784,6 +799,7 @@ export default function ChatView<M extends ChatLine>({
     const deleteLabel = deletable.length > 1 ? `Delete ${deletable.length} files` : 'Delete file';
     const askDelete = () => {
       setMenu(null);
+      if (needsInternet('Deleting a file')) return;
       setDeletingFiles({ files: deletable, from: mine ? '' : m.senderName });
     };
     const time = (
@@ -871,7 +887,7 @@ export default function ChatView<M extends ChatLine>({
                     aria-disabled={!tools.react || undefined}
                     aria-label={`${REACTION_NAMES[r.emoji] ?? r.emoji}, ${r.users.length}: ${said}`}
                     title={said}
-                    onClick={() => tools.react && void chat.react(m, r.emoji)}
+                    onClick={() => tools.react && react(m, r.emoji)}
                   >
                     <span aria-hidden="true">{r.emoji}</span>
                     <span className="chat-reaction-count" aria-hidden="true">
@@ -932,7 +948,7 @@ export default function ChatView<M extends ChatLine>({
                     className="danger"
                     onClick={() => {
                       setMenu(null);
-                      setAsking(together);
+                      if (!needsInternet('Deleting a message')) setAsking(together);
                     }}
                   >
                     <Trash2 size={15} /> Delete
@@ -1010,7 +1026,7 @@ export default function ChatView<M extends ChatLine>({
           <button
             type="button"
             className="icon-btn danger chat-delete-btn"
-            onClick={onDeleteChat}
+            onClick={() => needsInternet('Deleting a chat') || onDeleteChat()}
             aria-label="Delete chat"
             title="Delete this chat (only for you)"
           >
@@ -1047,13 +1063,23 @@ export default function ChatView<M extends ChatLine>({
         <div className="chat-body" ref={bodyRef} onScroll={onScroll} aria-live="polite" aria-busy={loading}>
           {!loading && (
             <>
-              {more && !drawnFrom && (
+              {more && !drawnFrom && offline && <p className="chat-older-away">Earlier messages come once you’re back online</p>}
+              {more && !drawnFrom && !offline && (
                 <button type="button" className="btn btn-ghost btn-sm chat-older" onClick={showOlder} disabled={loadingOlder}>
                   {loadingOlder ? <span className="btn-spinner" /> : null}
                   Show earlier messages
                 </button>
               )}
-              {!messages.length && !more && !pending.length && !uploads.length && !error && (
+              {chat.missing && (
+                <div className="chat-empty">
+                  <CloudOff size={30} strokeWidth={1.5} />
+                  <p>These messages aren’t on this device yet.</p>
+                  <p className="muted">
+                    They come once you’re back online.{!closedNote && ` You can write to ${firstName(otherName)} already: it’s sent then.`}
+                  </p>
+                </div>
+              )}
+              {!messages.length && !more && !pending.length && !uploads.length && !error && !chat.missing && (
                 <div className="chat-empty">
                   <MessageCircle size={30} strokeWidth={1.5} />
                   <p>No messages yet.</p>
@@ -1067,13 +1093,20 @@ export default function ChatView<M extends ChatLine>({
                 </div>
               )}
               {pending.map((p, i) => (
-                <div key={p.key} className={`chat-msg mine ${i > 0 || afterMine ? 'run' : ''} ${p.failed ? 'failed' : 'sending'}`}>
+                <div key={p.key} className={`chat-msg mine ${i > 0 || afterMine ? 'run' : ''} ${p.failed ? 'failed' : p.held ? 'held' : 'sending'}`}>
                   <div className="chat-bubble">
-                    <span className="chat-text">{p.body}</span>
-                    <span className="chat-time" title={p.failed ? 'Not sent' : 'Sending…'}>
+                    <span className="chat-text">{p.held ? withLinks(p.body) : p.body}</span>
+                    <span className="chat-time" title={p.failed ? 'Not sent' : p.held ? 'Goes as soon as you’re back online' : 'Sending…'}>
+                      {p.held && !p.failed && <time dateTime={p.at}>{timeOf(p.at)}</time>}
                       {p.failed ? '!' : <Clock size={11} />}
                     </span>
                   </div>
+                  {/* It waits for the internet: you can still take it back (not once it was sent, and only the answer is missing). */}
+                  {p.held && !p.failed && !p.tried && offline && (
+                    <button type="button" className="chat-held-drop" onClick={() => discard(p.key)} aria-label={`Don’t send “${p.body}”`} title="Don’t send it">
+                      <X size={14} />
+                    </button>
+                  )}
                   {p.failed && (
                     <div className="chat-failed" role="alert">
                       <span>Not sent. {p.failed}</span>
@@ -1175,7 +1208,7 @@ export default function ChatView<M extends ChatLine>({
               />
               <span>Select all</span>
             </label>
-            <button type="button" className="btn btn-danger btn-sm" onClick={() => setAsking(picked)} disabled={!picked.length}>
+            <button type="button" className="btn btn-danger btn-sm" onClick={() => needsInternet('Deleting messages') || setAsking(picked)} disabled={!picked.length}>
               <Trash2 size={14} />
               <span>Delete{picked.length ? ` ${picked.length}` : ''}</span>
             </button>
@@ -1229,7 +1262,7 @@ export default function ChatView<M extends ChatLine>({
                   <button
                     type="button"
                     className="icon-btn chat-attach"
-                    onClick={() => fileInputRef.current?.click()}
+                    onClick={() => needsInternet('Sending a file') || fileInputRef.current?.click()}
                     aria-label="Add files"
                     title={`Add files: ${FILE_TYPES_TEXT}, up to 10 MB each`}
                   >
@@ -1244,7 +1277,7 @@ export default function ChatView<M extends ChatLine>({
                     onChange={(e) => {
                       const list = Array.from(e.target.files ?? []);
                       e.target.value = '';
-                      if (list.length) onAttach(list);
+                      if (list.length) attach(list);
                     }}
                   />
                 </>

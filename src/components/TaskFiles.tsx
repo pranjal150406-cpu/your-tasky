@@ -1,6 +1,7 @@
 import { Download, Link2, ListChecks, Paperclip, RotateCw, Trash2, X } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type DragEvent, type ReactNode, type RefObject } from 'react';
 import { useBackCloses } from '../hooks/useBackCloses';
+import { useInternet } from '../hooks/useInternet';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import { useDmFiles, useTaskFiles, useUploads } from '../hooks/useTaskFiles';
 import { addFiles, cancelUpload, dmTarget, retryUpload, type Upload } from '../services/fileUploads';
@@ -198,14 +199,21 @@ function FilesPanel<F extends StoredFile>({ id, userId, list, expected, uploads,
     return () => window.removeEventListener('keydown', onKey, true);
   }, [asking, picking]);
   const touch = useMediaQuery(TOUCH);
-  const add = (picked: File[]) => {
-    setError('');
-    onAdd(picked);
+  const offline = !useInternet();
+  /** Says so instead, without internet. */
+  const needsInternet = (what: string) => {
+    setError(offline ? `You’re offline. ${what} needs internet.` : '');
+    return offline;
   };
+  const pick = () => needsInternet('Adding a file') || inputRef.current?.click();
+  const add = (picked: File[]) => needsInternet('Adding a file') || onAdd(picked);
   const drop = useFileDrop(canAdd, add);
+  /** They haven't been loaded yet: shapes, or without internet why there are none. */
+  const notHere = (n: number) =>
+    offline ? <p className="task-files-empty">These files aren’t on this device. They come once you’re back online.</p> : !error && <FilesSkeleton n={n} />;
 
   function ask(which: F[]) {
-    setError('');
+    if (needsInternet('Deleting a file')) return;
     gone.current.clear();
     setAsking(which);
   }
@@ -368,7 +376,7 @@ function FilesPanel<F extends StoredFile>({ id, userId, list, expected, uploads,
                     <button
                       type="button"
                       className="btn btn-ghost btn-sm"
-                      onClick={() => inputRef.current?.click()}
+                      onClick={pick}
                       disabled={full}
                       title={full ? fullTitle : `${FILE_TYPES_TEXT}, up to 10 MB each`}
                     >
@@ -380,7 +388,7 @@ function FilesPanel<F extends StoredFile>({ id, userId, list, expected, uploads,
                 )}
               </div>
               {files === null && expected > 0 ? (
-                <FilesSkeleton n={Math.min(Math.ceil(expected / groups.length), 3)} />
+                notHere(Math.min(Math.ceil(expected / groups.length), 3))
               ) : mine.length || coming.length || links.length ? (
                 <ul className="file-list">
                   {mine.map((f) => (picking?.part === g.title ? pickRow(f, g.title) : row(f)))}
@@ -428,7 +436,7 @@ function FilesPanel<F extends StoredFile>({ id, userId, list, expected, uploads,
             <button
               type="button"
               className="btn btn-ghost btn-sm"
-              onClick={() => inputRef.current?.click()}
+              onClick={pick}
               disabled={full}
               title={full ? fullTitle : `${FILE_TYPES_TEXT}, up to 10 MB each`}
             >
@@ -446,7 +454,7 @@ function FilesPanel<F extends StoredFile>({ id, userId, list, expected, uploads,
       </div>
 
       {files === null && expected > 0 ? (
-        <FilesSkeleton n={Math.min(expected, 5)} />
+        notHere(Math.min(expected, 5))
       ) : count || uploads.length ? (
         <ul className="file-list">
           {files?.map((f) => (picking ? pickRow(f, '') : row(f)))}

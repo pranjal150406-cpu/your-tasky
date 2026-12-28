@@ -1,7 +1,8 @@
 // Whether the app can reach its server. The browser's own answer (navigator.onLine) only says that there's a network, not
 // that it leads anywhere (a café's Wi-Fi before you've pressed OK on its page, a phone in a lift), so this really asks.
 // With no internet, Personal shows the tasks kept on this device (services/savedTasks.ts), and what you change waits there
-// to be sent (services/waiting.ts); Team shows its two islands (components/OfflineTeam.tsx). Asked by the user 27 Dec 2026.
+// to be sent (services/waiting.ts). In Team the chats are there (services/savedChats.ts), and what you write waits too
+// (services/waitingMessages.ts); its other pages show two islands (components/OfflineTeam.tsx). Asked by the user 27 and 28 Dec 2026.
 import { loginIsFresh, savedLogin, supabase, supabaseUrl } from './supabase';
 
 /** No answer within this long counts as none. */
@@ -139,6 +140,25 @@ export function answerOrOffline<T>(answer: Promise<T>, slow = 4_000): Promise<T>
     clearTimeout(timer);
     stop();
   });
+}
+
+/**
+ * Still the same person's login, and one the server takes: may something that waited be sent? (Without it, the server would
+ * answer as to a stranger.)
+ */
+export async function mayStillSend(userId: string): Promise<boolean> {
+  if (!online || savedLogin()?.user.id !== userId) return false;
+  if (loginIsFresh()) return true;
+  return answerOrOffline(supabase!.auth.getSession()).then(({ data }) => Boolean(data.session), () => false);
+}
+
+/** What to say when something couldn't be loaded. With no internet that's nothing: the page says so itself. */
+export async function whyNotLoaded(err: unknown, otherwise: string): Promise<string> {
+  if (err instanceof UnreachableError) {
+    await checkInternet();
+    if (!online) return '';
+  }
+  return err instanceof Error ? err.message : otherwise;
 }
 
 /**

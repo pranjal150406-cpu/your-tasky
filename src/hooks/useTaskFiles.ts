@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { dmService } from '../services/dmChat';
 import { dmTarget, getUploads, onUploadDone, subscribeUploads, type Upload } from '../services/fileUploads';
+import { UnreachableError, whyNotLoaded } from '../services/internet';
 import { taskFileService } from '../services/taskFiles';
 import { watchDms, watchTaskFiles } from '../services/teamTasks';
 import type { DmFile, StoredFile, TaskFile } from '../types';
@@ -52,7 +53,8 @@ const DM_FILES: FileSource<DmFile> = {
 
 /**
  * A list of files, while it's on screen: loaded on opening, again whenever they change (live, from the other
- * people, or when one of your uploads finishes), and when you come back to the tab. `files` is null until loaded.
+ * people, or when one of your uploads finishes), and when you come back to the tab. `files` is null until loaded (a load
+ * that got no answer doesn't count).
  */
 function useFileList<F extends StoredFile>(source: FileSource<F>, id: string, uploadTarget: string, userId: string) {
   const [files, setFiles] = useState<F[] | null>(null);
@@ -68,9 +70,10 @@ function useFileList<F extends StoredFile>(source: FileSource<F>, id: string, up
       setFiles(list);
       setError('');
     } catch (err) {
+      const why = await whyNotLoaded(err, 'Couldn’t load the files.');
       if (n !== latest.current) return;
-      setError(err instanceof Error ? err.message : 'Couldn’t load the files.');
-      setFiles((prev) => prev ?? []);
+      setError(why);
+      setFiles((prev) => prev ?? (err instanceof UnreachableError ? null : []));
     }
   }, [source, id]);
 

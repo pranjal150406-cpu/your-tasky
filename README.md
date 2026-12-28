@@ -19,7 +19,7 @@ src/
   services/           Data layer (auth + tasks): Supabase when keys are set, else this browser
   context/            Auth and theme (light/dark) state
   hooks/useTasks.ts   Loads and changes the current user's tasks
-  services/internet.ts, savedTasks.ts   Is there internet, and the copy of your tasks (there at once, also without it)
+  services/internet.ts, savedTasks.ts, savedChats.ts   Is there internet, and the copies of your tasks and chats (there without it, too)
   utils/              Date formatting, view filters and sorting
   components/         Sidebar, TaskItem, TaskModal, Logo
   pages/              AuthPage (login/sign up), TasksPage (main app)

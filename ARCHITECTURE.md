@@ -19,7 +19,7 @@ Think of Your Tasky as a restaurant:
 | The kitchen loudspeaker ("your teammate just handed in a task!") | Live updates | Supabase Realtime |
 | The building the restaurant rents | Where the website lives | Vercel |
 | A buzzer that still goes off after you've left | Pop-ups while the app is closed | [api/push.ts](api/push.ts) + [public/sw.js](public/sw.js) |
-| A photo of your order in your pocket, for when the restaurant is closed | Your personal tasks without internet | [savedTasks.ts](src/services/savedTasks.ts) + [public/sw.js](public/sw.js) |
+| A photo of your order in your pocket, for when the restaurant is closed | Your personal tasks and your chats without internet | [savedTasks.ts](src/services/savedTasks.ts) + [savedChats.ts](src/services/savedChats.ts) + [public/sw.js](public/sw.js) |
 
 There's one extra case. If no kitchen is connected (no Supabase keys in .env.local), the waiters write orders in their own notebook instead: the browser's localStorage. That's "browser-only mode".
 
@@ -57,14 +57,14 @@ There's one extra case. If no kitchen is connected (no Supabase keys in .env.loc
 - [types.ts](src/types.ts) describes the shape of the data (Task, Team, User…). [constants.ts](src/constants.ts) holds fixed values like labels and the 500-character name limit.
 
 **[src/pages/](src/pages/): whole screens**
-- [TasksPage.tsx](src/pages/TasksPage.tsx) is **the most important file** (about 1,700 lines). After login, almost everything is drawn here: Personal tasks, Team pages, Chats and Settings. It's one page on purpose: switching between Personal and Team keeps the sidebar and the loaded tasks.
+- [TasksPage.tsx](src/pages/TasksPage.tsx) is **the most important file** (about 1,900 lines). After login, almost everything is drawn here: Personal tasks, Team pages, Chats and Settings. It's one page on purpose: switching between Personal and Team keeps the sidebar and the loaded tasks.
 - The other pages: [AuthPage.tsx](src/pages/AuthPage.tsx) (log in / sign up), [JoinPage.tsx](src/pages/JoinPage.tsx) (invite links), and the forgot-password and reset-password pages.
 
 **[src/components/](src/components/): the pieces screens are made of**
 - [TaskModal.tsx](src/components/TaskModal.tsx) is the "New task / Edit task" window. [TaskItem.tsx](src/components/TaskItem.tsx) is one personal task card. TeamTaskItem and TeamTaskList are the Team versions. [TaskText.tsx](src/components/TaskText.tsx) is the name and details on both kinds of card ("Show more"), and [TeamTaskDetails.tsx](src/components/TeamTaskDetails.tsx) is the window with all of a team task and its files. [FilterMenu.tsx](src/components/FilterMenu.tsx) is the frosted-glass filter menu over both lists ([PriorityFilter.tsx](src/components/PriorityFilter.tsx) is the priority one).
 - Also: Sidebar, ModeSwitch (the Personal/Team switch), TeamPage, ChatPage + ChatView, NotificationBell with [NotificationList.tsx](src/components/NotificationList.tsx) (its coloured boxes), SettingsPage, Reminders, and Toast (the Undo note at the bottom).
 - Today, Upcoming, Overdue and Completed have a colour and two looks of their own: [DayTop.tsx](src/components/DayTop.tsx) is the coloured top and [DayLine.tsx](src/components/DayLine.tsx) the line under it with the tasks on it, [BigCard.tsx](src/components/BigCard.tsx) is a task as a big colour card, [LookSwitch.tsx](src/components/LookSwitch.tsx) is the switch between the two, and [NothingHere.tsx](src/components/NothingHere.tsx) is the drawing on an empty page. TasksPage writes the page and the look on the outermost box (`data-page`, `data-look`); from these, styles.css gives the sky behind the big cards and the left bar their colours (“The sky, and the left bar”). They're registered as colours there (`@property`), so on a computer the browser can melt one page's into the next. The last part of styles.css is for dark mode: it makes every button's box lighter than what's behind it (`--btn-face`, `--btn-edge`).
-- Without internet: [OfflineBar.tsx](src/components/OfflineBar.tsx) is the thin bar at the top, and [OfflineTeam.tsx](src/components/OfflineTeam.tsx) is Team's picture, with the two islands and the plane.
+- Without internet: [OfflineBar.tsx](src/components/OfflineBar.tsx) is the thin bar at the top, and [OfflineTeam.tsx](src/components/OfflineTeam.tsx) is the picture on Team's pages (all but the chats), with the two islands and the plane.
 - While something loads: [Skeletons.tsx](src/components/Skeletons.tsx) has the pale shapes (a “skeleton”) that stand on a page until its tasks, chats or people are there. They're made of the real cards' own boxes, so they have the page's colours by themselves, and nothing jumps when the real ones come. They wait a second before they come, as most things are there sooner, and shapes that are there for a blink only flicker. Once they're there, they stay for at least half a second: `useSteady` in [useShapes.ts](src/hooks/useShapes.ts) holds back what has just loaded for that long. If it takes more than two seconds, [TaskyWaits.tsx](src/components/TaskyWaits.tsx) lets Tasky wait with you: he peeks over the first card (in a chat: over the box you write in), hops onto it, and says what's on its way. He hears it from the shapes: each one can say what it's waiting for (`waitFor`, also in useShapes.ts).
 - On phones, the top of a page turns into a small bar while you scroll down. [PhoneBar.tsx](src/components/PhoneBar.tsx) is the bar’s back. [phoneTop.ts](src/utils/phoneTop.ts) measures once where the picture, the name and the buttons stand, and works out how each of them looks at every place of the page. The browser itself plays that along with your finger (a “scroll timeline”), so it stays smooth while the app is busy. What stays at the top is `position: sticky` in styles.css (“Phones: the top turns into a small bar”).
 - On phones, a finger from right to left goes to the next page, and from left to right brings the left bar. [usePageSwipe.ts](src/hooks/usePageSwipe.ts) follows the finger and moves the page with it; up and down it leaves to the browser (`touch-action` in styles.css). [turnPage.ts](src/utils/turnPage.ts) slides the next page in: the browser takes a picture of the old one, and moves that and the new page side by side (a “view transition”, like the circle when you switch between light and dark).
@@ -77,6 +77,7 @@ A hook is a reusable bundle of "remember this, and here's how to change it."
 - [useTasks.ts](src/hooks/useTasks.ts) holds your personal task list, loads it, and offers `createTask`, `updateTask` and `deleteTasks`. It starts with the copy kept on your device, so your tasks are there at once (section 7).
 - useTeams, useTeamTasks, useTaskChat, useDmChats, useNotifications and useReminders do the same job for the other features.
 - useInternet says whether there's internet, so any screen can ask.
+- For the chats without internet (section 7): useKept gives the lists that are kept on this device, useKeptChats keeps the newest chats ready, useWaitingMessages sends what you wrote, and useReadLater tells the server what you've read.
 - Some only help the screen: useClosing (windows fade out), useListMotion and useNotificationMotion (cards and notifications slide), useUndoDelete, useBackCloses (the phone's Back button closes a window), usePhoneBack (and then goes to All tasks), usePageSwipe (a finger goes to the next page, or brings the left bar), useTour (when the tour comes, and when it's over), useShapes (when pale shapes come and go, so they never flicker, and cards that take their place fill up; and what Tasky waits for with you).
 
 **[src/context/](src/context/): things the whole app shares**
@@ -88,12 +89,12 @@ A hook is a reusable bundle of "remember this, and here's how to change it."
 - The rest, one per feature:
   - auth.ts: log in, Google, guest, password, delete account
   - teams.ts and teamTasks.ts
-  - taskChat.ts and dmChat.ts: chats. openedChats.ts: the ones you opened before, so they're there at once (section 7)
+  - taskChat.ts and dmChat.ts: chats. openedChats.ts: the ones you know, so they're there at once. savedChats.ts: the same on this device. waitingMessages.ts: what you wrote, until the server has it (all in section 7)
   - taskFiles.ts and fileUploads.ts: files
   - notifications.ts, reminders.ts
   - presence.ts: the green online dots
   - push.ts, install.ts
-  - internet.ts: is the server really there? savedTasks.ts and keepApp.ts: what's kept on this device for when it isn't
+  - internet.ts: is the server really there? savedTasks.ts, savedChats.ts and keepApp.ts: what's kept on this device for when it isn't
   - tour.ts: which notes of the tour each person has seen, on this device
   - lastPage.ts: the list you were on, its order and look, and the menu's width, so the app opens where you left it
   - storage.ts: a tiny wrapper around localStorage
@@ -266,13 +267,15 @@ public/sw.js               shows the pop-up; tapping it opens the app
 
 ## 7. When there's no internet, or it's slow
 
-Personal works without internet: you see your tasks and can change them. Team needs internet. Three things are on your device for that, and different parts look after them:
+Personal works without internet: you see your tasks and can change them. In Team your chats do: you can read them, and write. Team's other pages need internet. Five things are on your device for that, and different parts look after them:
 
 | What | Who keeps it | When it's renewed |
 |---|---|---|
 | The app itself (the page, its code and its styles) | The service worker, [public/sw.js](public/sw.js) | Each time you open the app with internet |
 | Your personal tasks | [savedTasks.ts](src/services/savedTasks.ts), in the browser's storage | Each time the list loads or changes |
 | What you changed meanwhile | [waiting.ts](src/services/waiting.ts), in the browser's storage | It goes once the server has it |
+| Your chats: their lists, and the newest 50 messages of the chats you opened and of the 20 newest | [savedChats.ts](src/services/savedChats.ts), in the browser's storage | Half a second after something in them changes |
+| What you wrote meanwhile | [waitingMessages.ts](src/services/waitingMessages.ts), in the browser's storage | It goes once the server has it |
 
 **Opening the app**
 
@@ -280,20 +283,20 @@ Nothing waits for something it doesn't need:
 1. **Who you are.** The login kept in your browser says whose page it is, so the page stands there at once ([AuthContext.tsx](src/context/AuthContext.tsx), `opensAtOnce`). The server is asked meanwhile. If it says the login has ended (you pressed "Log out everywhere" on another device), the log-in page comes, and the copy of your tasks goes.
 2. **Your tasks.** useTasks shows the copy and loads the newest at the same time. Once they're there, only what's different changes: a card slides in or out, and the others stay where they are. If the copy is more than two minutes old and the newest take more than a second, a small note says so: "From 2 hours ago · updating…".
 3. **You change something meanwhile.** It shows at once and is sent, as always. A list that comes while a change is on its way may not have it yet, so it isn't used; it's loaded once more, right after. Only the fields you changed are sent, so an old copy never writes over something newer.
-4. **Team has no copy on your device:** old messages and steps could mislead you. There the pale shapes come after a second and stand until the real thing is there, and after two seconds Tasky waits with you.
+4. **Team's pages don't start with a copy:** old steps could mislead you. (Without internet, the lists of chats are shown from one: see below.) There the pale shapes come after a second and stand until the real thing is there, and after two seconds Tasky waits with you.
 
 **Opening a chat again**
 
-A chat you opened before is there as soon as you tap it, as long as the app stays open:
-1. **What's kept.** The newest 50 messages of each chat you opened stay in the app's memory ([openedChats.ts](src/services/openedChats.ts)). Nothing of it is on the device, so it's gone when you close the app or log out.
+A chat you know is there as soon as you tap it:
+1. **What's kept.** The newest 50 messages of each chat you opened stay in the app's memory ([openedChats.ts](src/services/openedChats.ts)), and a copy of them on the device ([savedChats.ts](src/services/savedChats.ts)). Three seconds after the lists of chats have come, [useKeptChats.ts](src/hooks/useKeptChats.ts) also loads the 20 chats with the newest messages, quietly and one after the other. So they're there although you haven't opened them here yet. The next time it only asks for those with something new in them, and once a day for all 20, in case an older message was changed or deleted while the app was closed. All of it goes when you log out.
 2. **It stays fresh.** The app hears live news from the database anyway: a new message, a reaction, one changed or deleted. openedChats listens too and puts it into the kept chats. If the connection breaks, some news may be lost. From then on the kept chats count as “behind” and get no new messages, so there's never a gap in them.
 3. **You open it.** [useTaskChat.ts](src/hooks/useTaskChat.ts) shows the kept messages and asks for the newest at the same time. Then only what's different changes (`withNewest` in [chat.ts](src/utils/chat.ts)). If something is missing and takes more than a second, the top of the chat says “Updating…”.
 4. **The last screen first.** [ChatView.tsx](src/components/ChatView.tsx) draws as many messages as fit on the screen, and the others right after, above them. So a long chat opens as fast as a short one, also on a slow phone.
 
-**Opening it without internet**
+**Opening the app without internet**
 1. The browser asks the service worker for the page. The service worker always asks Vercel first, so with internet you get the newest version. It uses the kept page only if there's no answer (or none within 4 seconds).
 2. The app starts and asks the server a tiny question: "are you there?" ([internet.ts](src/services/internet.ts)). It doesn't trust the browser's own word for it: a phone can be on a café's Wi-Fi that leads nowhere.
-3. No answer? Then your tasks stay the copy, and TasksPage shows the bar with the time it was made. In Team mode, OfflineTeam takes the page's place.
+3. No answer? Then your tasks stay the copy, and TasksPage shows the bar with the time it was made. In Team mode, OfflineTeam takes the page's place, with a button to your chats.
 4. While you're offline, it asks again every 5 seconds. As soon as there's an answer, everything loads again by itself.
 
 **Changing tasks offline**
@@ -305,10 +308,17 @@ A chat you opened before is there as soon as you tap it, as long as the app stay
 
 The browser can't send anything while the app is closed: the changes go the next time you open it with internet. The database sets the times "Added" and "Completed" itself, so they become the moment of sending.
 
+**Chats without internet**
+1. **The lists.** [useKept.ts](src/hooks/useKept.ts) gives the page your teams, tasks and chats as they were kept on the device, until the server has said something. The page never draws a conclusion from them: only the server's own list can say "that task isn't there any more".
+2. **Writing.** Every message is first noted on the device, also with internet, and then sent. So none is lost: not without internet, not when you close the chat, and not when you close the app. In each chat they go one after the other, in the order you wrote them. One that has to wait has a small clock, and goes by itself once there's internet, whichever page is open.
+3. **Never twice.** Sometimes a message arrives, but the answer gets lost on its way back. To the server a second one would look like a new message. So before it goes again, the app loads the chat's newest messages and looks whether it's there.
+4. **The red numbers.** Read a chat without internet, and its number goes at once. The server hears it when you're back online, but not if something newer has come in: that's still to be read ([useReadLater.ts](src/hooks/useReadLater.ts)).
+5. Files, reactions, changing and deleting messages need internet, and say so when you try.
+
 **A few details**
 - Your login runs out after an hour and is then renewed on the server. Without internet that can't be done, so the app goes by the login that's kept in the browser, and renews it as soon as it can.
 - If the connection drops for a second or two (Wi-Fi to mobile data), nothing changes on the page: it asks twice before it says you're offline.
-- Logging out takes the copy (and what waits) off the device, also without internet, so the next person at that computer doesn't find your tasks.
+- Logging out takes the copies (and what waits) off the device, also without internet, so the next person at that computer finds neither your tasks nor your chats. If something still waits to be sent, it asks you first.
 
 ## 8. How Undo works
 

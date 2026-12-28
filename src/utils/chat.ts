@@ -15,6 +15,9 @@ export function merge<M extends ChatLine>(a: M[], b: M[]): M[] {
   return [...byId.values()].sort((x, y) => x.createdAt.localeCompare(y.createdAt) || x.id.localeCompare(y.id));
 }
 
+/** The same message, with nothing changed in it? (One read from the device again is another object.) */
+const isSame = (a: ChatLine | undefined, b: ChatLine) => a === b || JSON.stringify(a) === JSON.stringify(b);
+
 /**
  * The newest messages, as the server has them (`page`), take the place of what's there now. `before`: what was there when
  * they were asked for. One that came in or changed since then stays as it is here: the answer is older. One that was there,
@@ -28,10 +31,10 @@ export function withNewest<M extends ChatLine>(now: Messages<M>, page: Messages<
   const from = page.messages[0]?.createdAt ?? '';
   const goesOn = page.more && had.has(page.messages[0].id);
   const isOlder = (m: M) => !got.has(m.id) && m.createdAt <= from;
-  const stay = now.messages.filter((m) => (isOlder(m) ? goesOn : got.has(m.id) ? had.get(m.id) !== m : !had.has(m.id)));
+  const stay = now.messages.filter((m) => (isOlder(m) ? goesOn : got.has(m.id) ? !isSame(had.get(m.id), m) : !had.has(m.id)));
   const newest = page.messages.map((m) => {
     const was = had.get(m.id);
-    return was && JSON.stringify(was) === JSON.stringify(m) ? was : m;
+    return was && isSame(was, m) ? was : m;
   });
   const messages = merge(newest, stay);
   const more = stay.some(isOlder) ? now.more : page.more;

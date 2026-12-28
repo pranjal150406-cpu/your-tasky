@@ -1,14 +1,16 @@
-import { ArrowLeft, CircleCheck, Flag, MessageCircle, Paperclip, Plus, Search, UsersRound, X } from 'lucide-react';
+import { ArrowLeft, CircleAlert, CircleCheck, Clock, CloudOff, Flag, MessageCircle, Paperclip, Plus, Search, UsersRound, X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useAfterPaint } from '../hooks/useAfterPaint';
 import { NEW_CHAT_STEP, useBackCloses } from '../hooks/useBackCloses';
 import { useBoxWidth } from '../hooks/useBoxWidth';
+import { useInternet } from '../hooks/useInternet';
 import { useOnline } from '../hooks/usePresence';
 import { useRowMotion } from '../hooks/useRowMotion';
 import { shapesSeen, useFollows } from '../hooks/useShapes';
+import type { NotInList } from '../hooks/useWaitingMessages';
 import { PRIORITY_LABELS } from '../constants';
 import { dmService } from '../services/dmChat';
-import type { DmChat as DmChatInfo, DmMessage, Priority, TaskStatus, Team, TeamTask, User } from '../types';
+import type { ChatLast, DmChat as DmChatInfo, DmMessage, Priority, TaskStatus, Team, TeamTask, User } from '../types';
 import { startOfDay } from '../utils/dates';
 import { reducedMotion } from '../utils/motion';
 import { chatPartner } from '../utils/teamTasks';
@@ -44,7 +46,7 @@ interface Props {
   coming: Tab | null;
   /** The task chats to list: the tasks of the page the chat was opened from, or all of them on the Chats page. */
   tasks: TeamTask[];
-  /** …which are still loading. */
+  /** …which are still loading. (With no internet: they aren't on this device.) */
   tasksLoading: boolean;
   /** Where those tasks are from (under "Chats" on the Tasks tab). */
   where: string;
@@ -54,9 +56,13 @@ interface Props {
   dms: DmChatInfo[] | null;
   /** Why they couldn't load, or a chat couldn't be opened. */
   dmError: string;
+  /** What you wrote that isn't in those lists yet, as it still has to be sent (useWaitingMessages). By "task <id>" or "dm <id>". */
+  notInList: ReadonlyMap<string, NotInList>;
   user: User;
   onPickTask: (task: TeamTask) => void;
   onPickDm: (chat: DmChatInfo) => void;
+  /** "New chat" was pressed. False: not now (there's no internet, and the page has said so). */
+  mayStartDm: () => boolean;
   /** "New chat": opens your chat with this person (a new one if you have none). Throws why it couldn't. */
   onStartDm: (personId: string) => Promise<void>;
   /** The teams you own ("Invite someone" in New chat). */
@@ -132,11 +138,34 @@ function Rows({ view, children }: { view: string; children: ReactNode }) {
   );
 }
 
+/** A chat's newest message: one of yours that isn't in the lists yet, if nobody has written after it. (One that waits goes after all that's there.) */
+const newestOf = <T extends ChatLast | null | undefined>(last: T, yours: NotInList | undefined): T | NotInList =>
+  yours && (!last || yours.state === 'waits' || yours.at > last.at) ? yours : last;
+
+/** Newest first, as the lists come. (They come in order: only a message that isn't in them yet can change it.) */
+const byNewest = <T extends { createdAt: string }>(list: T[], at: (one: T) => string | undefined) =>
+  list.sort((a, b) => (at(b) ?? '').localeCompare(at(a) ?? '') || b.createdAt.localeCompare(a.createdAt));
+
+/** No internet, and this list has never been loaded on this device. */
+function NotHere({ what }: { what: string }) {
+  return (
+    <div className="chat-list-empty">
+      <CloudOff size={30} strokeWidth={1.5} />
+      <p>{what} aren’t on this device yet.</p>
+      <p className="muted">They come once you’re back online, and from then on you see them without internet too.</p>
+    </div>
+  );
+}
+
 /** A chat's newest message, on one line: who wrote it, then what. */
-function LastMessage({ who, text, file }: { who: string | null; text: string; file: boolean }) {
+function LastMessage({ who, last, file }: { who: string | null; last: ChatLast | NotInList; file: boolean }) {
+  const text = last.body;
+  const state = 'state' in last ? last.state : null;
   return (
     <span className="chat-row-said">
       <span className="chat-row-last chat-row-newest">
+        {state === 'waits' && <Clock size={13} strokeWidth={2.2} aria-label="Waits for the internet:" />}
+        {state === 'failed' && <CircleAlert size={14} strokeWidth={2.2} className="chat-row-failed" aria-label="Not sent:" />}
         {who && <span className="chat-row-who">{who}:</span>}
         {file && <Paperclip size={13} strokeWidth={2.2} aria-label="File" />}
         <span className="chat-row-words">{text}</span>
@@ -152,7 +181,8 @@ function LastMessage({ who, text, file }: { who: string | null; text: string; fi
  * or the open chat fills the screen.
  */
 export default function ChatPage(props: Props) {
-  const { open, coming, tasks, tasksLoading, where, showTeam, dms, dmError, user, onPickTask, onPickDm, onStartDm, ownedTeams, onCloseChat, closeChatLabel, onLeave, leaveLabel } = props;
+  const { open, coming, tasks, tasksLoading, where, showTeam, dms, dmError, notInList, user, onPickTask, onPickDm, onStartDm, ownedTeams, onCloseChat, closeChatLabel, onLeave, leaveLabel } = props;
+  const offline = !useInternet();
   const openKind: Tab | null = open?.kind === 'dm' ? 'people' : open?.kind === 'task' ? 'tasks' : coming;
   const [tab, setTab] = useState<Tab>(openKind ?? 'people');
   // Another chat opened (from a notification, a card…): show its tab.
@@ -164,6 +194,7 @@ export default function ChatPage(props: Props) {
   // "New chat": a box under the +. Back closes it (next to an open chat, Back closes that chat, and the box with it).
   const [picking, setPicking] = useState(false);
   const newChatBtn = useRef<HTMLButtonElement>(null);
+  const newChat = () => props.mayStartDm() && setPicking(true);
   useBackCloses(NEW_CHAT_STEP, picking && !open, () => {
     setPicking(false);
     return true;
@@ -191,10 +222,9 @@ export default function ChatPage(props: Props) {
   const taskRows = useMemo(() => {
     const list = tasks.filter((t) => t.id === openTask?.id || t.chatLast !== null || t.status !== 'done');
     if (openTask && !list.some((t) => t.id === openTask.id)) list.push(openTask);
-    return list.sort(
-      (a, b) => (b.chatLast?.at ?? '').localeCompare(a.chatLast?.at ?? '') || b.createdAt.localeCompare(a.createdAt),
-    );
-  }, [tasks, openTask]);
+    const rows = list.map((t) => ({ ...t, last: newestOf(t.chatLast, notInList.get(`task ${t.id}`)) }));
+    return byNewest(rows, (t) => t.last?.at);
+  }, [tasks, openTask, notInList]);
   // Telling task chats apart by priority (picked by the user 22 Dec 2026): a filter under the tabs (All, High, Medium,
   // Low) and, while it's on All, a tag on each row. Each row is a box in its priority's colour (styles.css).
   const [prioPicked, setPrio] = useState<Priority | 'all'>('all');
@@ -221,8 +251,10 @@ export default function ChatPage(props: Props) {
   const openDm = open?.kind === 'dm' ? open.chat : null;
   const dmRows = useMemo(() => {
     const list = dms ?? [];
-    return openDm && !list.some((c) => c.id === openDm.id) ? [openDm, ...list] : list;
-  }, [dms, openDm]);
+    const all = openDm && !list.some((c) => c.id === openDm.id) ? [openDm, ...list] : list;
+    const rows = all.map((c) => ({ ...c, last: newestOf(c.last, notInList.get(`dm ${c.id}`)) }));
+    return rows.some((c) => c.last && 'state' in c.last) ? byNewest(rows, (c) => c.last?.at ?? c.createdAt) : rows;
+  }, [dms, openDm, notInList]);
   const shownDmRows = words.length ? dmRows.filter((c) => found(c.otherName, c.teams)) : dmRows;
   // A chat the search hides was opened (from a notification…): the search goes, so its row is there.
   const openRow = openTask?.id ?? openDm?.id;
@@ -250,7 +282,7 @@ export default function ChatPage(props: Props) {
   const tasksNew = tasksUnread - (taskRows.find((t) => t.id === openTask?.id)?.chatUnread ?? 0);
   // The empty side comes right after the list, not with it. On slow internet it doesn't wait for the chats: its rings go
   // round with nobody on them yet, and everyone hops onto their place once they're there.
-  const chatsComing = dms === null && !dmError;
+  const chatsComing = dms === null && !dmError && !offline;
   const [slow, setSlow] = useState(shapesSeen);
   useEffect(() => {
     if (!chatsComing) return;
@@ -296,7 +328,7 @@ export default function ChatPage(props: Props) {
               ref={newChatBtn}
               type="button"
               className={`icon-btn chat-new-btn ${picking ? 'active' : ''}`}
-              onClick={() => setPicking(true)}
+              onClick={newChat}
               aria-haspopup="dialog"
               aria-expanded={picking}
               aria-label="New chat"
@@ -357,7 +389,9 @@ export default function ChatPage(props: Props) {
         )}
         <div id="chat-tab-panel" role="tabpanel" aria-labelledby={`chat-tab-${tab}`} className="chat-tab-panel">
           {tab === 'people' ? (
-            dms === null && !dmError ? (
+            dms === null && offline ? (
+              <NotHere what="Your chats with people" />
+            ) : dms === null && !dmError ? (
               <ChatRowsSkeleton />
             ) : (
               <>
@@ -367,7 +401,7 @@ export default function ChatPage(props: Props) {
                     <MessageCircle size={30} strokeWidth={1.5} />
                     <p>No chats with people yet.</p>
                     <p className="muted">Chat with anyone in your teams: only the two of you can read it.</p>
-                    <button type="button" className="btn btn-ghost btn-sm" onClick={() => setPicking(true)}>
+                    <button type="button" className="btn btn-ghost btn-sm" onClick={newChat}>
                       <Plus size={15} />
                       <span>New chat</span>
                     </button>
@@ -402,7 +436,7 @@ export default function ChatPage(props: Props) {
                               </span>
                               {last && last.kind !== 'deleted' ? (
                                 // (No name on theirs: it's the row's own.)
-                                <LastMessage who={mine ? 'You' : null} text={last.body} file={last.kind === 'file'} />
+                                <LastMessage who={mine ? 'You' : null} last={last} file={last.kind === 'file'} />
                               ) : (
                                 <span className="chat-row-last none">
                                   {!last ? 'No messages yet' : mine ? 'You deleted a message' : 'A message was deleted'}
@@ -421,6 +455,8 @@ export default function ChatPage(props: Props) {
                 )}
               </>
             )
+          ) : tasksLoading && taskRows.length === 0 && offline ? (
+            <NotHere what="The chats on tasks" />
           ) : tasksLoading && taskRows.length === 0 ? (
             <ChatRowsSkeleton tasks showTeam={showTeam} />
           ) : taskRows.length === 0 ? (
@@ -461,7 +497,7 @@ export default function ChatPage(props: Props) {
                   {shownTaskRows.map((t) => {
                     const active = t.id === openTask?.id;
                     const other = chatPartner(t, user.id).name;
-                    const last = t.chatLast;
+                    const last = t.last;
                     const unread = active ? 0 : t.chatUnread;
                     // With a filter on, the filter already says which priority.
                     const tag = prio === 'all' && (
@@ -501,7 +537,7 @@ export default function ChatPage(props: Props) {
                                   {last.senderId === user.id ? 'You deleted a message' : 'A message was deleted'}
                                 </span>
                               ) : last ? (
-                                <LastMessage who={last.senderId === user.id ? 'You' : firstName(last.senderName)} text={last.body} file={last.kind === 'file'} />
+                                <LastMessage who={last.senderId === user.id ? 'You' : firstName(last.senderName)} last={last} file={last.kind === 'file'} />
                               ) : (
                                 // (undefined: the database is older than the chat page, so there's no newest message to show.)
                                 <span className={`chat-row-last ${last === null ? 'none' : ''}`}>{last === null ? 'No messages yet' : other}</span>
@@ -586,7 +622,7 @@ export default function ChatPage(props: Props) {
       ) : (
         <section className={`chat-none ${listDrawn ? '' : 'waiting'}`} aria-label="No chat open">
           <ThemeToggle className="chat-none-theme" />
-          {listDrawn && <ChatOrbit chats={dms} coming={chatsComing} online={online} onPick={onPickDm} onNew={dmService ? () => setPicking(true) : undefined} />}
+          {listDrawn && <ChatOrbit chats={dms} coming={chatsComing} online={online} onPick={onPickDm} onNew={dmService ? newChat : undefined} />}
         </section>
       )}
     </div>
