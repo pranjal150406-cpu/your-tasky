@@ -9,8 +9,8 @@ const STARTS_AT_EDGE = 26;
 const EDGE = 28;
 /** Faster than this (px a ms), it goes on when the finger lets go, however short it was. */
 const FLICK = 0.4;
-/** The menu, pulled out this far (of its width), comes all the way; pushed back this far, it goes. */
-const MENU_GOES = 0.35;
+/** The menu needs only this little of the finger (px): then it comes all the way by itself, or goes. */
+const MENU_TURNS = 24;
 /** What a finger starts on that has its own use for it. */
 const NOT_ON = 'input, textarea, select, [contenteditable="true"], [role="dialog"], [role="listbox"], [role="menu"], .notif-panel, .reminder-popover';
 
@@ -30,10 +30,13 @@ interface Swipe {
   y0: number;
   /** When the finger came down. */
   t0: number;
-  /** What moves: the page goes to the left, the menu comes from the left, or the open menu goes back there. */
-  what: 'page' | 'menu' | 'menu-back' | null;
-  /** How far, so far (px; the page and the menu going back: below 0). */
+  /** What moves: the page goes to the left, or the menu comes from there, or goes back. */
+  what: 'page' | 'menu' | null;
+  /** The page: how far, so far (px, below 0). */
   x: number;
+  /** The menu: whether it's there, and the place from which the finger counts for the other way. */
+  there: boolean;
+  from: number;
   /** The finger's last places, for how fast it is. */
   trail: { x: number; t: number }[];
 }
@@ -41,8 +44,9 @@ interface Swipe {
 /**
  * Phones: a finger from right to left goes to the next page, in the order of the left bar, and after the last one to the
  * first; from left to right, the left bar comes (asked by the user 28 Dec 2026: "from right to left to swip and from left
- * to right the left bar should come"). The page and the menu go along with the finger. Let go early, they go back.
- * Up and down the browser scrolls, as always (`touch-action` in styles.css).
+ * to right the left bar should come"). The page goes along with the finger; let go early, it goes back. The left bar doesn't:
+ * after a little it's all there (the user, later that day: "when I move a little bit to right side, then it should open
+ * fully"), and pushed back a little, it goes. Up and down the browser scrolls, as always (`touch-action` in styles.css).
  */
 export function usePageSwipe(shellRef: RefObject<HTMLElement | null>, pageSwipe: PageSwipe): void {
   const latest = useRef(pageSwipe);
@@ -57,8 +61,6 @@ export function usePageSwipe(shellRef: RefObject<HTMLElement | null>, pageSwipe:
     let swipe: Swipe | null = null;
     /** What goes along with the finger. (The light/dark button isn't in the page, but looks as if it were.) */
     let moved: HTMLElement[] = [];
-    let menu: HTMLElement | null = null;
-    let shade: HTMLElement | null = null;
 
     /** This far, and the next page comes. */
     const far = () => Math.min(130, Math.max(80, window.innerWidth * 0.26));
@@ -71,26 +73,19 @@ export function usePageSwipe(shellRef: RefObject<HTMLElement | null>, pageSwipe:
       const on = menuOpen ? '.sidebar, .sidebar-backdrop' : find('.chat-page') ? '.chat-page.nothing-open' : '.main';
       if (!again && (!e.target.closest(on) || e.target.closest(NOT_ON))) return;
       if (again && !find(on)) return;
-      swipe = { id: e.pointerId, x0: e.clientX, y0: e.clientY, t0: e.timeStamp, what: null, x: 0, trail: [] };
+      swipe = { id: e.pointerId, x0: e.clientX, y0: e.clientY, t0: e.timeStamp, what: null, x: 0, there: menuOpen, from: e.clientX, trail: [] };
     };
 
     const start = (dx: number) => {
       const { menuOpen } = latest.current;
       if (menuOpen && dx > 0) return null;
-      const what = menuOpen ? 'menu-back' : dx < 0 ? 'page' : 'menu';
-      if (reducedMotion()) return what; // (nothing goes along; it's there once the finger lets go)
-      if (what === 'page') {
-        const chats = find('.chat-page');
-        moved = (chats ? [chats] : [find('.main'), find('.page-theme')]).filter((el) => el !== null);
-        moved.forEach((el) => (el.style.willChange = 'translate'));
-        shell.dataset.swipe = chats ? 'chats' : 'page';
-      } else {
-        menu = find('.sidebar');
-        shade = find('.sidebar-backdrop');
-        for (const el of [menu, shade]) if (el) el.style.transition = 'none';
-        shell.dataset.swipe = 'menu';
-      }
-      return what;
+      if (menuOpen || dx > 0) return 'menu';
+      if (reducedMotion()) return 'page'; // (nothing goes along; the next page is there once the finger lets go)
+      const chats = find('.chat-page');
+      moved = (chats ? [chats] : [find('.main'), find('.page-theme')]).filter((el) => el !== null);
+      moved.forEach((el) => (el.style.willChange = 'translate'));
+      shell.dataset.swipe = chats ? 'chats' : 'page';
+      return 'page';
     };
 
     const move = (e: PointerEvent) => {
@@ -113,6 +108,7 @@ export function usePageSwipe(shellRef: RefObject<HTMLElement | null>, pageSwipe:
         }
         swipe.what = what;
         swipe.x0 += Math.sign(dx) * starts; // (it begins to move from where it is)
+        swipe.from = swipe.x0 - Math.sign(dx) * STARTS;
       }
       const x = e.clientX - swipe.x0;
       swipe.trail.push({ x: e.clientX, t: e.timeStamp });
@@ -125,14 +121,15 @@ export function usePageSwipe(shellRef: RefObject<HTMLElement | null>, pageSwipe:
         const sign = find('.next-page');
         sign?.style.setProperty('--near', `${Math.min(1, pushed / far())}`);
         sign?.classList.toggle('there', pushed >= far());
-      } else if (menu) {
-        const width = menu.offsetWidth;
-        swipe.x = swipe.what === 'menu' ? Math.min(width, Math.max(0, x)) : Math.max(-width, Math.min(0, x));
-        const out = swipe.what === 'menu' ? swipe.x : width + swipe.x;
-        menu.style.transform = `translateX(${out - width}px)`;
-        menu.style.boxShadow = 'var(--shadow-lg)';
-        if (shade) shade.style.opacity = `${out / width}`;
-      } else swipe.x = x;
+      } else {
+        const { there } = swipe;
+        swipe.from = there ? Math.max(swipe.from, e.clientX) : Math.min(swipe.from, e.clientX);
+        if (Math.abs(e.clientX - swipe.from) < MENU_TURNS) return;
+        swipe.there = !there;
+        swipe.from = e.clientX;
+        // styles.css moves it. (The app itself hears it once the finger lets go: until then it may turn round.)
+        shell.dataset.swipe = there ? 'menu-goes' : 'menu-comes';
+      }
     };
 
     /** The finger is gone (`goes`: not because the browser or a second finger took over). */
@@ -144,7 +141,7 @@ export function usePageSwipe(shellRef: RefObject<HTMLElement | null>, pageSwipe:
       const first = s.trail[0];
       const last = s.trail[s.trail.length - 1];
       const speed = last && last.t > first.t ? (last.x - first.x) / (last.t - first.t) : 0;
-      const { next, openMenu, closeMenu } = latest.current;
+      const { next, menuOpen, openMenu, closeMenu } = latest.current;
       if (s.what === 'page') {
         const turns = goes && next && speed < FLICK && (-s.x >= far() || (speed < -FLICK && -s.x > 20));
         const tidy = () => {
@@ -172,15 +169,10 @@ export function usePageSwipe(shellRef: RefObject<HTMLElement | null>, pageSwipe:
         back.forEach((el, i) => from[i] && el.animate({ translate: [from[i], '0px'] }, { duration: 220, easing: GLIDE }));
         return;
       }
-      const width = menu?.offsetWidth ?? 260;
-      const out = s.what === 'menu' ? s.x : -s.x;
-      const fast = s.what === 'menu' ? speed : -speed;
-      const done = goes && fast > -FLICK && (out >= width * MENU_GOES || (fast > FLICK && out > 0));
-      if (done) (s.what === 'menu' ? openMenu : closeMenu)();
-      // From here on styles.css moves it, from where the finger left it.
-      for (const el of [menu, shade]) for (const what of ['transition', 'transform', 'box-shadow', 'opacity']) el?.style.removeProperty(what);
-      menu = shade = null;
-      delete shell!.dataset.swipe;
+      // The menu: a quick one counts, however short.
+      const there = speed > FLICK || (s.there && speed > -FLICK);
+      if (goes && there !== menuOpen) (there ? openMenu : closeMenu)();
+      delete shell!.dataset.swipe; // (it looks the same without: it just glides on)
     }
 
     const up = (e: PointerEvent) => {

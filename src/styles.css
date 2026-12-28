@@ -11196,7 +11196,8 @@ button.notif-item:hover .notif-check {
 /* ───────── Phones: from page to page with a finger ─────────
    From right to left the next page comes, from left to right the left bar (hooks/usePageSwipe.ts, 28 Dec 2026). While the
    page follows the finger, a sign in the next page's colour comes out behind it: its picture and its name (--near: how
-   far it still is, up to 1; "there": let go now, and it opens). */
+   far it still is, up to 1; "there": let go now, and it opens). The left bar comes all the way by itself after a little, or
+   goes, while the finger is still there ("menu-comes", "menu-goes"): just as with its button (.open, .show). */
 .next-page {
   display: none;
 }
@@ -11211,6 +11212,11 @@ button.notif-item:hover .notif-check {
   .sidebar-backdrop {
     z-index: 37; /* over the chats too (35), under the menu (40) */
   }
+  .app-shell[data-swipe^='menu-'] > .sidebar { transition-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1); } /* (at full speed from the start) */
+  .app-shell[data-swipe='menu-comes'] > .sidebar { transform: none; box-shadow: var(--shadow-lg); }
+  .app-shell[data-swipe='menu-comes'] > .sidebar-backdrop { opacity: 1; }
+  .app-shell[data-swipe='menu-goes'] > .sidebar { transform: translateX(-100%); box-shadow: none; }
+  .app-shell[data-swipe='menu-goes'] > .sidebar-backdrop { opacity: 0; }
   .app-shell[data-swipe='chats'] :is(.main, .page-theme) {
     visibility: hidden; /* (the page that's under the chats isn't the next one) */
   }
