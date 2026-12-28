@@ -1819,9 +1819,9 @@ export default function TasksPage({ user }: { user: User }) {
           onTaskRead={onChatRead}
           onDmRead={onDmRead}
           deletedMessages={chatDeletes.messages}
-          onDeleteMessage={(m, forEveryone) => {
+          onDeleteMessages={(list, forEveryone) => {
             oneNote();
-            chatDeletes.deleteMessage(m, forEveryone);
+            chatDeletes.deleteMessages(list, forEveryone);
           }}
           onDeleteDm={deleteDm}
           deleteError={chatDeletes.error}

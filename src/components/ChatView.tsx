@@ -169,13 +169,11 @@ interface Props<M extends ChatLine> {
   /** What an empty chat says under "No messages yet." */
   emptyText: string;
   threads?: ChatThreads<M>;
-  /** Personal chats: deletes a message, just for you or (one of yours) for everyone. */
-  onDeleteMessage?: (m: M, forEveryone: boolean) => void;
   /**
-   * Deletes the messages you selected, just for you or for everyone (offered when each is your own, or a file you may
-   * delete). Throws with the reason if it can't.
+   * Deletes messages, just for you or for everyone (offered when each is your own, or a file you may delete). In a personal
+   * chat at once, with Undo (useChatDeletes); in a task's chat it takes a moment, and throws with the reason if it can't.
    */
-  onDeleteMessages: (list: M[], forEveryone: boolean) => Promise<void>;
+  onDeleteMessages: (list: M[], forEveryone: boolean) => Promise<void> | void;
   /** Personal chats: the 🗑 in the header (deletes the whole chat, only for you). */
   onDeleteChat?: () => void;
   /** Something that went wrong outside the messages (deleting the chat): shown under them. */
@@ -207,7 +205,6 @@ export default function ChatView<M extends ChatLine>({
   backLabel,
   emptyText,
   threads,
-  onDeleteMessage,
   onDeleteMessages,
   onDeleteChat,
   notice,
@@ -227,7 +224,6 @@ export default function ChatView<M extends ChatLine>({
   const updating = useSlow(!loading && !chat.upToDate && !error && !offline);
   // A file that was deleted leaves nothing behind (asked by the user 26 Dec 2026).
   const messages = useMemo(() => chat.messages.filter((m) => !m.file || (m.file.id && m.file.path)), [chat.messages]);
-  const canDelete = Boolean(onDeleteMessage);
   const opener = useFileOpener();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [draft, setDraft] = useState(() => loadDraft(user.id, draftKey));
@@ -253,27 +249,57 @@ export default function ChatView<M extends ChatLine>({
     }
   }
   // Selecting messages to delete, like WhatsApp (asked by the user 26 Dec 2026): ⋯ → Select, tick them (theirs too), then
-  // Delete asks: for you, or for everyone. The ones ticked, or null: not selecting. Phones: Back stops it.
+  // Delete asks. The ones ticked, or null: not selecting. Phones: Back stops it.
   const [picking, setPicking] = useState<ReadonlySet<string> | null>(null);
   const [pickStep, setPickStep] = useState(false);
-  const [asking, setAsking] = useState<M[] | null>(null);
+  // Delete asks with three buttons and nothing else: for everyone, for you, or Cancel (asked by the user 28 Dec 2026).
+  // About one message (`one`: ⋯ → Delete), "Delete for me" goes on to selecting, with that one ticked, so more can go with
+  // it: `forMe`, and the bar's button then deletes them for you without asking again.
+  const [asking, setAsking] = useState<{ list: M[]; one: boolean } | null>(null);
+  const [forMe, setForMe] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const closeAsking = useRef<(() => boolean) | null>(null);
   const stopPicking = useCallback(() => setPicking(null), []);
-  useBackCloses('chatPick', picking !== null && pickStep, () => {
-    stopPicking();
-    return true;
-  });
   useBackCloses('deleteMessages', asking !== null, () => {
     if (closeAsking.current) return closeAsking.current();
     setAsking(null);
     return true;
   });
+  // (After the window's, and only once that one is closed: its step goes first, then this one's comes, or goes.)
+  useBackCloses('chatPick', pickStep && (asking ? !asking.one : picking !== null), () => {
+    stopPicking();
+    return true;
+  });
   const picked = picking ? messages.filter((m) => picking.has(m.id)) : []; // (one that's gone meanwhile isn't counted)
   /** Yours, or a file you may delete: it can go for the other person too. */
   const canDeleteForAll = (m: M) => !m.deleted && (m.file && canDeleteFile ? canDeleteFile(m) : m.senderId === user.id);
-  async function deletePicked(forEveryone: boolean) {
-    await onDeleteMessages(asking!, forEveryone);
+  /** ⋯ → Delete (about one message), or the bar's Delete (about the ticked ones). */
+  function ask(list: M[], one: boolean) {
+    setMenu(null);
+    if (!needsInternet(one ? 'Deleting a message' : 'Deleting messages')) setAsking({ list, one });
+  }
+  /** Its red button, or "Delete for me". */
+  async function answer(forEveryone: boolean) {
+    const { list, one } = asking!;
+    if (one && !forEveryone) {
+      startPicking(list, true);
+      return;
+    }
+    await onDeleteMessages(list, forEveryone);
     stopPicking();
+  }
+  /** The bar's "Delete 3 for me". */
+  async function deleteForMe() {
+    if (deleting || needsInternet('Deleting messages')) return;
+    setDeleting(true);
+    try {
+      await onDeleteMessages(picked, false);
+      stopPicking();
+    } catch (err) {
+      say(err instanceof Error ? err.message : 'They couldn’t be deleted. Try again.', SAID_LONG_MS);
+    } finally {
+      setDeleting(false);
+    }
   }
   const showFiles = (show: boolean) => {
     setFilesStep(Boolean(backRef.current?.offsetParent));
@@ -368,9 +394,10 @@ export default function ChatView<M extends ChatLine>({
     setEditError('');
   }, []);
 
-  /** ⋯ → Select: ticks on the messages (this one's on), and a bar with Delete in place of the message box. */
-  function startPicking(list: M[]) {
+  /** ⋯ → Select, or "Delete for me": ticks on the messages (this one's on), and a bar with Delete in place of the message box. */
+  function startPicking(list: M[], onlyForMe = false) {
     setMenu(null);
+    setForMe(onlyForMe);
     if (editing) stopEdit();
     setFilesOpen(false);
     setPickStep(Boolean(backRef.current?.offsetParent));
@@ -604,17 +631,12 @@ export default function ChatView<M extends ChatLine>({
     }
   }
 
-  /** What a message offers: reacting (🙂), and the choices in its ⋯ menu (Select is always one of them). */
+  /** What a message offers: reacting (🙂), and the choices in its ⋯ menu (Select and Delete are always there). */
   function toolsOf(m: M) {
-    const mine = m.senderId === user.id;
-    const copyable = !m.deleted && !m.file;
-    const edit = writable && canEditLine(m, user.id);
     return {
       react: writable && !m.deleted,
-      copy: copyable,
-      edit,
-      del: canDelete,
-      delAll: canDelete && mine && !m.deleted,
+      copy: !m.deleted && !m.file,
+      edit: writable && canEditLine(m, user.id),
     };
   }
 
@@ -697,12 +719,6 @@ export default function ChatView<M extends ChatLine>({
     },
     onContextMenu: (e: ReactMouseEvent) => touch && e.preventDefault(),
   });
-
-  /** "Delete for me" or (your own) "Delete for everyone": at once, with Undo at the bottom (useChatDeletes). */
-  function remove(m: M, forEveryone: boolean) {
-    setMenu(null);
-    if (!needsInternet('Deleting a message')) onDeleteMessage?.(m, forEveryone);
-  }
 
   async function copy(m: M) {
     setMenu(null);
@@ -925,35 +941,14 @@ export default function ChatView<M extends ChatLine>({
               <button type="button" role="menuitem" onClick={() => startPicking(together)}>
                 <CheckSquare size={15} /> Select
               </button>
-              {tools.del && (
-                <button type="button" role="menuitem" onClick={() => remove(m, false)}>
-                  <EyeOff size={15} /> Delete for me
-                </button>
-              )}
-              {tools.delAll && (
-                <button type="button" role="menuitem" className="danger" onClick={() => remove(m, true)}>
-                  <Trash2 size={15} /> Delete for everyone
-                </button>
-              )}
               {deletable.length > 0 ? (
                 <button type="button" role="menuitem" className="danger" onClick={askDelete}>
                   <Trash2 size={15} /> {deleteLabel}
                 </button>
               ) : (
-                // A task's chat: asks who for (personal chats have both choices here, with Undo).
-                !canDelete && (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className="danger"
-                    onClick={() => {
-                      setMenu(null);
-                      if (!needsInternet('Deleting a message')) setAsking(together);
-                    }}
-                  >
-                    <Trash2 size={15} /> Delete
-                  </button>
-                )
+                <button type="button" role="menuitem" className="danger" onClick={() => ask(together, true)}>
+                  <Trash2 size={15} /> Delete
+                </button>
               )}
             </div>
           )}
@@ -1196,25 +1191,36 @@ export default function ChatView<M extends ChatLine>({
 
         {picking ? (
           <div className="chat-pick-bar" role="group" aria-label="Selected messages">
-            <label className="files-select-all">
-              <input
-                type="checkbox"
-                autoFocus
-                checked={messages.length > 0 && picked.length === messages.length}
-                ref={(el) => {
-                  if (el) el.indeterminate = picked.length > 0 && picked.length < messages.length;
-                }}
-                onChange={() => setPicking(new Set(picked.length === messages.length ? [] : messages.map((m) => m.id)))}
-              />
-              <span>Select all</span>
-            </label>
-            <button type="button" className="btn btn-danger btn-sm" onClick={() => needsInternet('Deleting messages') || setAsking(picked)} disabled={!picked.length}>
-              <Trash2 size={14} />
-              <span>Delete{picked.length ? ` ${picked.length}` : ''}</span>
-            </button>
-            <button type="button" className="btn btn-ghost btn-sm" onClick={stopPicking}>
-              Cancel
-            </button>
+            {forMe && <p className="chat-pick-hint">Tick more messages to delete them too</p>}
+            <div className="chat-pick-tools">
+              <label className="files-select-all">
+                <input
+                  type="checkbox"
+                  autoFocus
+                  checked={messages.length > 0 && picked.length === messages.length}
+                  ref={(el) => {
+                    if (el) el.indeterminate = picked.length > 0 && picked.length < messages.length;
+                  }}
+                  onChange={() => setPicking(new Set(picked.length === messages.length ? [] : messages.map((m) => m.id)))}
+                />
+                <span>Select all</span>
+              </label>
+              <button
+                type="button"
+                className="btn btn-danger btn-sm"
+                onClick={() => (forMe ? void deleteForMe() : ask(picked, false))}
+                disabled={!picked.length || deleting}
+              >
+                {deleting ? <span className="btn-spinner" /> : <Trash2 size={14} />}
+                <span>
+                  Delete{picked.length ? ` ${picked.length}` : ''}
+                  {forMe && ' for me'}
+                </span>
+              </button>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={stopPicking}>
+                Cancel
+              </button>
+            </div>
           </div>
         ) : closedNote ? (
           <p className="chat-closed">{closedNote}</p>
@@ -1357,33 +1363,18 @@ export default function ChatView<M extends ChatLine>({
         {asking && (
           <ConfirmWindow
             icon={<Trash2 size={18} />}
-            title={asking.length > 1 ? `Delete ${asking.length} messages?` : 'Delete this message?'}
+            title={asking.list.length > 1 ? `Delete ${asking.list.length} messages?` : 'Delete this message?'}
             confirmLabel="Delete for me"
             confirmIcon={<EyeOff size={16} />}
-            onConfirm={() => deletePicked(false)}
+            onConfirm={() => answer(false)}
             other={
-              asking.every(canDeleteForAll)
-                ? { label: 'Delete for everyone', icon: <Trash2 size={16} />, onConfirm: () => deletePicked(true) }
+              asking.list.every(canDeleteForAll)
+                ? { label: 'Delete for everyone', icon: <Trash2 size={16} />, onConfirm: () => answer(true) }
                 : undefined
             }
             onClose={() => setAsking(null)}
             closeRef={closeAsking}
-          >
-            <p>
-              <b>For me:</b> {asking.length > 1 ? 'they go' : 'it goes'} from your chat only. {firstName(otherName)} still sees{' '}
-              {asking.length > 1 ? 'them' : 'it'}
-              {asking.some((m) => m.file) ? ', and files stay in Files' : ''}.
-            </p>
-            {asking.every(canDeleteForAll) ? (
-              <p>
-                <b>For everyone:</b> {asking.length > 1 ? 'they go' : 'it goes'} for {firstName(otherName)} too
-                {asking.some((m) => m.file) ? ', and files go from Files' : ''}.
-              </p>
-            ) : (
-              asking.length > 1 && asking.some(canDeleteForAll) && <p>To delete for everyone, select only your own messages.</p>
-            )}
-            <p>This can’t be undone.</p>
-          </ConfirmWindow>
+          />
         )}
         {filesPanel.shown && (
           <div className={`chat-files-panel ${filesPanel.leaving ? 'leaving' : ''}`} inert={filesPanel.leaving}>

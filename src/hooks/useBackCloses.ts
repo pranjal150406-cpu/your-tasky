@@ -104,6 +104,7 @@ export function useBackCloses(mark: string, open: boolean, onBack: () => boolean
       // to that, so no empty step is left for Back to waste a press on.
       ours.current = null;
       if (leaving.current === location.key) return;
+      if (goingBack === location.key) return; // (another one closed in the same moment: its step goes first, then this runs again)
       leaving.current = location.key;
       if (((window.history.state as { idx?: number } | null)?.idx ?? 0) > 0) {
         goingBack = location.key;

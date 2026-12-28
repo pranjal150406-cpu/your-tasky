@@ -7,7 +7,8 @@ export const CLOSE_MS = 160;
 /**
  * Closes a window smoothly (asked by the user 24 Dec 2026): `close()` first gives it the `closing` class (it fades
  * and slides down, see styles.css), and only then calls `onClose`, which takes it off the page. Pressing close again
- * meanwhile does nothing. With "reduce motion" on, it closes at once.
+ * meanwhile does nothing. With "reduce motion" on, it closes at once, but not before the key that closed it has been heard
+ * by everyone: Esc would find no window any more on its way, and close the chat under it too.
  */
 export function useClosing(onClose: () => void) {
   const [closing, setClosing] = useState(false);
@@ -15,13 +16,10 @@ export function useClosing(onClose: () => void) {
   useEffect(() => {
     onCloseRef.current = onClose;
   });
-  const close = useCallback(() => {
-    if (reducedMotion()) onCloseRef.current();
-    else setClosing(true);
-  }, []);
+  const close = useCallback(() => setClosing(true), []);
   useEffect(() => {
     if (!closing) return;
-    const done = setTimeout(() => onCloseRef.current(), CLOSE_MS);
+    const done = setTimeout(() => onCloseRef.current(), reducedMotion() ? 0 : CLOSE_MS);
     return () => clearTimeout(done);
   }, [closing]);
   return { closing, close };

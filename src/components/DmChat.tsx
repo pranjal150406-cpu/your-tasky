@@ -2,7 +2,6 @@ import { useMemo } from 'react';
 import { useOnline } from '../hooks/usePresence';
 import { useDmChat } from '../hooks/useTaskChat';
 import { useUploads } from '../hooks/useTaskFiles';
-import { dmService } from '../services/dmChat';
 import { addFiles, dmTarget } from '../services/fileUploads';
 import type { DmChat as DmChatInfo, DmMessage, User } from '../types';
 import { asDeleted } from '../utils/chat';
@@ -19,7 +18,7 @@ interface Props {
   onRead?: () => void;
   /** Messages you've deleted: false = gone (only for you), true = "This message was deleted" (for everyone). */
   deleted: ReadonlyMap<string, boolean>;
-  onDeleteMessage: (m: DmMessage, forEveryone: boolean) => void;
+  onDeleteMessages: (list: DmMessage[], forEveryone: boolean) => void;
   /** The 🗑: deletes the whole chat, only for you (the page closes it, with Undo). */
   onDelete: () => void;
   /** Why a delete didn't work. */
@@ -31,7 +30,7 @@ interface Props {
  * its members' chats). Messages and files show up live, like a task's chat. When you're no longer in a team
  * together it stays, read-only.
  */
-export default function DmChat({ chat, user, onClose, backLabel, onRead, deleted, onDeleteMessage, onDelete, deleteError }: Props) {
+export default function DmChat({ chat, user, onClose, backLabel, onRead, deleted, onDeleteMessages, onDelete, deleteError }: Props) {
   const state = useDmChat(chat, user, onRead);
   const target = dmTarget(chat.id);
   const uploads = useUploads(target, state.files);
@@ -52,15 +51,6 @@ export default function DmChat({ chat, user, onClose, backLabel, onRead, deleted
     () => (deleted.size ? all.filter((m) => deleted.get(m.id) !== false).map((m) => (deleted.get(m.id) ? asDeleted(m) : m)) : all),
     [all, deleted],
   );
-
-  /** Selected messages, deleted (the window asked first, so there's no Undo). */
-  async function deleteMessages(list: DmMessage[], forEveryone: boolean) {
-    for (const m of list) {
-      await dmService!.deleteMessage(m, forEveryone);
-      state.applyDeleted(m.id, !forEveryone);
-    }
-    onRead?.(); // (the list of chats shows the newest message)
-  }
 
   return (
     <ChatView
@@ -84,8 +74,7 @@ export default function DmChat({ chat, user, onClose, backLabel, onRead, deleted
       onClose={onClose}
       backLabel={backLabel}
       emptyText={closedNote ? 'Nobody can write here now.' : `Say hello to ${first}. Only the two of you can read this chat.`}
-      onDeleteMessage={onDeleteMessage}
-      onDeleteMessages={deleteMessages}
+      onDeleteMessages={onDeleteMessages}
       onDeleteChat={onDelete}
       notice={deleteError}
     />

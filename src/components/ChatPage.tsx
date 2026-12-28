@@ -78,7 +78,7 @@ interface Props {
   onDmRead?: () => void;
   /** Deletes in personal chats, with Undo (useChatDeletes): what's deleted, and why one didn't work. */
   deletedMessages: ReadonlyMap<string, boolean>;
-  onDeleteMessage: (m: DmMessage, forEveryone: boolean) => void;
+  onDeleteMessages: (list: DmMessage[], forEveryone: boolean) => void;
   /** The 🗑 in a personal chat: deletes it, only for you. */
   onDeleteDm: (chat: DmChatInfo) => void;
   deleteError: string;
@@ -613,7 +613,7 @@ export default function ChatPage(props: Props) {
           backLabel={closeChatLabel}
           onRead={props.onDmRead}
           deleted={props.deletedMessages}
-          onDeleteMessage={props.onDeleteMessage}
+          onDeleteMessages={props.onDeleteMessages}
           onDelete={() => props.onDeleteDm(open.chat)}
           deleteError={props.deleteError}
         />

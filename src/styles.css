@@ -6630,29 +6630,52 @@ kbd {
 }
 .chat-pick-bar {
   display: flex;
-  align-items: center;
+  flex-direction: column;
+  justify-content: center;
   gap: 8px;
   min-height: 63px;
   padding: 10px 14px;
   border-top: 1px solid var(--border);
   background: var(--surface);
 }
-/* A question with two ways to do it: the buttons under each other, the red one on top. */
-.modal-footer.stacked {
-  flex-direction: column-reverse;
-  align-items: stretch;
+.chat-pick-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
-.modal-footer.stacked .spacer {
-  display: none;
+@media (max-width: 380px) {
+  .chat-pick-tools { gap: 6px; }
+  .chat-pick-tools .btn { padding-inline: 10px; }
+  .chat-pick-tools .files-select-all { gap: 7px; padding-left: 0; }
 }
-#confirm-text > p {
+/* (It started with "Delete for me": what to do now. The words that go by themselves come over it.) */
+.chat-pick-hint {
   margin: 0;
+  color: var(--text-muted);
+  font-size: 13px;
+  text-align: center;
 }
-#confirm-text > p + p {
-  margin-top: 8px;
+.chat-main:has(.chat-pick-hint) :is(.chat-said-area, .chat-new-below) {
+  bottom: 108px;
+}
+/* A question that is only its buttons (asked by the user 28 Dec 2026, about deleting a message): under each other, big enough
+   for a thumb, the red one on top and Cancel at the end. */
+.modal-choices {
+  max-width: 340px;
+}
+.modal-footer.stacked {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+  padding: 16px 20px 20px;
+  border-top: 0;
+}
+.modal-footer.stacked .btn {
+  min-height: 46px;
+  font-size: 14.5px;
 }
 /* A 🙂 and a ⋯ beside a message when you point at it (phones: press and hold the message), its menu
-   (Copy text, Edit, Select, Delete for me, Delete for everyone), and a deleted message (a dashed outline, no colour). */
+   (Copy text, Edit, Select, Delete), and a deleted message (a dashed outline, no colour). */
 .chat-msg.has-tools,
 .chat-msg.has-tools .chat-bubble {
   position: relative;
