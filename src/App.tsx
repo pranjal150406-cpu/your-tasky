@@ -1,5 +1,6 @@
-import { useEffect, useLayoutEffect } from 'react';
+import { useEffect, useLayoutEffect, useState } from 'react';
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import AppSkeleton, { hasShapes } from './components/AppSkeleton';
 import { modeOf } from './components/ModeSwitch';
 import { useAuth } from './context/AuthContext';
 import AuthPage from './pages/AuthPage';
@@ -8,6 +9,7 @@ import LegalPage from './pages/LegalPage';
 import JoinPage from './pages/JoinPage';
 import ResetPasswordPage from './pages/ResetPasswordPage';
 import TasksPage from './pages/TasksPage';
+import { savedUser } from './services/auth';
 import { getPendingInvite } from './utils/pendingInvite';
 
 /** Where to go once logged in: back to the invite link they opened before logging in, or home. */
@@ -19,7 +21,10 @@ function afterLogin(): string {
 export default function App() {
   const { user, loading, passwordRecovery } = useAuth();
   const navigate = useNavigate();
-  const { pathname, state } = useLocation() as { pathname: string; state: { newLink?: boolean } | null };
+  const { pathname, search, hash, state } = useLocation() as { pathname: string; search: string; hash: string; state: { newLink?: boolean } | null };
+  // Until the server has said who's logged in: whose login is kept in this browser. Their page stands there already then.
+  const [kept] = useState(() => (hasShapes(pathname, search + hash) ? savedUser() : null));
+  const opening = loading && hasShapes(pathname, search + hash) ? kept : null;
 
   // A reset link always lands on /reset-password, but if Supabase ever sends it to the home page
   // instead (e.g. the address isn't on its allowed list), still take the user to "choose a new password".
@@ -41,11 +46,12 @@ export default function App() {
   // Team mode has its own colours ([data-mode='team'] in styles.css). A layout effect, so the colours
   // change in the same frame as the page (index.html also sets them before the first paint).
   // Invite pages are teal for everyone; the rest of Team mode only once logged in.
-  const teamColours = modeOf(pathname) === 'team' && (Boolean(user) || pathname.startsWith('/join/'));
+  const teamColours = modeOf(pathname) === 'team' && (Boolean(user ?? opening) || pathname.startsWith('/join/'));
   useLayoutEffect(() => {
     document.documentElement.dataset.mode = teamColours ? 'team' : 'personal';
   }, [teamColours]);
 
+  if (opening) return <AppSkeleton user={opening} />;
   if (loading) {
     return (
       <div className="center full">

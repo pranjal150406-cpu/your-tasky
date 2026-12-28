@@ -4,6 +4,15 @@ import { startOfDay } from './dates';
 export type View = 'all' | 'today' | 'upcoming' | 'overdue' | 'completed';
 export type SortKey = 'due' | 'priority' | 'created';
 
+export const sortOptions = (view: View): { value: SortKey; label: string }[] => [
+  { value: 'due', label: view === 'completed' ? 'Sort: Finished' : 'Sort: Due date' },
+  { value: 'priority', label: 'Sort: Priority' },
+  { value: 'created', label: 'Sort: Newest' },
+];
+
+/** Has it a filter by status? (On the others, the page already says it.) */
+export const filtersStatus = (view: View) => view === 'all' || view === 'today';
+
 export const isActive = (t: Task) => t.status !== 'done';
 
 /** A task's name inside a short note: at most 40 characters. */

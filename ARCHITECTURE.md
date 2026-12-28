@@ -65,6 +65,7 @@ There's one extra case. If no kitchen is connected (no Supabase keys in .env.loc
 - Also: Sidebar, ModeSwitch (the Personal/Team switch), TeamPage, ChatPage + ChatView, NotificationBell with [NotificationList.tsx](src/components/NotificationList.tsx) (its coloured boxes), SettingsPage, Reminders, and Toast (the Undo note at the bottom).
 - Today, Upcoming, Overdue and Completed have a colour and two looks of their own: [DayTop.tsx](src/components/DayTop.tsx) is the coloured top and [DayLine.tsx](src/components/DayLine.tsx) the line under it with the tasks on it, [BigCard.tsx](src/components/BigCard.tsx) is a task as a big colour card, [LookSwitch.tsx](src/components/LookSwitch.tsx) is the switch between the two, and [NothingHere.tsx](src/components/NothingHere.tsx) is the drawing on an empty page. TasksPage writes the page and the look on the outermost box (`data-page`, `data-look`); from these, styles.css gives the sky behind the big cards and the left bar their colours (“The sky, and the left bar”). They're registered as colours there (`@property`), so on a computer the browser can melt one page's into the next. The last part of styles.css is for dark mode: it makes every button's box lighter than what's behind it (`--btn-face`, `--btn-edge`).
 - Without internet: [OfflineBar.tsx](src/components/OfflineBar.tsx) is the thin bar at the top, and [OfflineTeam.tsx](src/components/OfflineTeam.tsx) is Team's picture, with the two islands and the plane.
+- While something loads: [Skeletons.tsx](src/components/Skeletons.tsx) has the pale shapes (a “skeleton”) that stand on a page until its tasks, chats or people are there. They're made of the real cards' own boxes, so they have the page's colours by themselves, and nothing jumps when the real ones come. [AppSkeleton.tsx](src/components/AppSkeleton.tsx) is the whole page while the app is still opening and the server hasn't said yet who's logged in.
 - The tour for new people: [Tasky.tsx](src/components/Tasky.tsx) is the logo with eyes, arms and legs, and [Tour.tsx](src/components/Tour.tsx) is what happens on the screen: the haze with a hole where the light is, his hops and his speech bubble. It looks for each button on the page by itself, so the buttons know nothing about the tour. What he says is in [tourNotes.ts](src/utils/tourNotes.ts), one line per note: to add one, add a line there.
 
 **[src/hooks/](src/hooks/): the memory and behaviour behind the screens**
@@ -73,7 +74,7 @@ A hook is a reusable bundle of "remember this, and here's how to change it."
 - [useTasks.ts](src/hooks/useTasks.ts) holds your personal task list, loads it, and offers `createTask`, `updateTask` and `deleteTasks`.
 - useTeams, useTeamTasks, useTaskChat, useDmChats, useNotifications and useReminders do the same job for the other features.
 - useInternet says whether there's internet, so any screen can ask.
-- Some only help the screen: useClosing (windows fade out), useListMotion and useNotificationMotion (cards and notifications slide), useUndoDelete, useBackCloses (the phone's Back button closes a window), useTour (when the tour comes, and when it's over).
+- Some only help the screen: useClosing (windows fade out), useListMotion and useNotificationMotion (cards and notifications slide), useUndoDelete, useBackCloses (the phone's Back button closes a window), useTour (when the tour comes, and when it's over), useShapes (cards that take the place of pale shapes fill up, instead of blinking).
 
 **[src/context/](src/context/): things the whole app shares**
 - AuthContext knows who is logged in. ThemeContext knows light or dark.
@@ -91,6 +92,7 @@ A hook is a reusable bundle of "remember this, and here's how to change it."
   - push.ts, install.ts
   - internet.ts: is the server really there? savedTasks.ts and keepApp.ts: what's kept on this device for when it isn't
   - tour.ts: which notes of the tour each person has seen, on this device
+  - lastPage.ts: the list you were on, its order and look, and the menu's width, so the app opens where you left it
   - storage.ts: a tiny wrapper around localStorage
 
 **[src/utils/](src/utils/): small helper functions that remember nothing**

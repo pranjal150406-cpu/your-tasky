@@ -6,6 +6,7 @@ import { initials } from '../components/Avatar';
 import ConfirmWindow from '../components/ConfirmWindow';
 import FieldMessage from '../components/FieldMessage';
 import GoogleIcon from '../components/GoogleIcon';
+import { JoinSkeleton } from '../components/Skeletons';
 import { NAME_MAX } from '../constants';
 import { useAuth } from '../context/AuthContext';
 import { useBackCloses } from '../hooks/useBackCloses';
@@ -154,11 +155,7 @@ export default function JoinPage() {
       </Message>
     );
   } else if (preview === undefined) {
-    body = (
-      <div className="center">
-        <div className="spinner" />
-      </div>
-    );
+    body = <JoinSkeleton loggedIn={Boolean(user)} />;
   } else if (preview === null || (!preview.enabled && !preview.joined)) {
     const off = preview !== null;
     body = (

@@ -6,6 +6,7 @@ import type { Priority, TaskStatus, TeamTask } from '../types';
 import { isWaiting, sortTeamTasks, teamTaskState } from '../utils/teamTasks';
 import FilterMenu from './FilterMenu';
 import PriorityFilter from './PriorityFilter';
+import { TeamTasksSkeleton } from './Skeletons';
 import TeamTaskItem from './TeamTaskItem';
 
 /** How many open tasks show before "Show all N tasks". */
@@ -193,7 +194,7 @@ export default function TeamTaskList({ tasks, userId, now, title, empty, showTea
       )}
 
       {!tasks ? (
-        <div className="center"><div className="spinner" /></div>
+        <TeamTasksSkeleton filters={onDeleteDone ? 3 : 2} fits={!title} />
       ) : tasks.length === 0 ? (
         onGive ? (
           <GiveCard first onGive={onGive} />

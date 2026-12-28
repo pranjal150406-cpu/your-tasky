@@ -21,8 +21,10 @@ import ConfirmWindow from './ConfirmWindow';
 import FieldMessage from './FieldMessage';
 import GoogleIcon from './GoogleIcon';
 import { modeOf } from './ModeSwitch';
+import PageBody from './PageBody';
 import PasswordInput from './PasswordInput';
 import PasswordStrength from './PasswordStrength';
+import { DeleteSkeleton, SwitchSkeleton } from './Skeletons';
 import { TaskyFace } from './Tasky';
 
 const errorText = (err: unknown) => (err instanceof Error ? err.message : 'Something went wrong.');
@@ -60,7 +62,7 @@ export default function SettingsPage({ user, teams, onSaveAccount, beforeLogOut,
   }, [hash]);
 
   return (
-    <div className="team-home settings">
+    <PageBody className="settings">
       <ProfileCard user={user} onNameDraft={onNameDraft} />
       <AppearanceCard />
       {onTour && <TourCard onTour={onTour} />}
@@ -70,7 +72,7 @@ export default function SettingsPage({ user, teams, onSaveAccount, beforeLogOut,
       {!user.isGuest && <SessionsCard beforeLogOut={beforeLogOut} />}
       <DeleteCard user={user} teams={teams} beforeLogOut={beforeLogOut} />
       <LegalLinks />
-    </div>
+    </PageBody>
   );
 }
 
@@ -434,10 +436,6 @@ function NotificationsCard({ userId }: { userId: string }) {
         <p className="settings-text">Notifications aren’t set up in the database yet. Run supabase/schema.sql again in Supabase’s SQL Editor.</p>
       ) : loadError ? (
         <LoadFailed message={loadError} onRetry={retry} />
-      ) : off === null ? (
-        <div className="settings-loading">
-          <span className="spinner" />
-        </div>
       ) : (
         NOTIFICATION_SWITCHES.map((section) => (
           <div key={section.heading} className="notif-settings">
@@ -452,17 +450,21 @@ function NotificationsCard({ userId }: { userId: string }) {
                         {item.hint}
                       </span>
                     </span>
-                    <label className="switch">
-                      <input
-                        type="checkbox"
-                        role="switch"
-                        checked={!off.includes(item.group)}
-                        onChange={(e) => toggle(item.group, e.target.checked)}
-                        aria-label={item.label}
-                        aria-describedby={`notif-hint-${item.group}`}
-                      />
-                      <span className="switch-track" aria-hidden="true" />
-                    </label>
+                    {off === null ? (
+                      <SwitchSkeleton />
+                    ) : (
+                      <label className="switch">
+                        <input
+                          type="checkbox"
+                          role="switch"
+                          checked={!off.includes(item.group)}
+                          onChange={(e) => toggle(item.group, e.target.checked)}
+                          aria-label={item.label}
+                          aria-describedby={`notif-hint-${item.group}`}
+                        />
+                        <span className="switch-track" aria-hidden="true" />
+                      </label>
+                    )}
                   </li>
                   {error && pressed === item.group && (
                     <li>
@@ -591,7 +593,7 @@ function PushSetting({ userId }: { userId: string }) {
             </span>
           </span>
           {state === null ? (
-            <span className="spinner push-spinner" aria-label="Loading" />
+            <SwitchSkeleton />
           ) : canSwitch ? (
             <label className="switch">
               <input
@@ -696,10 +698,6 @@ function PrivacyCard() {
         <p className="settings-text">Chat privacy isn’t set up in the database yet. Run supabase/schema.sql again in Supabase’s SQL Editor.</p>
       ) : loadError ? (
         <LoadFailed message={loadError} onRetry={retry} />
-      ) : on === null ? (
-        <div className="settings-loading">
-          <span className="spinner" />
-        </div>
       ) : (
         <ul className="notif-settings-list">
           <li className="notif-setting">
@@ -710,17 +708,21 @@ function PrivacyCard() {
                 won’t see when they’ve read yours either.
               </span>
             </span>
-            <label className="switch">
-              <input
-                type="checkbox"
-                role="switch"
-                checked={on}
-                onChange={(e) => change(e.target.checked)}
-                aria-label="Show when I’ve read messages"
-                aria-describedby="privacy-hint-seen"
-              />
-              <span className="switch-track" aria-hidden="true" />
-            </label>
+            {on === null ? (
+              <SwitchSkeleton />
+            ) : (
+              <label className="switch">
+                <input
+                  type="checkbox"
+                  role="switch"
+                  checked={on}
+                  onChange={(e) => change(e.target.checked)}
+                  aria-label="Show when I’ve read messages"
+                  aria-describedby="privacy-hint-seen"
+                />
+                <span className="switch-track" aria-hidden="true" />
+              </label>
+            )}
           </li>
         </ul>
       )}
@@ -969,7 +971,7 @@ function DeleteCard({ user, teams, beforeLogOut }: Pick<Props, 'user' | 'teams' 
       <ErrorNote message={error} onClose={() => setError('')} />
 
       {teams === null && teamService ? (
-        <div className="center"><div className="spinner" /></div>
+        <DeleteSkeleton />
       ) : owned.length > 0 ? (
         <div className="handover">
           <p className="settings-text">

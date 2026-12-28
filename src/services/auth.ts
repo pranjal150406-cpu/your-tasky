@@ -227,7 +227,7 @@ function fromSupabaseUser(u: SupabaseUser): User {
 }
 
 /** Whose login is kept in this browser: what there is to go by when the server can't be asked (no internet). */
-function savedUser(): User | null {
+export function savedUser(): User | null {
   const login = savedLogin();
   return login && fromSupabaseUser(login.user);
 }

@@ -260,6 +260,9 @@ button {
 .center.full {
   height: 100%;
 }
+.center.full .spinner {
+  animation: spin 0.7s linear infinite, sk-in 0.3s 0.4s ease backwards; /* (only when it takes a moment) */
+}
 
 .spinner {
   width: 28px;
@@ -1901,7 +1904,7 @@ html:not(.reveal-shrink)::view-transition-new(root) {
   border-radius: var(--radius);
   box-shadow: var(--shadow-sm);
   transition: border-color 0.15s, box-shadow 0.2s, transform 0.2s;
-  animation: fade-in 0.2s ease;
+  animation: var(--come, fade-in) 0.2s ease; /* (--come: in the place of a shape, "While it loads") */
 }
 .task::before {
   content: '';
@@ -1990,7 +1993,7 @@ html:not(.reveal-shrink)::view-transition-new(root) {
   --overdue-border: #f5b1c0;
   --overdue-glow: rgba(226, 58, 91, 0.14);
   --card-grey: color-mix(in srgb, var(--text) 40%, var(--text-muted)); /* the grey words: darker, the lines run behind them */
-  animation: fade-in 0.2s ease, overdue-pulse 2.8s ease-in-out infinite;
+  animation: var(--come, fade-in) 0.2s ease, overdue-pulse 2.8s ease-in-out infinite;
 }
 [data-theme='dark'] .task.is-overdue {
   --overdue-bg: #3a1a28;
@@ -2397,10 +2400,6 @@ kbd {
 .app-shell[data-look='cards'] .main .page-error {
   background: color-mix(in srgb, var(--red) 10%, var(--surface));
 }
-.app-shell[data-look='cards'] .main .spinner {
-  border-color: color-mix(in srgb, var(--text) 26%, transparent);
-  border-top-color: var(--text); /* (it turns where the sky melts away: seen on both) */
-}
 /* The left bar. (Its colours lie over the violet it has on the other pages.) */
 .sidebar::before {
   content: '';
@@ -2765,7 +2764,7 @@ kbd {
   -webkit-mask-image: linear-gradient(transparent, #000 34px, #000 calc(100% - 44px), transparent);
   mask-image: linear-gradient(transparent, #000 34px, #000 calc(100% - 44px), transparent);
   transform-origin: top;
-  animation: line-draw 0.8s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+  animation: var(--come, line-draw) 0.8s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
 }
 @keyframes line-draw {
   from { transform: scaleY(0); }
@@ -2833,7 +2832,7 @@ kbd {
   font-size: 16px;
   font-weight: 800;
   line-height: 1.25;
-  animation: fade-in 0.2s ease; /* (with its cards) */
+  animation: var(--come, fade-in) 0.2s ease; /* (with its cards) */
 }
 .day-leaf {
   display: grid;
@@ -2871,7 +2870,7 @@ kbd {
   --shade: rgba(255, 255, 255, 0.34);
   --chip: rgba(255, 255, 255, 0.72);
   --card-grey: color-mix(in srgb, var(--text) 62%, var(--deep));
-  animation: line-in 0.4s calc(var(--at) * 45ms) cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+  animation: var(--come, line-in) 0.4s calc(var(--at) * 45ms) cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
 }
 @keyframes line-in {
   from { opacity: 0; transform: translateX(16px); }
@@ -3066,7 +3065,7 @@ kbd {
   display: flex;
   min-height: 174px;
   color: var(--ink);
-  animation: big-in 0.4s calc(var(--at) * 45ms) cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+  animation: var(--come, big-in) 0.4s calc(var(--at) * 45ms) cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
 }
 @keyframes big-in {
   from { opacity: 0; transform: translateY(18px) scale(0.94); }
@@ -6366,9 +6365,6 @@ kbd {
 [data-theme='dark'] .chat-pane {
   --chat-bg: var(--surface-2);
 }
-.chat-body > .center {
-  margin: auto;
-}
 .chat-older {
   align-self: center;
   margin-bottom: 6px;
@@ -7151,12 +7147,6 @@ textarea.chat-input {
   color: var(--text-subtle);
   font-size: 13px;
   line-height: 1.45;
-}
-.task-files-loading {
-  display: grid;
-  place-items: center;
-  padding: 10px;
-  color: var(--text-subtle);
 }
 /* Files dragged over: the whole part lights up. */
 .task-files.drop-over .file-list,
@@ -8236,11 +8226,6 @@ button.notif-item:hover .notif-check {
     transform: none;
   }
 }
-.notif-loading {
-  display: grid;
-  place-items: center;
-  padding: 36px;
-}
 .notif-empty {
   padding: 36px 30px 40px;
   text-align: center;
@@ -8334,11 +8319,6 @@ button.notif-item:hover .notif-check {
 .notif-setting-label {
   font-size: 14px;
   font-weight: 600;
-}
-.settings-loading {
-  display: grid;
-  place-items: center;
-  padding: 20px;
 }
 @media (prefers-reduced-motion: reduce) {
   .bell-count,
@@ -9033,9 +9013,6 @@ button.notif-item:hover .notif-check {
 .new-chat .form-error {
   margin: 4px 6px 6px;
 }
-.new-chat .center {
-  min-height: 108px; /* two people's room */
-}
 .new-chat ul {
   min-height: 0;
   margin: 0;
@@ -9725,12 +9702,6 @@ button.notif-item:hover .notif-check {
 .push-settings {
   margin-top: 6px;
   padding-bottom: 4px;
-}
-.push-spinner {
-  flex-shrink: 0;
-  width: 20px;
-  height: 20px;
-  border-width: 2px;
 }
 .push-note {
   margin: 0 0 8px;
@@ -10517,6 +10488,289 @@ button.notif-item:hover .notif-check {
     animation: none !important;
     transition: none !important;
   }
+}
+
+/* ───────── While it loads ─────────
+   On slow internet a page shows pale shapes of what's coming (components/Skeletons.tsx; asked by the user 28 Dec 2026):
+   the real thing's own boxes, in the page's own colours, with bars where words will be. They come in after a moment, so
+   fast internet never shows them. A light goes over all of them together: it's one box that moves, which costs the
+   browser next to nothing, also on a slow phone. */
+.skeleton {
+  position: relative;
+  overflow: clip;
+  overflow-clip-margin: 14px; /* (room for the cards' shadows) */
+  pointer-events: none;
+  animation: sk-in 0.3s 0.2s ease backwards;
+}
+@keyframes sk-in {
+  from { opacity: 0; }
+}
+/* The real thing in the place of a shape doesn't come in from nothing: a card starts as pale as its shape and fills up.
+   And shapes that follow others, or what stood there already while the app opened, are there at once. */
+.from-shape {
+  --come: from-shape;
+}
+@keyframes from-shape {
+  from { opacity: 0.45; }
+}
+.at-once,
+.sk-alone.at-once .sk-bar,
+.opening :is(.chat-page, .team-home:not(.skeleton)) {
+  animation: none !important;
+}
+.sk-shapes {
+  display: contents;
+}
+.sk-shapes *,
+.sk-shapes *::before,
+.sk-shapes *::after {
+  animation: none !important; /* (nothing in it moves by itself: only the light does) */
+}
+.sk-light {
+  --light: 0.62;
+  position: absolute;
+  z-index: 3;
+  inset: 0;
+  overflow: hidden;
+}
+[data-theme='dark'] .sk-light {
+  --light: 0.075;
+}
+/* A slanted band, soft at both sides. (Slanted by itself, not by its gradient: that would be cut off at the corners.) */
+.sk-light::after {
+  --half: rgb(255 255 255 / calc(var(--light) * 0.42));
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 64%;
+  background: linear-gradient(90deg, transparent, var(--half) 28%, rgb(255 255 255 / var(--light)) 50%, var(--half) 72%, transparent);
+  transform: translateX(-150%) skewX(-12deg);
+  animation: sk-light 2.1s cubic-bezier(0.45, 0.1, 0.5, 0.95) infinite; /* (all together: Skeletons.tsx) */
+}
+/* It's strongest in the middle, and fades at both ends: there you'd see where the shapes end and the page goes on. */
+@keyframes sk-light {
+  0%, 24% { opacity: 0; }
+  40%, 45% { opacity: 1; }
+  58%, 100% { opacity: 0; }
+  88%, 100% { transform: translateX(206%) skewX(-12deg); }
+}
+/* A bar for words, in the colour of the page. */
+.sk-bar {
+  --sk: color-mix(in srgb, var(--accent) 25%, transparent);
+  display: inline-block;
+  max-width: 100%;
+  height: 0.72em;
+  border-radius: 1em;
+  background: var(--sk);
+  vertical-align: middle;
+}
+[data-page] .main .sk-bar {
+  --sk: color-mix(in srgb, var(--day-text) 27%, transparent);
+}
+/* In a page's heading they stand by themselves (what they stand for, like "7 open tasks", isn't known yet). */
+.sk-alone .sk-bar {
+  animation: sk-in 0.3s 0.2s ease backwards;
+}
+.app-shell[data-look='cards'] .page-header .sk-bar,
+.main .day-top .sk-bar {
+  --sk: color-mix(in srgb, currentColor 34%, transparent);
+}
+.sk-words {
+  min-width: 0;
+}
+.skeleton .sk-face {
+  background: color-mix(in srgb, var(--accent) 30%, var(--surface));
+}
+.sk-line {
+  display: block;
+}
+
+/* The app is still opening (components/AppSkeleton.tsx): what's known already but can't be used yet is there, pale. */
+.sk-soon {
+  opacity: 0.45;
+  box-shadow: none;
+  animation: sk-in 0.3s 0.2s ease backwards;
+}
+/* Nor these in the left bar: they turn pale after the same moment. (Its pages can be opened already.) */
+.opening .sidebar :is(.nav-add, .nav-tour, .bell-btn, .sidebar-footer > .icon-btn) {
+  pointer-events: none;
+  animation: sk-wait 0.3s 0.2s ease forwards;
+}
+@keyframes sk-wait {
+  to { opacity: 0.45; }
+}
+.sk-chats {
+  display: contents;
+}
+.opening .day-top:not(.at-once) {
+  animation: sk-in 0.3s 0.2s ease backwards;
+}
+.opening .day-top :is(.day-pic, .day-column) * {
+  animation: none; /* (its picture moves once the page is there) */
+}
+
+/* Personal. All tasks: the white card, with the app's own colour in its lines. */
+.skeleton .task:not(.on-line, .team-task) {
+  --task-line: var(--accent);
+}
+.skeleton .task:not(.on-line, .team-task)::before {
+  background: color-mix(in srgb, var(--accent) 45%, var(--surface));
+}
+.skeleton .task:not(.on-line, .team-task)::after {
+  opacity: 0.2;
+}
+.skeleton .badge {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+/* On the line, and the big cards: in the page's colour. */
+.skeleton .task.on-line {
+  --c1: var(--day-b);
+  --c2: var(--day-b);
+  --ring: color-mix(in srgb, var(--day-b) 45%, var(--bg));
+  --pale1: color-mix(in srgb, var(--day-b) 9%, var(--surface));
+  --pale2: color-mix(in srgb, var(--day-b) 20%, var(--surface));
+}
+.skeleton .task.on-line::before {
+  box-shadow: none;
+}
+.skeleton :is(.day-line, .day-leaf) {
+  opacity: 0.45;
+}
+.skeleton .big-card {
+  --c1: color-mix(in srgb, var(--day-a) 46%, var(--surface));
+  --c2: color-mix(in srgb, var(--day-b) 46%, var(--surface));
+  --shade: rgb(255 255 255 / 0.2);
+  color: var(--day-text);
+}
+[data-theme='dark'] .skeleton .big-card {
+  --shade: rgb(255 255 255 / 0.05);
+}
+.skeleton .big-card .check {
+  border-color: color-mix(in srgb, currentColor 35%, transparent);
+}
+
+/* Team. */
+.skeleton .team-task {
+  --p1: var(--accent);
+  --p2: var(--accent);
+}
+.skeleton .task-face {
+  box-shadow: 0 0 0 3px var(--surface), 0 0 0 6px color-mix(in srgb, var(--accent) 38%, var(--surface));
+}
+.skeleton .search {
+  height: 40px;
+}
+@container (min-width: 661px) {
+  .skeleton .filter { width: 134px; }
+}
+.skeleton .wait-row {
+  --row: color-mix(in srgb, var(--accent) 13%, var(--surface));
+}
+.skeleton .wait-row .sk-face {
+  width: 38px;
+  height: 38px;
+}
+.skeleton .team-tile {
+  opacity: 0.5;
+  box-shadow: none;
+}
+.skeleton .team-tile .sk-bar {
+  --sk: rgb(255 255 255 / 0.55);
+}
+.sidebar .skeleton .sk-bar {
+  --sk: rgb(255 255 255 / 0.2);
+}
+.sidebar .sk-light {
+  display: none; /* (between its few rows you'd see a pale box go by) */
+}
+
+/* Chats. An opened chat: bubbles on both sides, the newest at the bottom, up to where the chat begins on the screen. */
+.sk-rows {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.sk-pane :is(.chat-files-btn, .chat-delete-btn) {
+  pointer-events: none;
+  opacity: 0.6;
+}
+[data-theme='dark'] .sk-pane .sk-face {
+  background: color-mix(in srgb, var(--accent) 30%, var(--surface));
+}
+.sk-rows .chat-list-items {
+  overflow: hidden;
+}
+.chat-list .chat-list-items.sk-boxes {
+  gap: 8px;
+}
+.chat-row.sk-box {
+  background: color-mix(in srgb, var(--accent) 7%, var(--surface));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 24%, transparent);
+}
+.sk-chat {
+  position: absolute; /* over the box with the messages, with the same room at its sides */
+  z-index: 1;
+  inset: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  padding: 12px max(16px, calc((100% - 860px) / 2)) 16px;
+  overflow: hidden;
+  transition: opacity 0.26s ease;
+}
+.sk-chat.going {
+  opacity: 0;
+}
+.sk-chat .chat-msg {
+  flex-shrink: 0;
+}
+.sk-chat .chat-bubble {
+  box-shadow: none;
+}
+.sk-chat .mine .chat-bubble {
+  background: color-mix(in srgb, var(--accent) 48%, var(--chat-bg));
+}
+.sk-chat .mine .sk-bar {
+  --sk: color-mix(in srgb, var(--accent-contrast) 55%, transparent);
+}
+.sk-pane .chat-compose {
+  pointer-events: none;
+}
+.sk-pane .sk-input {
+  flex: 1;
+  height: 42px;
+  border-radius: 21px;
+}
+.sk-pane .chat-send {
+  opacity: 0.45;
+  box-shadow: none;
+}
+
+/* The small places. */
+.sk-notes .notif {
+  --c1: var(--accent);
+  --c3: var(--accent);
+}
+.sk-switch {
+  display: inline-flex;
+  flex-shrink: 0;
+  opacity: 0.55;
+}
+.sk-join .team-badge {
+  opacity: 0.45;
+  animation: none;
+}
+.sk-join .btn-primary {
+  opacity: 0.45;
+  box-shadow: none;
+}
+.sk-join .btn-primary .sk-bar {
+  --sk: rgb(255 255 255 / 0.8);
+}
+@media (prefers-reduced-motion: reduce) {
+  .skeleton, .sk-bar, .sk-soon { animation: none !important; }
+  .sk-light { display: none; }
 }
 
 /* ── Dark mode: buttons you can see ──

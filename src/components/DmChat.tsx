@@ -67,6 +67,7 @@ export default function DmChat({ chat, user, onClose, backLabel, onRead, deleted
       user={user}
       draftKey={target}
       unread={chat.unread}
+      noneYet={chat.last === null}
       uploads={uploads}
       otherName={chat.otherName}
       online={online}

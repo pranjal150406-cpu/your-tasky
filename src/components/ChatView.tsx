@@ -52,6 +52,7 @@ import { startOfDay } from '../utils/dates';
 import { FILE_ACCEPT, FILE_TYPES_TEXT, formatSize, nameForPasted, previewOf } from '../utils/files';
 import Avatar from './Avatar';
 import { FileIcon, useFileOpener } from './FileViewer';
+import { MessagesSkeleton, SHAPES_GO_MS } from './Skeletons';
 import { percentOf, useFileDrop } from './TaskFiles';
 import ThemeToggle from './ThemeToggle';
 
@@ -134,6 +135,8 @@ interface Props<M extends ChatLine> {
   draftKey: string;
   /** How many messages you haven't read (as the chat opens: it's read from then on). */
   unread: number;
+  /** The lists say that nobody has written here yet: then no shapes of messages while it loads. */
+  noneYet?: boolean;
   /** Your files on their way to this chat (or that failed). */
   uploads: Upload[];
   /** Who's on the other side. */
@@ -182,6 +185,7 @@ export default function ChatView<M extends ChatLine>({
   user,
   draftKey,
   unread,
+  noneYet = false,
   uploads,
   otherName,
   online,
@@ -274,6 +278,7 @@ export default function ChatView<M extends ChatLine>({
   });
   const bodyRef = useRef<HTMLDivElement>(null);
   const motion = useMessageMotion(); // how messages come in
+  const shapes = useLeaving(loading && !noneYet, SHAPES_GO_MS); // where they'll be: they go while the messages slide in
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const atBottom = useRef(true);
   const opened = useRef(false); // the messages (or "No messages yet") have been on screen
@@ -1003,10 +1008,9 @@ export default function ChatView<M extends ChatLine>({
           if (filesOpen && e.currentTarget.contains(at) && !at.closest('.chat-files-panel, .chat-files-line, .viewer-overlay')) setFilesOpen(false);
         }}
       >
+        {shapes.shown && <MessagesSkeleton going={shapes.leaving} />}
         <div className="chat-body" ref={bodyRef} onScroll={onScroll} aria-live="polite" aria-busy={loading}>
-          {loading ? (
-            <div className="center"><div className="spinner" /></div>
-          ) : (
+          {!loading && (
             <>
               {more && (
                 <button type="button" className="btn btn-ghost btn-sm chat-older" onClick={showOlder} disabled={loadingOlder}>

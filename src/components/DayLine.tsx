@@ -1,4 +1,5 @@
 import { useMemo, type ReactElement } from 'react';
+import { useFollows } from '../hooks/useShapes';
 import type { Task } from '../types';
 import { clockTime } from '../utils/dates';
 import { besideTask, byDay, type Beside, type DayView } from '../utils/dayPages';
@@ -22,15 +23,16 @@ interface Props {
  */
 export default function DayLine({ view, tasks, byTime, now, card }: Props) {
   const days = useMemo(() => (byTime && view !== 'today' ? byDay(tasks, view, now) : null), [byTime, view, tasks, now]);
+  const from = useFollows() ? 'from-shape' : '';
   const draw = (task: Task, at: number) => card(task, besideTask(task, view, now, days !== null), at);
 
   if (days) {
     return (
       <>
-        <i className="day-line from-day" data-move="line" aria-hidden="true" />
+        <i className={`day-line from-day ${from}`} data-move="line" aria-hidden="true" />
         {days.map(({ key, day, name, tasks: its, from }) => (
           <section key={key} className="day-group">
-            <h2 className="day-heading" data-move={`day-${key}`}>
+            <h2 className={`day-heading ${from}`} data-move={`day-${key}`}>
               <span className="day-leaf" aria-hidden="true">
                 {day ? (
                   <>
@@ -67,7 +69,7 @@ export default function DayLine({ view, tasks, byTime, now, card }: Props) {
   return (
     <>
       {/* (data-move: when the last task goes, the line fades with it. See useListMotion.) */}
-      <i className={`day-line ${showNow && !late ? 'from-now' : ''}`} data-move="line" aria-hidden="true" />
+      <i className={`day-line ${showNow && !late ? 'from-now' : ''} ${from}`} data-move="line" aria-hidden="true" />
       <ul className="task-list">{cards}</ul>
     </>
   );

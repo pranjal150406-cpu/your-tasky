@@ -7,6 +7,7 @@ import { useOnline } from '../hooks/usePresence';
 import { dmService } from '../services/dmChat';
 import type { DmPerson, Team } from '../types';
 import Avatar, { initials } from './Avatar';
+import { PeopleSkeleton } from './Skeletons';
 
 /** Space between the + and the box (its arrow is in there), and between the box and the edges around it. */
 const GAP = 10;
@@ -148,7 +149,7 @@ export default function NewChatBox({ button, ownedTeams, onPick, onClose, replac
         )}
         {error && <p className="form-error" role="alert">{error}</p>}
         {people === null ? (
-          <div className="center"><div className="spinner" /></div>
+          <PeopleSkeleton />
         ) : people.length === 0 ? (
           !error && <p className="new-chat-none">Nobody to chat with yet. You can chat with anyone who is in a team with you.</p>
         ) : shown.length === 0 ? (

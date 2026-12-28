@@ -5,6 +5,7 @@ import { NEW_CHAT_STEP, useBackCloses } from '../hooks/useBackCloses';
 import { useBoxWidth } from '../hooks/useBoxWidth';
 import { useOnline } from '../hooks/usePresence';
 import { useRowMotion } from '../hooks/useRowMotion';
+import { shapesSeen, useFollows } from '../hooks/useShapes';
 import { PRIORITY_LABELS } from '../constants';
 import { dmService } from '../services/dmChat';
 import type { DmChat as DmChatInfo, DmMessage, Priority, TaskStatus, Team, TeamTask, User } from '../types';
@@ -17,6 +18,7 @@ import ChatOrbit from './ChatOrbit';
 import { firstName } from './ChatView';
 import DmChat from './DmChat';
 import NewChatBox from './NewChatBox';
+import { ChatRowsSkeleton, ChatSkeleton } from './Skeletons';
 import TaskChat from './TaskChat';
 import ThemeToggle from './ThemeToggle';
 
@@ -38,10 +40,14 @@ const THIN_PX = 180;
 interface Props {
   /** The open chat (none: only the list, on the Chats page). */
   open: OpenChat;
-  /** None is open yet, but one is on its way (its link was opened): its side waits. */
-  coming: boolean;
+  /** The app itself is still opening (components/AppSkeleton.tsx): only shapes. */
+  opening?: boolean;
+  /** None is open yet, but one is on its way (its link was opened): shapes of a chat stand in its place. */
+  coming: Tab | null;
   /** The task chats to list: the tasks of the page the chat was opened from, or all of them on the Chats page. */
   tasks: TeamTask[];
+  /** …which are still loading. */
+  tasksLoading: boolean;
   /** Where those tasks are from (under "Chats" on the Tasks tab). */
   where: string;
   /** The tasks are from several teams: each row says which. */
@@ -148,8 +154,8 @@ function LastMessage({ who, text, file }: { who: string | null; text: string; fi
  * or the open chat fills the screen.
  */
 export default function ChatPage(props: Props) {
-  const { open, coming, tasks, where, showTeam, dms, dmError, user, onPickTask, onPickDm, onStartDm, ownedTeams, onCloseChat, closeChatLabel, onLeave, leaveLabel } = props;
-  const openKind: Tab | null = open?.kind === 'dm' ? 'people' : open?.kind === 'task' ? 'tasks' : null;
+  const { opening = false, open, coming, tasks, tasksLoading, where, showTeam, dms, dmError, user, onPickTask, onPickDm, onStartDm, ownedTeams, onCloseChat, closeChatLabel, onLeave, leaveLabel } = props;
+  const openKind: Tab | null = open?.kind === 'dm' ? 'people' : open?.kind === 'task' ? 'tasks' : coming;
   const [tab, setTab] = useState<Tab>(openKind ?? 'people');
   // Another chat opened (from a notification, a card…): show its tab.
   const [tabFor, setTabFor] = useState(openKind);
@@ -244,8 +250,17 @@ export default function ChatPage(props: Props) {
   const peopleNew = peopleUnread - (dmRows.find((c) => c.id === openDm?.id)?.unread ?? 0);
   const tasksUnread = taskRows.reduce((n, t) => n + t.chatUnread, 0);
   const tasksNew = tasksUnread - (taskRows.find((t) => t.id === openTask?.id)?.chatUnread ?? 0);
-  // The empty side comes right after the list, not with it (and not while the chats are loading).
-  const listDrawn = useAfterPaint(dms !== null || dmError !== '');
+  // The empty side comes right after the list, not with it. On slow internet it doesn't wait for the chats: its rings go
+  // round with nobody on them yet, and everyone hops onto their place once they're there.
+  const chatsComing = dms === null && !dmError;
+  const [slow, setSlow] = useState(shapesSeen);
+  useEffect(() => {
+    if (!chatsComing) return;
+    const timer = setTimeout(() => setSlow(true), 500);
+    return () => clearTimeout(timer);
+  }, [chatsComing]);
+  const listDrawn = useAfterPaint(!opening && (!chatsComing || slow));
+  const follows = useFollows();
   // Green dots for the people you can still write to.
   const online = useOnline(dmRows.filter((c) => c.canWrite && c.otherId).map((c) => c.otherId!));
 
@@ -268,7 +283,7 @@ export default function ChatPage(props: Props) {
   }, [open, picking, onLeave]);
 
   return (
-    <div className={`chat-page ${open ? '' : 'nothing-open'}`}>
+    <div className={`chat-page ${open || coming ? '' : 'nothing-open'} ${follows ? 'at-once' : ''}`}>
       <aside ref={listRef} className="chat-list" aria-label="Chats">
         <header className="chat-list-head">
           <button type="button" className="icon-btn" onClick={onLeave} aria-label={leaveLabel} title={`${leaveLabel}${open ? '' : ' (Esc)'}`}>
@@ -345,7 +360,7 @@ export default function ChatPage(props: Props) {
         <div id="chat-tab-panel" role="tabpanel" aria-labelledby={`chat-tab-${tab}`} className="chat-tab-panel">
           {tab === 'people' ? (
             dms === null && !dmError ? (
-              <div className="center"><div className="spinner" /></div>
+              <ChatRowsSkeleton />
             ) : (
               <>
                 {dmError && <p className="form-error chat-list-error">{dmError}</p>}
@@ -408,6 +423,8 @@ export default function ChatPage(props: Props) {
                 )}
               </>
             )
+          ) : tasksLoading && taskRows.length === 0 ? (
+            <ChatRowsSkeleton tasks showTeam={showTeam} />
           ) : taskRows.length === 0 ? (
             <div className="chat-list-empty">
               <MessageCircle size={30} strokeWidth={1.5} />
@@ -566,14 +583,12 @@ export default function ChatPage(props: Props) {
           onDelete={() => props.onDeleteDm(open.chat)}
           deleteError={props.deleteError}
         />
+      ) : coming ? (
+        <ChatSkeleton task={coming === 'tasks'} onBack={onCloseChat} backLabel={closeChatLabel} />
       ) : (
-        <section className={`chat-none ${coming || !listDrawn ? 'waiting' : ''}`} aria-label={coming ? 'Loading the chat' : 'No chat open'}>
+        <section className={`chat-none ${listDrawn ? '' : 'waiting'}`} aria-label="No chat open">
           <ThemeToggle className="chat-none-theme" />
-          {coming ? (
-            <div className="spinner" />
-          ) : (
-            listDrawn && <ChatOrbit chats={dms} online={online} onPick={onPickDm} onNew={dmService ? () => setPicking(true) : undefined} />
-          )}
+          {listDrawn && <ChatOrbit chats={dms} coming={chatsComing} online={online} onPick={onPickDm} onNew={dmService ? () => setPicking(true) : undefined} />}
         </section>
       )}
     </div>

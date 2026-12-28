@@ -12,8 +12,9 @@ const PEOPLE: Place[] = [[1, 225], [2, 315], [2, 75], [3, 150], [3, 294], [3, 78
 const TOYS: [toy: string, ...Place][] = [['👋', 1, 45], ['🎉', 2, 195], ['💬', 3, 222], ['❤️', 3, 6]];
 
 interface Props {
-  /** Your personal chats, newest message first (null: they couldn't be loaded). */
+  /** Your personal chats, newest message first (null: they couldn't be loaded, or are still on their way: `coming`). */
   chats: DmChat[] | null;
+  coming: boolean;
   /** Who's online now. */
   online: ReadonlySet<string>;
   onPick: (chat: DmChat) => void;
@@ -35,7 +36,7 @@ function Arm({ place: [ring, at], as: Tag = 'span', children }: { place: Place; 
  * with go round slowly, and a press on a face opens that chat. Come to a face with the mouse or the keyboard and
  * everyone waits for you, and its name shows. Only drawn on computers: phones show the list or a chat (styles.css).
  */
-export default function ChatOrbit({ chats, online, onPick, onNew }: Props) {
+export default function ChatOrbit({ chats, coming, online, onPick, onNew }: Props) {
   // Everyone keeps their place while you look: a new message changes the order in the list, but nobody jumps to another
   // ring. Someone new gets a place that's still free.
   const [ids, setIds] = useState<string[]>([]);
@@ -121,7 +122,7 @@ export default function ChatOrbit({ chats, online, onPick, onNew }: Props) {
         )}
       </div>
       <h2 className="orbit-title">{people.length > 0 || chats === null ? 'Pick a chat' : 'Say hello!'}</h2>
-      <p>{people.length > 0 ? 'press a face, or start a new one' : 'start a chat with someone in your teams'}</p>
+      <p>{people.length > 0 ? 'press a face, or start a new one' : coming ? 'your people are on their way…' : 'start a chat with someone in your teams'}</p>
       {onNew && (
         <button type="button" className="btn btn-primary orbit-new" onClick={onNew} aria-haspopup="dialog">
           <Plus size={17} />

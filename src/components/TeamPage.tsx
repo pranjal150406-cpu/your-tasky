@@ -10,6 +10,8 @@ import type { Team, TeamInvite, TeamMember, User } from '../types';
 import { initials } from './Avatar';
 import HandOverModal from './HandOverModal';
 import { confirmRemove, MemberRow, OnlineTag, OrderSelect, sortMembers, useMemberOrder, when } from './MemberList';
+import PageBody from './PageBody';
+import { InviteSkeleton, MembersSkeleton } from './Skeletons';
 import TeamNameModal from './TeamNameModal';
 
 /** How many members the team page shows; the rest are on the "all members" page. */
@@ -123,7 +125,7 @@ export default function TeamPage({ user, team, onTeamsChanged, onChatWith, tasks
   }
 
   return (
-    <div className="team-home">
+    <PageBody>
       {error && (
         <div className="form-error page-error" role="alert">
           <span>{error}</span>
@@ -186,7 +188,7 @@ export default function TeamPage({ user, team, onTeamsChanged, onChatWith, tasks
             {memberCount > 1 && <OrderSelect order={order} onChange={setOrder} />}
           </div>
           {!members ? (
-            <div className="center"><div className="spinner" /></div>
+            <MembersSkeleton n={Math.min(memberCount, PREVIEW_COUNT)} />
           ) : sorted.length === 0 ? (
             <p className="team-empty-note">
               {isOwner
@@ -218,6 +220,7 @@ export default function TeamPage({ user, team, onTeamsChanged, onChatWith, tasks
       </section>
 
       {/* The invite link sits near the bottom: the people come first (decided 17 Dec 2026). */}
+      {isOwner && !invite && !members && <InviteSkeleton />}
       {isOwner && invite && (
         <InviteCard team={team} invite={invite} onChange={setInvite} onError={setError} />
       )}
@@ -266,7 +269,7 @@ export default function TeamPage({ user, team, onTeamsChanged, onChatWith, tasks
           onClose={() => setRenaming(false)}
         />
       )}
-    </div>
+    </PageBody>
   );
 }
 

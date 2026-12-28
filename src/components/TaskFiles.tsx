@@ -11,6 +11,7 @@ import { linksIn } from '../utils/links';
 import ConfirmWindow from './ConfirmWindow';
 import { fetchAhead, fetchSoon } from '../services/pictures';
 import { downloadFile, FileIcon, useFileOpener } from './FileViewer';
+import { FilesSkeleton } from './Skeletons';
 
 const firstName = (name: string) => name.trim().split(/\s+/)[0] || name;
 const TOUCH = '(hover: none) and (pointer: coarse)';
@@ -130,6 +131,8 @@ interface PanelProps<F extends StoredFile> {
   userId: string;
   /** The files (null while loading), and removing one. */
   list: { files: F[] | null; error: string; setError: (e: string) => void; remove: (file: F) => Promise<void> };
+  /** How many there are, as far as the page knows: that many shapes stand there while they load. */
+  expected: number;
   uploads: Upload[];
   canAdd: boolean;
   /** No room for more (the button is off, with `fullTitle` saying why). */
@@ -161,7 +164,7 @@ interface FileGroup<F> {
  * A list of files: open, download, add (button, or drop them here on a computer), remove. A task's files
  * (TaskFiles below) and a personal chat's (DmFiles) look and work the same.
  */
-function FilesPanel<F extends StoredFile>({ id, userId, list, uploads, canAdd, full, fullTitle, onAdd, confirmText, note, onClose, groups }: PanelProps<F>) {
+function FilesPanel<F extends StoredFile>({ id, userId, list, expected, uploads, canAdd, full, fullTitle, onAdd, confirmText, note, onClose, groups }: PanelProps<F>) {
   const { files, error, setError, remove } = list;
   const opener = useFileOpener();
   // Its pictures are fetched while you look at the list, so they open at once.
@@ -376,10 +379,8 @@ function FilesPanel<F extends StoredFile>({ id, userId, list, uploads, canAdd, f
                   </>
                 )}
               </div>
-              {files === null ? (
-                <div className="task-files-loading">
-                  <span className="btn-spinner" />
-                </div>
+              {files === null && expected > 0 ? (
+                <FilesSkeleton n={Math.min(Math.ceil(expected / groups.length), 3)} />
               ) : mine.length || coming.length || links.length ? (
                 <ul className="file-list">
                   {mine.map((f) => (picking?.part === g.title ? pickRow(f, g.title) : row(f)))}
@@ -444,13 +445,11 @@ function FilesPanel<F extends StoredFile>({ id, userId, list, uploads, canAdd, f
         )}
       </div>
 
-      {files === null ? (
-        <div className="task-files-loading">
-          <span className="btn-spinner" />
-        </div>
+      {files === null && expected > 0 ? (
+        <FilesSkeleton n={Math.min(expected, 5)} />
       ) : count || uploads.length ? (
         <ul className="file-list">
-          {files.map((f) => (picking ? pickRow(f, '') : row(f)))}
+          {files?.map((f) => (picking ? pickRow(f, '') : row(f)))}
           {uploads.map((u) => (
             <UploadRow key={u.key} upload={u} />
           ))}
@@ -485,6 +484,7 @@ export default function TaskFiles({ task, user, onClose, groups }: { task: TeamT
         id={task.id}
         userId={user.id}
         list={list}
+        expected={task.fileCount}
         uploads={uploads}
         // The member adds files until the owner marks the task Done; the owner always can.
         canAdd={isOwner || task.status !== 'done'}
@@ -546,6 +546,7 @@ export function DmFiles({ chat, user, onClose }: { chat: DmChat; user: User; onC
         id={chat.id}
         userId={user.id}
         list={list}
+        expected={chat.fileCount}
         uploads={uploads}
         canAdd={chat.canWrite}
         full={(list.files?.length ?? 0) + uploads.filter((u) => !u.error).length >= DM_FILES_MAX}

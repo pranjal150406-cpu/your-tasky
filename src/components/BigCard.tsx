@@ -2,6 +2,7 @@ import { AlarmClock, Check, CircleDashed, Flag, Text } from 'lucide-react';
 import type { CSSProperties } from 'react';
 import { PRIORITY_LABELS } from '../constants';
 import { useFlashCard } from '../hooks/useFlashCard';
+import { useFollows } from '../hooks/useShapes';
 import type { Reminder, Task } from '../types';
 import { clockTime, dayFromToday, dayShort, formatDateTime, inSentence, lateBy, timeLeft } from '../utils/dates';
 import { DEALT, type DayView } from '../utils/dayPages';
@@ -35,6 +36,7 @@ function tiltOf(id: string): number {
  */
 export default function BigCard({ task, view, now, at, onToggle, onOpen, flash, reminders }: Props) {
   const ref = useFlashCard<HTMLLIElement>(flash);
+  const follows = useFollows();
   const done = task.status === 'done';
   const late = isOverdue(task, now);
   const when = view === 'completed' ? task.completedAt : task.dueDate;
@@ -47,7 +49,7 @@ export default function BigCard({ task, view, now, at, onToggle, onOpen, flash, 
     <li
       ref={ref}
       data-id={task.id} // (for moving the cards: useListMotion)
-      className={`big-card big-${task.priority} ${done ? 'is-done' : ''} ${flash ? 'flash' : ''}`}
+      className={`big-card ${follows ? 'from-shape' : ''} big-${task.priority} ${done ? 'is-done' : ''} ${flash ? 'flash' : ''}`}
       style={{ '--tilt': `${tiltOf(task.id)}deg`, '--at': Math.min(at, DEALT) } as CSSProperties}
     >
       <span className="big-plate" aria-hidden="true" />

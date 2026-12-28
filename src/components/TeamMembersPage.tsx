@@ -6,6 +6,8 @@ import { useTeamDetails } from '../hooks/useTeams';
 import { teamService } from '../services/teams';
 import type { Team, TeamMember, User } from '../types';
 import { confirmRemove, MemberRow, OrderSelect, sortMembers, useMemberOrder } from './MemberList';
+import PageBody from './PageBody';
+import { MembersSkeleton } from './Skeletons';
 
 interface Props {
   user: User;
@@ -53,7 +55,7 @@ export default function TeamMembersPage({ user, team, onTeamsChanged, onChatWith
   }
 
   return (
-    <div className="team-home">
+    <PageBody>
       <Link to={`/team/${team.id}`} className="back-link">
         <ArrowLeft size={16} />
         <span>Back to {team.name}</span>
@@ -73,10 +75,10 @@ export default function TeamMembersPage({ user, team, onTeamsChanged, onChatWith
           <h2 id="all-members-title" className="team-card-title">
             Members <span className="team-count">{members ? sorted.length : '…'}</span>
           </h2>
-          {sorted.length > 1 && <OrderSelect order={order} onChange={setOrder} />}
+          {(members ? sorted.length : team.memberCount - 1) > 1 && <OrderSelect order={order} onChange={setOrder} />}
         </div>
         {!members ? (
-          <div className="center"><div className="spinner" /></div>
+          <MembersSkeleton n={Math.min(team.memberCount - 1, 12)} />
         ) : sorted.length === 0 ? (
           <p className="team-empty-note">Nobody has joined yet.</p>
         ) : (
@@ -95,6 +97,6 @@ export default function TeamMembersPage({ user, team, onTeamsChanged, onChatWith
           </ul>
         )}
       </section>
-    </div>
+    </PageBody>
   );
 }

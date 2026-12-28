@@ -1,6 +1,7 @@
 import { CalendarDays, CircleAlert, CircleCheckBig, Crown, Inbox, LayoutGrid, ListTodo, LogOut, MessageCircle, Plus, Send, Settings, SunMedium, UsersRound, type LucideIcon } from 'lucide-react';
 import { useRef, type MouseEvent, type ReactNode } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
+import type { TeamsBefore } from '../hooks/useTeams';
 import type { Team, User } from '../types';
 import type { View } from '../utils/taskFilters';
 import Avatar, { initials } from './Avatar';
@@ -8,6 +9,7 @@ import InstallAppButton from './InstallApp';
 import Logo from './Logo';
 import MenuTip, { hint } from './MenuTip';
 import ModeSwitch, { type Mode } from './ModeSwitch';
+import { TeamRowsSkeleton } from './Skeletons';
 
 export const VIEWS: { id: View; label: string; icon: LucideIcon }[] = [
   { id: 'all', label: 'All tasks', icon: ListTodo },
@@ -53,8 +55,9 @@ interface Props {
   mode: Mode;
   view: View;
   counts: Record<View, number>;
-  /** Team mode: the teams you're in (null while loading). */
+  /** Team mode: the teams you're in (null while loading; then `teamsBefore` says how many there were the last time). */
   teams: Team[] | null;
+  teamsBefore: TeamsBefore | null;
   /** Team mode: opens the "New team" window. */
   onNewTeam: () => void;
   teamCounts: TeamTaskCounts;
@@ -77,9 +80,11 @@ interface Props {
   tour?: ReactNode;
 }
 
-export default function Sidebar({ user, mode, view, counts, teams, onNewTeam, teamCounts, open, small = false, onSelect, onClose, onTick, onSettings, settingsPath, onSignOut, bell, tour }: Props) {
+export default function Sidebar({ user, mode, view, counts, teams, teamsBefore, onNewTeam, teamCounts, open, small = false, onSelect, onClose, onTick, onSettings, settingsPath, onSignOut, bell, tour }: Props) {
   const { pathname, search } = useLocation();
   const menuRef = useRef<HTMLElement>(null);
+  const inTeams = teams ? teams.length > 0 : Boolean(teamsBefore?.n);
+  const ownsTeam = teams ? teamCounts.ownsTeam : Boolean(teamsBefore?.owns);
   // The phone menu is a step in the history (Back closes it, see useBackCloses): a link from it takes that step's
   // place (so Back from the new page doesn't bring the menu back), and a link to the page you're on just closes it.
   const link = (to: string) => ({
@@ -125,7 +130,7 @@ export default function Sidebar({ user, mode, view, counts, teams, onNewTeam, te
               <LayoutGrid size={18} />
               <span>Overview</span>
             </NavLink>
-            {Boolean(teams?.length) && (
+            {inTeams && (
               <>
                 <NavLink
                   {...link('/team/to-me')}
@@ -156,7 +161,7 @@ export default function Sidebar({ user, mode, view, counts, teams, onNewTeam, te
                     </span>
                   )}
                 </NavLink>
-                {teamCounts.ownsTeam && (
+                {ownsTeam && (
                   <NavLink
                     {...link('/team/by-me')}
                     className="nav-item"
@@ -190,6 +195,7 @@ export default function Sidebar({ user, mode, view, counts, teams, onNewTeam, te
                 ))}
               </nav>
             )}
+            {!teams && inTeams && <TeamRowsSkeleton n={Math.min(teamsBefore!.n, 8)} />}
             {teams?.length === 0 && (
               <p className="sidebar-empty">
                 <UsersRound size={16} />

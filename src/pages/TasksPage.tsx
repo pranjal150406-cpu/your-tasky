@@ -1,4 +1,4 @@
-import { ArrowUpDown, Check, ClipboardList, ListChecks, ListFilter, Menu, Plus, Search, Send, ShieldCheck, Trash2, UserRound, UsersRound, WifiOff, X } from 'lucide-react';
+import { ArrowUpDown, Check, ClipboardList, ListChecks, ListFilter, Menu, Plus, Search, Send, Trash2, UserRound, UsersRound, WifiOff, X } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useMatch, useNavigate, useSearchParams } from 'react-router-dom';
 import BigCard from '../components/BigCard';
@@ -8,18 +8,21 @@ import ConfirmWindow from '../components/ConfirmWindow';
 import DayLine from '../components/DayLine';
 import DayTop from '../components/DayTop';
 import FilterMenu from '../components/FilterMenu';
+import GuestBanner from '../components/GuestBanner';
 import LookSwitch from '../components/LookSwitch';
 import { modeOf, type Mode } from '../components/ModeSwitch';
 import NothingHere from '../components/NothingHere';
 import NotificationBell from '../components/NotificationBell';
 import OfflineBar from '../components/OfflineBar';
 import OfflineTeam from '../components/OfflineTeam';
+import PageBody from '../components/PageBody';
 import PriorityFilter from '../components/PriorityFilter';
 import ReminderAlerts from '../components/ReminderAlerts';
 import { AddToAllDialog, ReminderPopover, type AddToAll, type ReminderChanges } from '../components/Reminders';
 import SaveAccountModal from '../components/SaveAccountModal';
 import SettingsPage from '../components/SettingsPage';
 import Sidebar, { VIEWS, type TeamTaskCounts } from '../components/Sidebar';
+import { ButtonSoon, DaySkeleton, TasksSkeleton, TeamPageSkeleton, TeamTasksSkeleton, WordsSoon } from '../components/Skeletons';
 import TaskFiles from '../components/TaskFiles';
 import TaskItem from '../components/TaskItem';
 import TaskModal, { type GiveChoice } from '../components/TaskModal';
@@ -55,9 +58,10 @@ import { useTeams } from '../hooks/useTeams';
 import { useTour } from '../hooks/useTour';
 import { useUndoDelete } from '../hooks/useUndoDelete';
 import { dmService } from '../services/dmChat';
-import { read, write } from '../services/storage';
+import { write } from '../services/storage';
 import { addFiles } from '../services/fileUploads';
 import { checkInternet, hasInternet, UnreachableError } from '../services/internet';
+import { keepMenuSmall, MENU, MENU_WIDTH, menuWasSmall, PHONE, savedLook, savedSort, savedView } from '../services/lastPage';
 import { notificationService } from '../services/notifications';
 import { closePopUps, onPopUpPressed, popUpsComeByPush, pushService } from '../services/push';
 import { reminderService } from '../services/reminders';
@@ -71,34 +75,12 @@ import { dueWhen, greeting, pastWhen } from '../utils/dates';
 import { doneToday, pageLine, type Beside, type DayView, type Look } from '../utils/dayPages';
 import { targetOf, waitingText } from '../utils/notifications';
 import { dueLine, reminderAlertKey } from '../utils/reminders';
-import { matchesView, shortName, sortTasks, type SortKey, type View } from '../utils/taskFilters';
+import { filtersStatus, matchesView, shortName, sortOptions, sortTasks, type SortKey, type View } from '../utils/taskFilters';
 import { teamTaskState } from '../utils/teamTasks';
 import type { TourNote } from '../utils/tourNotes';
 
-const MOBILE_QUERY = '(max-width: 860px)';
-const SMALL_KEY = 'tm.sidebarCollapsed'; // (named when the menu still went away completely)
-/**
- * The menu's width on computers: its right edge can be dragged (asked by the user 27 Dec 2026). Dragged under `snap`,
- * it becomes `small`, a strip with only icons (the same in styles.css), as with the tick.
- */
-const MENU = { small: 66, snap: 130, min: 200, normal: 260, max: 360 };
-/** Wider than normal only where the Chats page keeps room for its two cards (the same in styles.css: `--menu-w`). */
-const menuRoom = () => Math.min(MENU.max, Math.max(MENU.normal, window.innerWidth - 780));
 /** How long the menu takes to get small or wide again (0.28s in styles.css), and a moment to be sure. */
 const MENU_SLIDE_MS = 310;
-// The list you were on and the order you picked, kept in this browser (tm.view, tm.sort), so a refresh, or the
-// phone opening the app again, brings you back to them (asked by the user 24 Dec 2026). Search and filters aren't.
-const SORTS: SortKey[] = ['due', 'priority', 'created'];
-const savedView = (): View => {
-  const v = read<string>('view', 'all');
-  return VIEWS.some((x) => x.id === v) ? (v as View) : 'all';
-};
-const savedSort = (): SortKey => {
-  const v = read<string>('sort', 'due');
-  return SORTS.includes(v as SortKey) ? (v as SortKey) : 'due';
-};
-/** The look of Today, Upcoming, Overdue and Completed (one for all four), picked with the switch at the top right. */
-const savedLook = (): Look => (read<string>('look', 'list') === 'cards' ? 'cards' : 'list');
 
 /**
  * Team mode's open window: giving a new task, or one task (the owner edits it, the member sees it).
@@ -191,8 +173,9 @@ export default function TasksPage({ user }: { user: User }) {
     () => (deleting.hidden.size ? allTasks.filter((t) => !deleting.hidden.has(t.id)) : allTasks),
     [allTasks, deleting.hidden],
   );
-  const { teams, error: teamsError, setError: setTeamsError, reload: reloadTeams } = useTeams();
+  const { teams, before: teamsBefore, error: teamsError, setError: setTeamsError, reload: reloadTeams } = useTeams(user.id);
   const inTeams = Boolean(teams?.length);
+  const noTeams = teams?.length === 0; // (then nothing of Team is loaded at all: no tasks, no chats)
   // In a team? Then tell your teammates you're online while the app is open (the green dot).
   useAnnounceOnline(user.id, inTeams);
   const currentTeam = teamId ? (teams?.find((t) => t.id === teamId) ?? null) : null;
@@ -285,9 +268,10 @@ export default function TasksPage({ user }: { user: User }) {
   // Team with no internet: two islands take the page's place (components/OfflineTeam.tsx). Not of a chat that's open:
   // you can go on reading, and what you're writing in it stays.
   const teamAway = offline && mode === 'team' && !onSettings && !chatTask && !dmChat;
-  const chatPageOpen = Boolean(chatTask || dmChat || (chatsPage && !teamAway));
-  // A chat's own link opened, or the page loaded again with a chat open: the chat is still on its way.
-  const chatComing = chatTaskId ? !chatTask && !teamTasksError : Boolean(dmId && !dmChat && !dmError);
+  // A chat's own link opened, or the page loaded again with a chat open: the chat is still on its way. The chat page is
+  // open already then, with shapes of a chat in it (on a phone it showed the list first, or the page behind it).
+  const chatComing = !noTeams && (chatTaskId ? !teamTasks && !teamTasksError : Boolean(dmId && !dmChat && !dmError));
+  const chatPageOpen = Boolean(chatTask || dmChat || ((chatsPage || chatComing) && !teamAway));
   const openChatParam = (param: 'chat' | 'dm', id: string) => {
     // From the list on the chat page: swap chats in place, so Back still goes straight back to the tasks.
     const switching = Boolean(chatTaskId || dmId);
@@ -411,10 +395,10 @@ export default function TasksPage({ user }: { user: User }) {
   useEffect(() => write('look', look), [look]);
   const [modalTask, setModalTask] = useState<Task | 'new' | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false); // phone drawer
-  const [menuSmall, setMenuSmall] = useState(() => localStorage.getItem(SMALL_KEY) === '1'); // desktop: only icons
+  const [menuSmall, setMenuSmall] = useState(menuWasSmall); // desktop: only icons
   const [searchFocused, setSearchFocused] = useState(false);
   const [savingAccount, setSavingAccount] = useState(false); // guest's "Save your account" window
-  const isMobile = useMediaQuery(MOBILE_QUERY);
+  const isMobile = useMediaQuery(PHONE);
   useScrollLock(isMobile && sidebarOpen); // the page behind the phone menu doesn't scroll either
   // Ticks every minute, so tasks turn overdue (and counts update) without a refresh.
   const now = useNow();
@@ -480,20 +464,12 @@ export default function TasksPage({ user }: { user: User }) {
   });
 
   useEffect(() => {
-    localStorage.setItem(SMALL_KEY, menuSmall ? '1' : '0');
+    keepMenuSmall(menuSmall);
   }, [menuSmall]);
 
   // Desktop: the menu's width, and making it small (or wide again). The page beside it glides along only while it slides
   // (`menu-sliding`): when you drag the menu's edge, the page has to stay with the mouse.
-  const menu = useBoxWidth({
-    key: 'menuWidth',
-    cssVar: '--menu-width',
-    el: () => document.documentElement, // (the bell's list is next to the menu too, but outside the app's box)
-    boxes: () => document.querySelectorAll<HTMLElement>('.sidebar, .menu-edge, .chat-page, .offline-bar'),
-    min: MENU.min,
-    normal: MENU.normal,
-    most: menuRoom,
-  });
+  const menu = useBoxWidth(MENU_WIDTH);
   const [menuSliding, setMenuSliding] = useState(false);
   const makeMenu = (small: boolean) => {
     setMenuSmall(small);
@@ -695,6 +671,7 @@ export default function TasksPage({ user }: { user: User }) {
   const toMeTasks = useMemo(() => teamTasks?.filter((t) => t.assigneeId === user.id && t.ownerId !== user.id) ?? null, [teamTasks, user.id]);
   const byMeTasks = useMemo(() => teamTasks?.filter((t) => t.ownerId === user.id) ?? null, [teamTasks, user.id]);
   const openByMe = (byMeTasks ?? []).filter((t) => t.status !== 'done').length;
+  const teamLoading = !noTeams && !teamTasks; // ("Nothing to do right now" wouldn't be true yet)
   // Tasks you gave that were handed in and wait for your check: the bell blinks until you've checked them all.
   const waiting = useMemo(() => new Set((byMeTasks ?? []).filter((t) => t.status === 'submitted').map((t) => t.id)), [byMeTasks]);
   const teamCounts: TeamTaskCounts = useMemo(() => {
@@ -789,7 +766,7 @@ export default function TasksPage({ user }: { user: User }) {
   // Finished tasks that were due today: with none left to do, "All done for today 🎉" (instead of "0 tasks left").
   const allDoneToday = useMemo(() => counts.today === 0 && doneToday(tasks, now) > 0, [counts, tasks, now]);
 
-  const showStatusFilter = view !== 'completed' && view !== 'upcoming' && view !== 'overdue';
+  const showStatusFilter = filtersStatus(view);
 
   // What the search and the filters let through.
   const passes = useMemo(() => {
@@ -959,8 +936,8 @@ export default function TasksPage({ user }: { user: User }) {
   const bellDot = (notes.unread > 0 || waiting.size > 0) && <span className={`bell-dot ${waiting.size ? 'waiting' : ''}`} aria-hidden="true" />;
   const onlyIcons = !isMobile && menuSmall;
 
-  // What a page of tasks says while they aren't there: nothing for a moment, or that they wait for the internet.
-  const waitingFor = nothingHere ? 'Waiting for the internet' : loading ? '\u00a0' : undefined;
+  // What a page of tasks says while they aren't there: a bar where the words will be, or that they wait for the internet.
+  const waitingFor = nothingHere ? 'Waiting for the internet' : loading ? <WordsSoon w={11} label="Loading your tasks…" /> : undefined;
   // Under the page's name, over the big cards (the coloured top has its own words).
   const dayLine = dayPage && (waitingFor ?? pageLine(dayPage, tasks, now));
   const dayLate = view === 'today' ? counts.overdue : 0;
@@ -1020,6 +997,7 @@ export default function TasksPage({ user }: { user: User }) {
         view={view}
         counts={counts}
         teams={teams}
+        teamsBefore={offline ? null : teamsBefore} // (without internet nothing is on its way)
         onNewTeam={() => setNewTeamOpen(true)}
         teamCounts={teamCounts}
         open={sidebarOpen}
@@ -1105,7 +1083,7 @@ export default function TasksPage({ user }: { user: User }) {
               <>
                 <h1>Given to me</h1>
                 <p className="muted">
-                  {teamCounts.toDo === 0 ? 'Nothing to do right now' : `${teamCounts.toDo} to do`}
+                  {teamLoading ? <WordsSoon w={9} label="Loading the tasks…" /> : teamCounts.toDo === 0 ? 'Nothing to do right now' : `${teamCounts.toDo} to do`}
                   {toMeTasks?.some((t) => t.status === 'submitted') &&
                     ` · ${toMeTasks.filter((t) => t.status === 'submitted').length} waiting for a check`}
                 </p>
@@ -1114,7 +1092,13 @@ export default function TasksPage({ user }: { user: User }) {
               <>
                 <h1>Tasks I gave</h1>
                 <p className="muted">
-                  {openByMe === 0 ? 'Nothing open right now' : `${openByMe} open · ${teamCounts.waiting || 'nothing'} to check`}
+                  {teamLoading ? (
+                    <WordsSoon w={9} label="Loading the tasks…" />
+                  ) : openByMe === 0 ? (
+                    'Nothing open right now'
+                  ) : (
+                    `${openByMe} open · ${teamCounts.waiting || 'nothing'} to check`
+                  )}
                 </p>
               </>
             ) : mode === 'team' && teamId ? (
@@ -1133,8 +1117,8 @@ export default function TasksPage({ user }: { user: User }) {
                 </>
               ) : (
                 <>
-                  <h1>{teams ? 'Team not found' : 'Team'}</h1>
-                  <p className="muted">{teams ? 'You’re not in this team (any more).' : 'Loading…'}</p>
+                  <h1>{teams ? 'Team not found' : <WordsSoon w={7} label="Loading the team…" />}</h1>
+                  <p className="muted">{teams ? 'You’re not in this team (any more).' : <WordsSoon w={10} />}</p>
                 </>
               )
             ) : mode === 'team' ? (
@@ -1165,14 +1149,18 @@ export default function TasksPage({ user }: { user: User }) {
             ) : (
               <>
                 <h1>
-                  {nothingHere
-                    ? 'Your tasks'
-                    : allDoneToday
-                      ? 'All done for today 🎉'
-                      : `${counts.today} task${counts.today === 1 ? '' : 's'} left today`}
+                  {loading ? (
+                    <WordsSoon w={9} label="Loading your tasks…" />
+                  ) : nothingHere ? (
+                    'Your tasks'
+                  ) : allDoneToday ? (
+                    'All done for today 🎉'
+                  ) : (
+                    `${counts.today} task${counts.today === 1 ? '' : 's'} left today`
+                  )}
                 </h1>
                 <p className="muted">
-                  {nothingHere ? 'Waiting for the internet' : activeCount === 0 ? 'No open tasks' : `${activeCount} open task${activeCount === 1 ? '' : 's'}`}
+                  {loading ? <WordsSoon w={8} /> : nothingHere ? 'Waiting for the internet' : activeCount === 0 ? 'No open tasks' : `${activeCount} open task${activeCount === 1 ? '' : 's'}`}
                   {/* "1 task left today" counts only what's due today: the overdue ones are said here (asked by
                       the user 24 Dec 2026; here, not in the heading, which would wrap on phones). */}
                   {counts.overdue > 0 && <span className="heading-overdue"> · {counts.overdue} overdue</span>}
@@ -1199,8 +1187,9 @@ export default function TasksPage({ user }: { user: User }) {
               <span>Give a task</span>
             </button>
           )}
+          {listPage === 'by-me' && !teams && !teamAway && teamsBefore?.owns && <ButtonSoon text="Give a task" />}
           {/* With no teams yet, the page's own "Make your first team" button does this instead. */}
-          {mode === 'team' && !teamId && !listPage && !onSettings && !teamAway && Boolean(teams?.length) && (
+          {mode === 'team' && !teamId && !listPage && !onSettings && !teamAway && Boolean(teams ? teams.length : teamsBefore?.n) && (
             <button className="btn btn-primary" onClick={() => setNewTeamOpen(true)}>
               <Plus size={18} />
               <span>New team</span>
@@ -1253,11 +1242,7 @@ export default function TasksPage({ user }: { user: User }) {
                   moveCards({ kind: 'reorder' });
                   setSort(key);
                 }}
-                options={[
-                  { value: 'due', label: view === 'completed' ? 'Sort: Finished' : 'Sort: Due date' },
-                  { value: 'priority', label: 'Sort: Priority' },
-                  { value: 'created', label: 'Sort: Newest' },
-                ]}
+                options={sortOptions(view)}
               />
             </div>
             {view === 'completed' && (
@@ -1276,19 +1261,7 @@ export default function TasksPage({ user }: { user: User }) {
           </div>
         )}
 
-        {user.isGuest && !onSettings && (
-          <div className="guest-banner" role="status">
-            <UserRound size={18} className="guest-banner-icon" />
-            <p>
-              <strong>You’re using a guest account.</strong> Your tasks are saved, but only this browser can open them. Save your
-              account to keep them for good.
-            </p>
-            <button type="button" className="btn btn-primary" onClick={() => setSavingAccount(true)}>
-              <ShieldCheck size={16} />
-              <span>Save account</span>
-            </button>
-          </div>
-        )}
+        {user.isGuest && !onSettings && <GuestBanner onSave={() => setSavingAccount(true)} />}
 
         {onSettings ? (
           <SettingsPage user={user} teams={teams} onSaveAccount={() => setSavingAccount(true)} beforeLogOut={finishDeletes} onNameDraft={keepNameDraft} onTour={offline ? undefined : tourAgain} />
@@ -1322,6 +1295,7 @@ export default function TasksPage({ user }: { user: User }) {
                 <TeamHome
                   user={user}
                   teams={teams}
+                  teamsBefore={teamsBefore?.n ?? null}
                   waiting={
                     <TeamWaiting
                       user={user}
@@ -1341,7 +1315,15 @@ export default function TasksPage({ user }: { user: User }) {
                   onEditName={() => navigate('/team/settings')}
                 />
               ) : !teams ? (
-                <div className="center"><div className="spinner" /></div>
+                listPage ? (
+                  <PageBody>
+                    <section className="team-tasks">
+                      <TeamTasksSkeleton filters={listPage === 'by-me' ? 3 : 2} />
+                    </section>
+                  </PageBody>
+                ) : (
+                  <TeamPageSkeleton members={Boolean(membersPageMatch)} />
+                )
               ) : listPage && !teams.length ? (
                 <div className="empty">
                   <UsersRound size={40} strokeWidth={1.5} />
@@ -1349,16 +1331,16 @@ export default function TasksPage({ user }: { user: User }) {
                   <Link to="/team" className="btn btn-ghost">Go to Team mode’s start page</Link>
                 </div>
               ) : listPage === 'to-me' ? (
-                <div className="team-home">
+                <PageBody>
                   <TeamTaskList
                     {...teamListProps}
                     tasks={toMeTasks}
                     showTeam
                     empty="No tasks given to you yet. When a team owner gives you one, it shows up here."
                   />
-                </div>
+                </PageBody>
               ) : listPage === 'by-me' ? (
-                <div className="team-home">
+                <PageBody>
                   {ownedTeams.length === 0 ? (
                     <div className="empty">
                       <Send size={40} strokeWidth={1.5} />
@@ -1377,7 +1359,7 @@ export default function TasksPage({ user }: { user: User }) {
                       empty="You haven’t given any tasks yet."
                     />
                   )}
-                </div>
+                </PageBody>
               ) : currentTeam && membersPageMatch ? (
                 <TeamMembersPage key={currentTeam.id} user={user} team={currentTeam} onTeamsChanged={teamsChanged} onChatWith={chatWith} />
               ) : currentTeam ? (
@@ -1435,13 +1417,14 @@ export default function TasksPage({ user }: { user: User }) {
                 title={currentView.label}
                 tasks={tasks}
                 now={now}
-                waiting={waitingFor}
+                loading={loading}
+                waiting={nothingHere ? 'Waiting for the internet' : undefined}
                 goTo={(task) => (visibleTasks.some((t) => t.id === task.id) ? () => pointAt(task.id) : undefined)}
               />
             )}
             <div className="task-area" ref={listArea}>
               {loading ? (
-                <div className="center"><div className="spinner" /></div>
+                dayPage ? <DaySkeleton key={`${view} ${look}`} view={dayPage} look={look} /> : <TasksSkeleton />
               ) : nothingHere ? (
                 <div className="empty">
                   <WifiOff size={40} strokeWidth={1.5} />
@@ -1491,7 +1474,7 @@ export default function TasksPage({ user }: { user: User }) {
             </div>
 
             {/* Computers only: phones have no key to press (see .key-hint in styles.css). */}
-            {!offline && !dayPage && <p className="hint key-hint">Tip: press <kbd>N</kbd> to add a task</p>}
+            {!offline && !dayPage && !loading && <p className="hint key-hint">Tip: press <kbd>N</kbd> to add a task</p>}
           </>
         )}
       </main>
@@ -1626,7 +1609,7 @@ export default function TasksPage({ user }: { user: User }) {
       {chatPageOpen && (
         <ChatPage
           open={chatTask ? { kind: 'task', task: chatTask } : dmChat ? { kind: 'dm', chat: dmChat } : null}
-          coming={chatComing}
+          coming={!chatComing ? null : chatTaskId ? 'tasks' : 'people'}
           // The Tasks tab: the chats of the page it was opened from (on the Chats page: all of them).
           tasks={
             (listPage === 'to-me'
@@ -1637,6 +1620,7 @@ export default function TasksPage({ user }: { user: User }) {
                   ? teamTasks?.filter((t) => t.teamId === teamId)
                   : teamTasks) ?? []
           }
+          tasksLoading={!noTeams && !teamTasks && !teamTasksError}
           where={
             listPage === 'to-me'
               ? 'Given to me'
@@ -1647,7 +1631,7 @@ export default function TasksPage({ user }: { user: User }) {
                   : 'Tasks in all your teams'
           }
           showTeam={!teamId}
-          dms={chatDeletes.chats}
+          dms={noTeams ? [] : chatDeletes.chats}
           dmError={dmNotice || dmError || (dmChat ? '' : chatDeletes.error)}
           user={user}
           onPickTask={openChat}

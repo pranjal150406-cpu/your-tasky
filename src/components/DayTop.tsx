@@ -1,9 +1,11 @@
 import type { CSSProperties, ReactNode } from 'react';
+import { useFollows } from '../hooks/useShapes';
 import type { Task } from '../types';
 import { daysAway, dueWhen, lateBy } from '../utils/dates';
 import { doneToday, pageLine, sevenDays, type DayView, type WeekDay } from '../utils/dayPages';
 import { isOverdue, matchesView, shortName, sortTasks } from '../utils/taskFilters';
 import OverviewIcon, { type OverviewIconKind } from './OverviewIcons';
+import { WordsSoon } from './Skeletons';
 
 interface Props {
   view: DayView;
@@ -12,7 +14,9 @@ interface Props {
   /** All your tasks: what the top says is about the whole page, whatever you search for. */
   tasks: Task[];
   now: Date;
-  /** Not there yet (loading, or never on this device): what to say meanwhile. */
+  /** They're on their way: bars stand where the words about them will be. */
+  loading?: boolean;
+  /** They never were on this device: what stands there meanwhile. */
   waiting?: string;
   /** Goes to a task's card (a day was pressed). Nothing for a task that isn't shown now: it says so. */
   goTo: (task: Task) => (() => void) | undefined;
@@ -48,8 +52,15 @@ function Day({ className, label, onPress, children }: { className: string; label
   );
 }
 
-/** Today's work as a ring that fills up with every tick. */
+/** Today's work as a ring that fills up with every tick. Empty while the tasks are on their way. */
 function Ring({ done, all }: { done: number; all: number }) {
+  if (!all) {
+    return (
+      <svg className="day-ring" viewBox="0 0 92 92" fill="none" aria-hidden="true">
+        <circle cx="46" cy="46" r="37" />
+      </svg>
+    );
+  }
   return (
     <svg className="day-ring" viewBox="0 0 92 92" fill="none" role="img" aria-label={`${done} of ${all} done`}>
       <circle cx="46" cy="46" r="37" />
@@ -126,18 +137,19 @@ function LastDays({ week, known, goTo, best }: WeekProps & { best: WeekDay | nul
  * page's name and picture in its own colour, what's going on there, and a small chart on the right (on phones under
  * it): a ring for today's work, the next seven days, how late the oldest one is, or what you finished this week.
  */
-export default function DayTop({ view, title, tasks, now, waiting, goTo }: Props) {
-  const known = waiting === undefined;
+export default function DayTop({ view, title, tasks, now, loading = false, waiting, goTo }: Props) {
+  const follows = useFollows(); // (it stood there already while the app opened: it doesn't come in once more)
+  const known = !loading && waiting === undefined;
   const here = known ? tasks.filter((t) => matchesView(t, view, now)) : [];
-  let line: ReactNode = waiting ?? pageLine(view, tasks, now);
-  let more: ReactNode = null;
+  let line: ReactNode = loading ? <WordsSoon w={13} label="Loading your tasks…" /> : (waiting ?? pageLine(view, tasks, now));
+  let more: ReactNode = loading ? <WordsSoon w={10} /> : null;
   let side: ReactNode = null;
 
   if (view === 'today') {
     const done = doneToday(tasks, now);
     const late = tasks.filter((t) => isOverdue(t, now)).length;
+    if (known || loading) line = now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
     if (known) {
-      line = now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
       if (here.length + late)
         more = (
           <>
@@ -146,7 +158,7 @@ export default function DayTop({ view, title, tasks, now, waiting, goTo }: Props
           </>
         );
       if (here.length + done) side = <Ring done={done} all={here.length + done} />;
-    }
+    } else if (loading) side = <Ring done={0} all={0} />;
   } else if (view === 'upcoming') {
     const next = sortTasks(here, 'due')[0];
     if (next) {
@@ -184,7 +196,7 @@ export default function DayTop({ view, title, tasks, now, waiting, goTo }: Props
   }
 
   return (
-    <section className={`day-top ${side ? `with-${view}` : ''}`} aria-labelledby="day-title">
+    <section className={`day-top ${side ? `with-${view}` : ''} ${follows ? 'at-once' : ''}`} aria-labelledby="day-title">
       <span className="day-pic" aria-hidden="true">
         <OverviewIcon kind={PICTURES[view]} day={now.getDate()} />
       </span>

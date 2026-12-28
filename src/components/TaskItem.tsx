@@ -2,6 +2,7 @@ import { AlarmClock, CalendarClock, Check, CircleCheckBig, Flag, Pencil, Play, R
 import { useRef, type CSSProperties, type ReactNode } from 'react';
 import { PRIORITY_LABELS, STATUS_LABELS } from '../constants';
 import { useFlashCard } from '../hooks/useFlashCard';
+import { useFollows } from '../hooks/useShapes';
 import type { Reminder, Task } from '../types';
 import { dayFromToday, formatDate, formatDateTime } from '../utils/dates';
 import { DEALT, type Beside } from '../utils/dayPages';
@@ -40,6 +41,7 @@ export default function TaskItem({ task, now, beside, at = 0, showAdded = false,
   // Due today: the card glows in its priority's colour; tomorrow: softer (like Team cards; late and done cards have their own looks).
   const soon = beside || done || overdue || !task.dueDate ? null : dayFromToday(task.dueDate, now);
   const ref = useFlashCard<HTMLLIElement>(flash);
+  const follows = useFollows(); // it takes the place of a shape: it fills up, instead of coming in from nothing
   const bell = useRef<HTMLButtonElement>(null);
   const next = done ? null : nextReminder(reminders, (now ?? new Date()).getTime());
   const panel = remindersPanel?.(bell.current);
@@ -48,7 +50,7 @@ export default function TaskItem({ task, now, beside, at = 0, showAdded = false,
     <li
       ref={ref}
       data-id={task.id} // (for moving the cards: useListMotion)
-      className={`task ${beside ? 'on-line' : ''} ${done ? 'is-done' : ''} ${overdue ? 'is-overdue' : ''} ${soon ? `due-${soon}` : ''} ${flash ? 'flash' : ''} ${panel ? 'reminders-open' : ''} priority-edge-${task.priority}`}
+      className={`task ${follows ? 'from-shape' : ''} ${beside ? 'on-line' : ''} ${done ? 'is-done' : ''} ${overdue ? 'is-overdue' : ''} ${soon ? `due-${soon}` : ''} ${flash ? 'flash' : ''} ${panel ? 'reminders-open' : ''} priority-edge-${task.priority}`}
       style={beside && ({ '--at': Math.min(at, DEALT) } as CSSProperties)}
     >
       {beside && (

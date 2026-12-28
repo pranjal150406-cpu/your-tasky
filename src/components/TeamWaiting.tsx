@@ -4,6 +4,7 @@ import type { DmChat, TeamTask, User } from '../types';
 import { dueWhen, timeAgo } from '../utils/dates';
 import { chatPartner, dueSoon, isWaiting, teamTaskState } from '../utils/teamTasks';
 import OverviewIcon from './OverviewIcons';
+import { WaitingSkeleton } from './Skeletons';
 
 /** How many of the most urgent show before "Show all". */
 const SHOW_FIRST = 3;
@@ -167,7 +168,9 @@ export default function TeamWaiting({ user, tasks, chats, now, onTask, onTaskCha
           />
         ))}
       </div>
-      {!loading && (
+      {loading ? (
+        <WaitingSkeleton />
+      ) : (
         <section className="team-card wait-card" aria-labelledby="wait-title">
           <h2 id="wait-title" className="team-card-title">
             {only ? BOXES.find((b) => b.kind === only)!.label : 'Waiting for you'} <span className="team-count">{only ? countOf(only) : list.length}</span>

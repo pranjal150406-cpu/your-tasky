@@ -1,6 +1,7 @@
 import { CalendarClock, Check, CircleCheckBig, Flag, ListX, MessageCircle, Paperclip, Pencil, Play, Send, Trash2, Undo2, UsersRound } from 'lucide-react';
 import { PRIORITY_LABELS } from '../constants';
 import { useFlashCard } from '../hooks/useFlashCard';
+import { useFollows } from '../hooks/useShapes';
 import { useUploads } from '../hooks/useTaskFiles';
 import type { TaskStatus, TeamTask } from '../types';
 import { dueWhen, formatDateTime, timeAgo } from '../utils/dates';
@@ -98,6 +99,7 @@ export default function TeamTaskItem({ task, now, viewer, showTeam = false, onOp
   const late = state === 'submitted_late';
   const soon = dueSoon(task, now); // due today: the card glows in its priority's colour; tomorrow: softer (styles.css)
   const ref = useFlashCard<HTMLLIElement>(flash);
+  const follows = useFollows();
   const owner = viewer === 'owner';
   const other = owner ? chatPartner(task, task.ownerId).name : task.ownerName;
   const gone = owner ? goneNote(task) : '';
@@ -106,7 +108,7 @@ export default function TeamTaskItem({ task, now, viewer, showTeam = false, onOp
     <li
       ref={ref}
       data-id={task.id} // (for moving the cards: useListMotion)
-      className={`task team-task ${done ? 'is-done small' : ''} ${overdue ? 'is-overdue' : ''} ${waiting && owner ? 'is-waiting' : ''} ${soon ? `due-${soon}` : ''} ${flash ? 'flash' : ''} priority-edge-${task.priority}`}
+      className={`task team-task ${follows ? 'from-shape' : ''} ${done ? 'is-done small' : ''} ${overdue ? 'is-overdue' : ''} ${waiting && owner ? 'is-waiting' : ''} ${soon ? `due-${soon}` : ''} ${flash ? 'flash' : ''} priority-edge-${task.priority}`}
     >
       <div className="task-top">
         <div

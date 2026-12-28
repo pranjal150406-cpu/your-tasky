@@ -145,6 +145,7 @@ export default function TaskChat({ task, user, onClose, backLabel = 'Back to the
       user={user}
       draftKey={task.id}
       unread={task.chatUnread}
+      noneYet={task.chatLast === null}
       uploads={uploads}
       otherName={otherName}
       online={online}

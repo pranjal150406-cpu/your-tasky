@@ -10,6 +10,7 @@ import { dueWhen, timeAgo } from '../utils/dates';
 import { NOTIFICATION_FILTERS, waitingText, type NotificationFilter } from '../utils/notifications';
 import { hint } from './MenuTip';
 import NotificationList from './NotificationList';
+import { NotificationsSkeleton } from './Skeletons';
 
 /**
  * What a notification says, in a sentence: what screen readers read out (you see it in short, in its box:
@@ -233,11 +234,7 @@ export default function NotificationBell({ notes, onPick, settingsPath, waiting,
   if (missing) {
     content = <p className="notif-note">Notifications aren’t set up in the database yet. Run supabase/schema.sql again in Supabase’s SQL Editor.</p>;
   } else if (items === null && !error) {
-    content = (
-      <div className="notif-loading">
-        <span className="spinner" />
-      </div>
-    );
+    content = <NotificationsSkeleton />;
   } else if (!items?.length) {
     content = error ? (
       <p className="notif-note">{error}</p>

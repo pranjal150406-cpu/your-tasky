@@ -1,9 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { UnreachableError } from '../services/internet';
+import { read, write } from '../services/storage';
 import { teamService } from '../services/teams';
 import type { Team, TeamInvite, TeamMember } from '../types';
 
 const message = (err: unknown, fallback: string) => (err instanceof Error ? err.message : fallback);
+
+/**
+ * How many teams you were in the last time the app was open here, and whether one is yours. Only that is kept on the
+ * device: while your teams load, the left bar and the Overview have the right shape already, and nothing jumps.
+ */
+export interface TeamsBefore {
+  n: number;
+  owns: boolean;
+}
+const BEFORE_KEY = 'teamsBefore.';
+export const teamsBefore = (userId: string): TeamsBefore | null => read<TeamsBefore | null>(BEFORE_KEY + userId, null);
 
 /**
  * The teams you're in. Loads when the app opens, in Personal mode too (in the background), because
@@ -11,7 +23,8 @@ const message = (err: unknown, fallback: string) => (err instanceof Error ? err.
  * come back to the tab, so a team you were added to or removed from shows up.
  * `teams` is null until the first load finishes (one that got no answer doesn't count: "no teams" would be wrong).
  */
-export function useTeams() {
+export function useTeams(userId: string) {
+  const [before] = useState(() => teamsBefore(userId));
   const [teams, setTeams] = useState<Team[] | null>(null);
   const [error, setError] = useState('');
   const latest = useRef(0); // only the newest load may update the list
@@ -24,12 +37,13 @@ export function useTeams() {
       if (id !== latest.current) return;
       setTeams(list);
       setError('');
+      write(BEFORE_KEY + userId, { n: list.length, owns: list.some((t) => t.role === 'owner') } satisfies TeamsBefore);
     } catch (err) {
       if (id !== latest.current) return;
       setError(message(err, 'Couldn’t load your teams.'));
       setTeams((prev) => prev ?? (err instanceof UnreachableError ? null : []));
     }
-  }, []);
+  }, [userId]);
 
   useEffect(() => {
     if (!teamService) return;
@@ -39,7 +53,7 @@ export function useTeams() {
     return () => document.removeEventListener('visibilitychange', onVisible);
   }, [reload]);
 
-  return { teams, error, setError, reload };
+  return { teams, before, error, setError, reload };
 }
 
 /** One team's people, plus its invite link when you're the owner. Refreshes when you come back to the tab. */
