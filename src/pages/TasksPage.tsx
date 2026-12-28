@@ -57,6 +57,7 @@ import { useListMotion, type ListChange, type PrepareMove } from '../hooks/useLi
 import { useTasks } from '../hooks/useTasks';
 import { useTeamTasks } from '../hooks/useTeamTasks';
 import { useTeams } from '../hooks/useTeams';
+import { usePhoneBack } from '../hooks/usePhoneBack';
 import { useTour } from '../hooks/useTour';
 import { useUndoDelete } from '../hooks/useUndoDelete';
 import { dmService } from '../services/dmChat';
@@ -416,14 +417,33 @@ export default function TasksPage({ user }: { user: User }) {
   const isMobile = useMediaQuery(PHONE);
   useScrollLock(isMobile && sidebarOpen); // the page behind the phone menu doesn't scroll either
   // Phones: the menu is there from everywhere on a page (PhoneBar), and the page picked in it begins at its top. (Not
-  // when you come back to a page with Back: then the browser puts it where it was.)
+  // when you come back to a page with Back: then it's where it was. The browser does that, or `backTo`: usePhoneBack.)
   const how = useNavigationType();
   const pageBefore = useRef({ path: location.pathname, view });
+  const backTo = useRef(0);
   useLayoutEffect(() => {
     const before = pageBefore.current;
     pageBefore.current = { path: location.pathname, view };
-    if (isMobile && (before.view !== view || (before.path !== location.pathname && how !== 'POP'))) window.scrollTo(0, 0);
+    if (isMobile && (before.view !== view || (before.path !== location.pathname && how !== 'POP'))) window.scrollTo(0, backTo.current);
+    if (before.view !== view || how !== 'POP') backTo.current = 0;
   }, [location.pathname, view]); // (the rest is read as it is then)
+  // Phones: Back goes to the mode's first page and from there out of the app, never through the pages before (asked by
+  // the user 28 Dec 2026).
+  const firstPage = mode === 'personal' ? '/' : '/team';
+  const onFirstPage = !onSettings && (mode === 'personal' ? view === 'all' : location.pathname === '/team');
+  const chatOver = Boolean(chatTaskId || dmId);
+  const under = onFirstPage ? [] : membersPageMatch ? [firstPage, `/team/${teamId}`] : [firstPage];
+  usePhoneBack({
+    on: isMobile,
+    under: chatOver ? [...under, location.pathname] : under,
+    over: chatOver,
+    toFirst: (top) => {
+      if (onFirstPage) return;
+      backTo.current = top;
+      if (mode === 'personal') setView('all');
+      else navigate('/team', { replace: true });
+    },
+  });
   // Ticks every minute, so tasks turn overdue (and counts update) without a refresh.
   const now = useNow();
   // The tour: Tasky, the logo come alive, shows new people the buttons (hooks/useTour.ts).
@@ -484,6 +504,19 @@ export default function TasksPage({ user }: { user: User }) {
   useBackCloses('newTeam', newTeamOpen, () => {
     if (closeNewTeam.current) return closeNewTeam.current();
     setNewTeamOpen(false);
+    return true;
+  });
+  useBackCloses('saveAccount', savingAccount, () => {
+    setSavingAccount(false);
+    return true;
+  });
+  useBackCloses('reminders', isMobile && tasks.some((t) => t.id === reminderFor), () => {
+    setReminderFor(null);
+    return true;
+  });
+  useBackCloses('addToAll', askAll !== null, () => {
+    askAll?.answer(null);
+    setAskAll(null);
     return true;
   });
 

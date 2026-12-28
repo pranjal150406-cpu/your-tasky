@@ -34,6 +34,19 @@ const ADDING = 'adding';
  * adds its own step: both at once would trip over each other, and Back would leave the page.
  */
 let goingBack: string | null = null;
+export const stepIsLeaving = (): boolean => goingBack !== null;
+
+/** A step's state says it's something open over the page (one of the marks): a window, the menu, a chat's files. */
+export const isStep = (state: unknown): boolean =>
+  Object.entries((state as Marks) ?? {}).some(([mark, on]) => on === true && mark !== 'chatOpened' && mark !== 'overList');
+
+/** The browser puts a page back where it was when you come back to it. On phones not the first step's (usePhoneBack). */
+let firstKeepsPlace = false;
+const usualRestoration = () => (firstKeepsPlace && !(window.history.state as { idx?: number } | null)?.idx ? 'manual' : 'auto');
+export function keepPlaceOnFirst(on: boolean): void {
+  firstKeepsPlace = on;
+  window.history.scrollRestoration = usualRestoration();
+}
 
 /**
  * Lets Back (the phone's back button or gesture, or the browser's) close something that covers the page, like a
@@ -100,6 +113,6 @@ export function useBackCloses(mark: string, open: boolean, onBack: () => boolean
     }
     // Closed, and our step gone (or replaced by another page's). (Still ADDING: it's on its way, and goes once it lands.)
     if (ours.current !== ADDING) ours.current = null;
-    window.history.scrollRestoration = 'auto'; // (the usual: Back from another page puts this one where it was)
+    window.history.scrollRestoration = usualRestoration();
   }, [open, marked, location.key]); // (navigate and the state are read as they are then)
 }

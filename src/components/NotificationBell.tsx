@@ -2,10 +2,13 @@ import { ArrowLeft, Bell, Check, Funnel, Settings2, Trash2 } from 'lucide-react'
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
+import { useBackCloses } from '../hooks/useBackCloses';
+import { useMediaQuery } from '../hooks/useMediaQuery';
 import { sweepAway, useNotificationMotion } from '../hooks/useNotificationMotion';
 import type { Notifications } from '../hooks/useNotifications';
 import { useNow } from '../hooks/useNow';
 import { useSteady } from '../hooks/useShapes';
+import { PHONE } from '../services/lastPage';
 import type { AppNotification } from '../types';
 import { dueWhen, timeAgo } from '../utils/dates';
 import { NOTIFICATION_FILTERS, waitingText, type NotificationFilter } from '../utils/notifications';
@@ -164,6 +167,17 @@ export default function NotificationBell({ notes, onPick, settingsPath, waiting,
     setMenuOpen(false);
     if (focusFunnel) funnel.current?.focus();
   };
+
+  // On phones the list covers everything: Back closes the filter's menu, then the list, and then what's under it.
+  const phone = useMediaQuery(PHONE);
+  useBackCloses('bell', open && phone, () => {
+    if (menuOpenRef.current) {
+      closeMenu();
+      return false;
+    }
+    close(true);
+    return true;
+  });
 
   // The filter's menu: the picked choice gets the focus; arrows move, Esc closes it (not the list).
   useEffect(() => {

@@ -21,3 +21,20 @@ export function shake(el: Element | null | undefined): void {
 export function hasFinePointer(): boolean {
   return window.matchMedia('(pointer: fine)').matches;
 }
+
+/** What's under the finger isn't pressed: a click within the next `ms` goes nowhere (unless another press began). */
+export function noTap(ms: number): void {
+  const stop = (e: Event) => {
+    e.stopPropagation();
+    e.preventDefault();
+    over();
+  };
+  const over = () => {
+    clearTimeout(timer);
+    window.removeEventListener('click', stop, true);
+    window.removeEventListener('pointerdown', over, true);
+  };
+  const timer = setTimeout(over, ms);
+  window.addEventListener('click', stop, true);
+  window.addEventListener('pointerdown', over, true);
+}

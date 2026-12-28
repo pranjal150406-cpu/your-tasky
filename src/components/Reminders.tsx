@@ -5,9 +5,11 @@ import { AlarmClock, Copy, Plus, Repeat, X } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { useNow } from '../hooks/useNow';
+import { PHONE } from '../services/lastPage';
 import type { Reminder, ReminderWhen, Task } from '../types';
 import { dueWhen, formatDateTime, toInputValue } from '../utils/dates';
 import { askForPopUps } from '../utils/browserPopUps';
+import { noTap } from '../utils/dom';
 import {
   EVERY_MAX,
   EVERY_MIN,
@@ -362,6 +364,8 @@ export function ReminderPopover({ task, reminders, missing, onAdd, onRemove, onA
       const el = e.target as Element | null;
       if (!el || box?.contains(el) || el.closest('[data-reminders-toggle], .modal-overlay')) return;
       onCloseRef.current(false);
+      // On phones that's all it does: its step for Back goes just now, and nothing else may open meanwhile.
+      if (window.matchMedia(PHONE).matches) noTap(800);
     };
     // Esc closes it, also when the keyboard is nowhere in particular (say, after its ✕ button went with its chip).
     const onKey = (e: KeyboardEvent) => {
