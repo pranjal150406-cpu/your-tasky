@@ -967,7 +967,12 @@ export default function TasksPage({ user }: { user: User }) {
   );
 
   return (
-    <div className={`app-shell ${onlyIcons ? 'menu-small' : ''} ${menuSliding ? 'menu-sliding' : ''} ${offline ? 'offline' : ''} ${offline && !teamAway ? 'has-offline-bar' : ''}`}>
+    <div
+      className={`app-shell ${onlyIcons ? 'menu-small' : ''} ${menuSliding ? 'menu-sliding' : ''} ${offline ? 'offline' : ''} ${offline && !teamAway ? 'has-offline-bar' : ''}`}
+      // (Here and not on <main>: the sky behind the page and the left bar take the page's colours too.)
+      data-page={dayPage ?? undefined}
+      data-look={dayPage ? look : undefined}
+    >
       <Sidebar
         user={user}
         mode={mode}
@@ -1030,7 +1035,7 @@ export default function TasksPage({ user }: { user: User }) {
       <ThemeToggle className="page-theme" />
 
       {/* While the chat page covers it, the page under it can't be reached with the keyboard either. */}
-      <main className="main" data-page={dayPage ?? undefined} inert={chatPageOpen}>
+      <main className="main" inert={chatPageOpen}>
         <header className={`page-header ${dayTop ? 'only-greeting' : ''}`}>
           {isMobile && (
             <button className="icon-btn menu-btn" onClick={() => setSidebarOpen(true)} aria-label={newNotes ? `Open menu (${newNotes})` : 'Open menu'}>

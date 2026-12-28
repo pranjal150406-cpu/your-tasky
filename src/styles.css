@@ -1110,12 +1110,54 @@ textarea.input {
   syntax: '*';
   inherits: false;
 }
+/* The colours of the sky and of the left bar (see "The sky, and the left bar" below). Registered as colours, the browser
+   can mix them: going to another page on a computer, one melts into the other. Not inherited: only the boxes that use
+   them are painted. */
+@property --sky-1 { syntax: '<color>'; inherits: false; initial-value: transparent; }
+@property --sky-2 { syntax: '<color>'; inherits: false; initial-value: transparent; }
+@property --sky-3 { syntax: '<color>'; inherits: false; initial-value: transparent; }
+@property --sky-4 { syntax: '<color>'; inherits: false; initial-value: transparent; }
+@property --sky-dot { syntax: '<color>'; inherits: false; initial-value: transparent; }
+@property --bar-1 { syntax: '<color>'; inherits: false; initial-value: transparent; }
+@property --bar-2 { syntax: '<color>'; inherits: false; initial-value: transparent; }
+@property --bar-3 { syntax: '<color>'; inherits: false; initial-value: transparent; }
+@property --bar-dot { syntax: '<color>'; inherits: false; initial-value: transparent; }
 .app-shell {
   position: relative; /* the light/dark button (.page-theme) sits in its top-right corner */
   display: flex;
   min-height: 100%;
-  background: var(--main-bg);
-  transition: background-color 0.2s ease;
+  /* The sky of Today, Upcoming, Overdue and Completed ("The sky, and the left bar"), transparent on every other page:
+     two circles, the colours that melt away, and the pale page, over --main-bg. It leans 170px from left to right, on
+     wide windows too; on small ones less. */
+  --sky-1: transparent;
+  --sky-2: transparent;
+  --sky-3: transparent;
+  --sky-4: transparent;
+  --sky-dot: transparent;
+  --sky-lean: calc(180deg - atan2(min(170px, 13.9vw), 100vw));
+  --sky-end: calc(172px + var(--offline-bar, 0px)); /* where the search box ends: under it, it melts */
+  background: radial-gradient(closest-side, var(--sky-dot) 99.4%, transparent) calc(100% + 80px) calc(var(--offline-bar, 0px) - 170px) / 380px 380px no-repeat,
+    radial-gradient(closest-side, var(--sky-dot) 99%, transparent) calc(100% - 250px) calc(var(--offline-bar, 0px) - 114px) / 200px 200px no-repeat,
+    linear-gradient(
+        var(--sky-lean),
+        var(--sky-1),
+        var(--sky-2) calc(var(--sky-end) - 10px),
+        color-mix(in srgb, var(--sky-3) var(--melt-1), var(--sky-4)) calc(var(--sky-end) + 130px),
+        color-mix(in srgb, var(--sky-3) var(--melt-2), var(--sky-4)) calc(var(--sky-end) + 215px),
+        color-mix(in srgb, var(--sky-3) var(--melt-3), var(--sky-4)) calc(var(--sky-end) + 310px),
+        var(--sky-4) calc(var(--sky-end) + 430px)
+      )
+      0 0 / 100% calc(var(--sky-end) + 440px) no-repeat,
+    linear-gradient(var(--sky-4), var(--sky-4)),
+    var(--main-bg);
+  --melt-1: 74%;
+  --melt-2: 36%;
+  --melt-3: 12%;
+}
+[data-theme='dark'] .app-shell {
+  --melt-1: 50%;
+  --melt-2: 24%;
+  --melt-3: 8%;
 }
 
 .sidebar {
@@ -2256,14 +2298,146 @@ kbd {
    from pictures): "list", a coloured top (DayTop.tsx) over the tasks on a line, and "cards", every task as a big card in
    its priority's colour (BigCard.tsx). From --day-a to --day-b is the page's colour and --day-on the words on it, the
    same in dark mode; --day-text is that colour for words on the page itself. */
-[data-page='today'] { --day-a: #ffbd80; --day-b: #ff8f3f; --day-on: #4a2000; --day-text: #a84805; }
-[data-page='upcoming'] { --day-a: #0a7d86; --day-b: #225dcb; --day-on: #ffffff; --day-text: #1c4fb2; }
-[data-page='overdue'] { --day-a: #d63a59; --day-b: #a5143a; --day-on: #ffffff; --day-text: #a31438; }
-[data-page='completed'] { --day-a: #0a8460; --day-b: #04664a; --day-on: #ffffff; --day-text: #046045; }
+[data-page='today'] {
+  --day-a: #ffbd80; --day-b: #ff8f3f; --day-on: #4a2000; --day-text: #a84805;
+  --sky-a: #ffb05c; --sky-b: #ff8f5a; --sky-c: #ff7f9b;
+  --bar-a: #7c2f0c; --bar-b: #8c2440; --bar-c: #641c55; --bar-line: #ffc08a;
+  --pill-a: #ffb05c; --pill-b: #ff8a7e;
+}
+[data-page='upcoming'] {
+  --day-a: #0a7d86; --day-b: #225dcb; --day-on: #ffffff; --day-text: #1c4fb2;
+  --sky-a: #086c78; --sky-b: #225dcb; --sky-c: #7a6cf0;
+  --bar-a: #0b3b57; --bar-b: #1b2f7c; --bar-c: #3b2a8a; --bar-line: #a9b9ff;
+  --pill-a: #1c6fce; --pill-b: #6b5ae4;
+}
+[data-page='overdue'] {
+  --day-a: #d63a59; --day-b: #a5143a; --day-on: #ffffff; --day-text: #a31438;
+  --sky-a: #8f1040; --sky-b: #c42a4e; --sky-c: #ff8a5c;
+  --bar-a: #4a0a26; --bar-b: #7c1434; --bar-c: #8a3617; --bar-line: #ffb08f;
+  --pill-a: #d63a59; --pill-b: #c9481f;
+}
+[data-page='completed'] {
+  --day-a: #0a8460; --day-b: #04664a; --day-on: #ffffff; --day-text: #046045;
+  --sky-a: #04664a; --sky-b: #087356; --sky-c: #2fb5a8;
+  --bar-a: #033b2c; --bar-b: #065341; --bar-c: #0c5c62; --bar-line: #7fe6cf;
+  --pill-a: #0a8460; --pill-b: #0b7f86;
+}
 [data-theme='dark'] [data-page='today'] { --day-text: #ffb37f; }
 [data-theme='dark'] [data-page='upcoming'] { --day-text: #93c2ff; }
 [data-theme='dark'] [data-page='overdue'] { --day-text: #ff98ab; }
 [data-theme='dark'] [data-page='completed'] { --day-text: #63d6ab; }
+
+/* ── The sky, and the left bar ──
+   With the big cards the page is a sky (picked by the user 28 Dec 2026: the cards were strong, the page behind them pale
+   lilac): from --sky-a to --sky-b behind its name, and from there it melts through --sky-c into a pale page of that
+   colour. Two circles like the ones on the cards are in it. The list has a coloured top of its own, so there it's only
+   the pale page. The left bar is a deep shade of the page's colour, from --bar-a to --bar-c, with circles too. All tasks,
+   Settings and Team have neither: there all these colours are transparent, and what's under them shows. */
+[data-page] {
+  --day-page: color-mix(in srgb, var(--sky-c) 11%, #ffffff);
+}
+[data-theme='dark'] [data-page] {
+  --day-page: color-mix(in srgb, var(--sky-c) 7%, #12111f);
+}
+.app-shell[data-page] {
+  --sky-1: var(--day-page);
+  --sky-2: var(--day-page);
+  --sky-3: var(--day-page);
+  --sky-4: var(--day-page);
+}
+.app-shell[data-look='cards'] {
+  --sky-1: var(--sky-a);
+  --sky-2: var(--sky-b);
+  --sky-3: var(--sky-c);
+  --sky-dot: rgb(255 255 255 / 0.1);
+}
+@media (max-width: 860px) {
+  .app-shell[data-look='cards'] { --sky-dot: rgb(255 255 255 / 0.06); } /* (they're behind the words here) */
+}
+.app-shell[data-page] .main {
+  --bg: var(--day-page); /* (what's cut out of the page has its colour: the gap around a day's sheet) */
+}
+/* What stands on the sky itself. */
+.app-shell[data-look='cards'] .page-header :is(.eyebrow, h1, .muted, .heading-overdue, .menu-btn) {
+  color: var(--day-on);
+}
+.app-shell[data-look='cards'] .menu-btn:hover {
+  background: rgb(255 255 255 / 0.18);
+}
+.app-shell[data-look='cards'] :is(.menu-btn, .page-theme):focus-visible {
+  outline-color: var(--day-on);
+}
+.app-shell[data-look='cards'] .menu-btn .bell-dot {
+  box-shadow: 0 0 0 2px var(--sky-a);
+}
+.app-shell[data-page] .bulk-delete {
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+.app-shell[data-page] .bulk-delete:hover {
+  background: color-mix(in srgb, var(--red) 12%, var(--surface));
+}
+@container (max-width: 660px) {
+  .app-shell[data-look='cards'] .filter.active { background: color-mix(in srgb, var(--accent) 14%, var(--surface)); }
+}
+.app-shell[data-look='cards'] .main .guest-banner {
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+}
+.app-shell[data-look='cards'] .main .page-error {
+  background: color-mix(in srgb, var(--red) 10%, var(--surface));
+}
+.app-shell[data-look='cards'] .main .spinner {
+  border-color: color-mix(in srgb, var(--text) 26%, transparent);
+  border-top-color: var(--text); /* (it turns where the sky melts away: seen on both) */
+}
+/* The left bar. (Its colours lie over the violet it has on the other pages.) */
+.sidebar::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0 -1px 0 0; /* (over its border too) */
+  background: radial-gradient(closest-side, var(--bar-dot) 99.4%, transparent) calc(100% + 176px) calc(100% - 20px) / 340px 340px no-repeat,
+    radial-gradient(closest-side, var(--bar-dot) 99%, transparent) -64px calc(100% - 2px) / 180px 180px no-repeat,
+    linear-gradient(var(--bar-1), var(--bar-2) 50%, var(--bar-3));
+  pointer-events: none;
+}
+.app-shell[data-page] .sidebar::before {
+  --bar-1: var(--bar-a);
+  --bar-2: var(--bar-b);
+  --bar-3: var(--bar-c);
+  --bar-dot: rgb(255 255 255 / 0.065);
+}
+.app-shell[data-page] .sidebar {
+  --accent-soft: rgb(255 255 255 / 0.17);
+  /* (These bars are lighter than the violet one: its words are a bit stronger, and "late" stands on a dark spot.) */
+  --text-muted: rgb(255 255 255 / 0.88);
+  --text-subtle: rgb(255 255 255 / 0.8);
+  --red: #ffc2cc;
+  --red-soft: rgb(0 0 0 / 0.26);
+}
+.app-shell[data-page] .sidebar .nav-item.active {
+  box-shadow: inset 3px 0 0 var(--bar-line);
+}
+.app-shell[data-page] .sidebar .nav-item.active .nav-count {
+  background: #ffffff;
+  color: var(--bar-b);
+}
+.app-shell[data-page] .sidebar.small .nav-item > .nav-count {
+  box-shadow: 0 0 0 2px var(--bar-b); /* (it lies on the icon's corner: this keeps the two apart) */
+}
+.app-shell[data-page] .mode-switch-pill {
+  background: linear-gradient(135deg, var(--pill-a), var(--pill-b));
+  box-shadow: none;
+}
+.app-shell[data-page] .mode-switch-option.active {
+  color: var(--day-on);
+}
+/* (Not on a phone: there the menu lies over the page as it changes, so nobody would see it, and as the whole page is
+   painted again at every step, a slow phone would lose half its frames.) */
+@media (prefers-reduced-motion: no-preference) and (min-width: 861px) {
+  .app-shell { transition: --sky-1 0.4s, --sky-2 0.4s, --sky-3 0.4s, --sky-4 0.4s, --sky-dot 0.4s; }
+  .sidebar::before { transition: --bar-1 0.4s, --bar-2 0.4s, --bar-3 0.4s, --bar-dot 0.4s; }
+}
 
 /* The switch, where All tasks has "New task": in the same place in both looks, so it stays under the mouse. */
 .look-switch {
@@ -3385,6 +3559,9 @@ kbd {
   }
   .main {
     padding: 20px 16px 40px;
+  }
+  .app-shell {
+    --sky-end: calc(136px + var(--offline-bar, 0px));
   }
   .page-header {
     align-items: flex-start;
