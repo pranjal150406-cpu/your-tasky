@@ -6338,11 +6338,17 @@ kbd {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.chat-online {
+.chat-online,
+.chat-updating {
   flex-shrink: 0;
   white-space: pre; /* keeps the space before the task's name */
-  color: var(--green-text);
   font-weight: 600;
+}
+.chat-online {
+  color: var(--green-text);
+}
+.chat-updating {
+  animation: sk-in 0.3s ease; /* (the newest messages take more than a second to come) */
 }
 .chat-body {
   position: relative; /* the messages' places are measured in it (hooks/useMessageMotion.ts) */

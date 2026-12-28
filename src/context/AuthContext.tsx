@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { authService, savedUser } from '../services/auth';
 import { forgetDrafts } from '../services/drafts';
+import { openedChatsOf } from '../services/openedChats';
 import { dropDeviceHere, forgetDeviceOnLogOut } from '../services/push';
 import { forgetSavedTasks } from '../services/savedTasks';
 import { forgetWaiting } from '../services/waiting';
@@ -106,6 +107,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     forgetSavedTasks();
     forgetWaiting();
   }, [loading, user]);
+  // The chats opened before are theirs alone.
+  const userId = user?.id ?? null;
+  useEffect(() => openedChatsOf(userId), [userId]);
 
   const value = useMemo<AuthContextValue>(
     () => ({

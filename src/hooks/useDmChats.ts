@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { dmService } from '../services/dmChat';
 import { UnreachableError } from '../services/internet';
+import { forgetOpened } from '../services/openedChats';
 import { watchDms } from '../services/teamTasks';
 import type { DmChat } from '../types';
 import { useSteady } from './useShapes';
@@ -21,6 +22,10 @@ export function useDmChats(userId: string, enabled: boolean) {
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   // Chats you deleted (here, or on another device): when the open one leaves the list, it closes without a note.
   const deleted = useRef(new Set<string>());
+  const markDeleted = useCallback((id: string) => {
+    deleted.current.add(id);
+    forgetOpened('dm', id); // (if they write to you again, what was in it before doesn't come back)
+  }, []);
 
   const reload = useCallback(async () => {
     if (!dmService) return;
@@ -53,7 +58,7 @@ export function useDmChats(userId: string, enabled: boolean) {
     const stopWatching = watchDms(userId, {
       onDm: reloadSoon,
       onDmChanged: reloadSoon,
-      onDmGone: (id) => deleted.current.add(id),
+      onDmGone: markDeleted,
       onResync: reloadSoon,
     });
     return () => {
@@ -61,11 +66,10 @@ export function useDmChats(userId: string, enabled: boolean) {
       document.removeEventListener('visibilitychange', onVisible);
       stopWatching();
     };
-  }, [enabled, userId, reload]);
+  }, [enabled, userId, reload, markDeleted]);
 
   /** You deleted this chat (here: markDeleted, or on another device). */
   const wasDeleted = useCallback((id: string) => deleted.current.has(id), []);
-  const markDeleted = useCallback((id: string) => void deleted.current.add(id), []);
 
   return { chats: useSteady(chats), error, reload, wasDeleted, markDeleted };
 }

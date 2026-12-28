@@ -1,10 +1,11 @@
 import { useMemo } from 'react';
 import { useOnline } from '../hooks/usePresence';
-import { asDeleted, useDmChat } from '../hooks/useTaskChat';
+import { useDmChat } from '../hooks/useTaskChat';
 import { useUploads } from '../hooks/useTaskFiles';
 import { dmService } from '../services/dmChat';
 import { addFiles, dmTarget } from '../services/fileUploads';
 import type { DmChat as DmChatInfo, DmMessage, User } from '../types';
+import { asDeleted } from '../utils/chat';
 import ChatView, { firstName } from './ChatView';
 import { DmFiles } from './TaskFiles';
 
@@ -67,7 +68,6 @@ export default function DmChat({ chat, user, onClose, backLabel, onRead, deleted
       user={user}
       draftKey={target}
       unread={chat.unread}
-      noneYet={chat.last === null}
       uploads={uploads}
       otherName={chat.otherName}
       online={online}

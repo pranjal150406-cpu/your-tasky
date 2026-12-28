@@ -1,10 +1,22 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { dmDeletedFromEvent, dmMessageFromEvent, dmService } from '../services/dmChat';
 import { dmTarget, onUploadDone } from '../services/fileUploads';
+import { keepOpened, openedChat } from '../services/openedChats';
 import { deletedFromEvent, taskChatService, watchChat } from '../services/taskChat';
 import { watchChatEvents, watchDeletedMessages, watchDms, watchTaskFiles } from '../services/teamTasks';
 import type { ChatLine, ChatMessage, DmChat, DmMessage, Reaction, TeamTask, User } from '../types';
-import { chatEventFrom, reactedWith, withReaction } from '../utils/chat';
+import {
+  chatEventFrom,
+  merge,
+  reactedWith,
+  withChange,
+  withNewest,
+  withoutThese,
+  withReaction,
+  withSeen,
+  type Messages,
+  type SeenBy,
+} from '../utils/chat';
 
 /** A message you wrote that isn't saved yet: on its way, or it failed (then it can be sent again). */
 export interface PendingMessage {
@@ -20,16 +32,11 @@ const TYPING_PING_MS = 3000;
 /** …and their dots go this long after the last time they heard it (so they stop when you pause or leave). */
 const TYPING_SHOW_MS = 6000;
 
-/** Puts messages in time order (and drops repeats: a message can come back from the server and live). */
-function merge<M extends ChatLine>(a: M[], b: M[]): M[] {
-  const byId = new Map<string, M>();
-  for (const m of [...a, ...b]) byId.set(m.id, m);
-  return [...byId.values()].sort((x, y) => x.createdAt.localeCompare(y.createdAt) || x.id.localeCompare(y.id));
-}
-
 /** Where a chat's messages come from: a task's chat, or a personal chat. */
 interface ChatSource<M extends ChatLine> {
   available: boolean;
+  /** When the newest message was sent, as the lists know it. null: nobody has written yet; undefined: they can't tell (an older database). */
+  lastAt: string | null | undefined;
   list: (olderThan?: string) => Promise<{ messages: M[]; more: boolean }>;
   send: (body: string) => Promise<{ id: string; body: string; createdAt: string }>;
   markRead: () => Promise<void>;
@@ -43,8 +50,7 @@ interface ChatSource<M extends ChatLine> {
   watchDeleted: (onDeleted: (id: string, justMe: boolean) => void) => () => void;
   /** Chat extras: which kind of chat this is, in the live events (with `chatKey`: which one). */
   kind: 'task' | 'dm';
-  /** True when `readerId` reading the chat means they've seen your message `m` (in a task's chat: the other one in its conversation). */
-  seenBy: (m: M, readerId: string) => boolean;
+  seenBy: SeenBy<M>;
   /** Adds or takes off one of your reactions; resolves to the message's reactions now. */
   react: (m: M, emoji: string, adding: boolean) => Promise<Reaction[]>;
   /** Changes one of your messages; resolves to it as saved. */
@@ -53,31 +59,60 @@ interface ChatSource<M extends ChatLine> {
   typing: (typing: boolean) => Promise<boolean>;
 }
 
-/** How a message deleted for everyone shows: no text, no file, no reactions. */
-export const asDeleted = <M extends ChatLine>(m: M): M => ({ ...m, body: '', file: null, deleted: true, reactions: [], editedAt: null });
-
 /**
  * One chat, while it's open: the messages (oldest first), live; sending, with a "sending…" bubble that turns into
  * the real message (or says it failed); older messages on request; and "read": on opening, and whenever a message
- * comes in while you're looking. `chatKey` is the task's or the chat's id.
+ * comes in while you're looking. `chatKey` is the task's or the chat's id. (For another chat it's made afresh: its
+ * component has the chat as its `key`.)
+ *
+ * A chat you've opened before is there at once (services/openedChats.ts), and so is one that nobody has written in yet:
+ * the newest are asked for meanwhile, and only what's different changes. `upToDate`: they're here, or nothing is missing
+ * as far as the lists know. Any other chat is `loading` until they're here.
  */
 export function useChat<M extends ChatLine>(chatKey: string, source: ChatSource<M>, userId: string, onRead?: () => void) {
-  const [messages, setMessages] = useState<M[]>([]);
+  const [start] = useState(() => {
+    const { kind, lastAt } = source;
+    const known = lastAt === null ? null : openedChat<M>(userId, kind, chatKey);
+    return {
+      list: { messages: known?.messages ?? [], more: known?.more ?? false },
+      loading: !known && lastAt !== null,
+      upToDate: lastAt === null || Boolean(known && !known.behind && lastAt && known.messages[known.messages.length - 1].createdAt >= lastAt),
+    };
+  });
+  const [list, setList] = useState<Messages<M>>(start.list);
+  const { messages, more } = list;
+  const setMessages = useCallback(
+    (change: (prev: M[]) => M[]) =>
+      setList((prev) => {
+        const next = change(prev.messages);
+        return next === prev.messages ? prev : { ...prev, messages: next };
+      }),
+    [],
+  );
   const [pending, setPending] = useState<PendingMessage[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(start.loading);
+  const [upToDate, setUpToDate] = useState(start.upToDate);
   const [loadingOlder, setLoadingOlder] = useState(false);
-  const [more, setMore] = useState(false);
   const [error, setError] = useState('');
   const readTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const nextKey = useRef(0);
   // Messages you deleted just for you while the chat is open: a load that was already on its way leaves them out.
   const hidden = useRef(new Set<string>());
   const shown = useCallback((list: M[]) => (hidden.current.size ? list.filter((m) => !hidden.current.has(m.id)) : list), []);
-  // The latest source (it's made afresh on each render), so the effects below only restart for another chat.
+  // The latest source (it's made afresh on each render), so the effects below don't restart with it; and what's shown now.
   const sourceRef = useRef(source);
+  const now = useRef(list);
   useEffect(() => {
     sourceRef.current = source;
+    now.current = list;
   });
+  const loads = useRef({ asked: 0, answered: 0 }); // (an answer that comes after a later one's is old)
+  const closed = useRef(false);
+  // For the next time you open it.
+  useEffect(() => {
+    const { kind, seenBy } = sourceRef.current;
+    if (upToDate) keepOpened(userId, kind, chatKey, { ...list, seenBy, behind: false });
+  }, [list, upToDate, userId, chatKey]);
   // Chat extras: the other person writing (their dots); how far each reader has seen (so a message of yours that
   // shows up after the news that it was seen still gets its ✓✓); and when you last told them you're writing.
   const [typing, setTyping] = useState(false);
@@ -95,24 +130,7 @@ export function useChat<M extends ChatLine>(chatKey: string, source: ChatSource<
   }, []);
 
   /** Your messages marked seen as far as each reader has seen them (from the live news). */
-  const withSeen = useCallback(
-    (list: M[]) => {
-      if (!seenUpTo.current.size) return list;
-      let changed = false;
-      const next = list.map((m) => {
-        if (m.senderId !== userId || m.seen || m.deleted) return m;
-        for (const [reader, upTo] of seenUpTo.current) {
-          if (m.createdAt <= upTo && sourceRef.current.seenBy(m, reader)) {
-            changed = true;
-            return { ...m, seen: true };
-          }
-        }
-        return m;
-      });
-      return changed ? next : list;
-    },
-    [userId],
-  );
+  const marked = useCallback((all: M[]) => withSeen(all, userId, seenUpTo.current, sourceRef.current.seenBy), [userId]);
 
   const onReadRef = useRef(onRead);
   useEffect(() => {
@@ -134,46 +152,49 @@ export function useChat<M extends ChatLine>(chatKey: string, source: ChatSource<
     readTimer.current = setTimeout(sendRead, READ_DELAY_MS);
   }, [sendRead]);
 
-  /** Loads the newest messages and adds them to what's there (first open, coming back, a lost connection). */
+  /** Loads the newest messages, which take the place of what's there (first open, coming back, a lost connection). */
   const loadNewest = useCallback(
     async (first: boolean) => {
-      if (!sourceRef.current.available) return;
+      const { available, list: load, kind, seenBy } = sourceRef.current;
+      if (!available) return;
+      const nr = ++loads.current.asked;
+      const before = now.current.messages;
       try {
-        const page = await sourceRef.current.list();
-        setMessages((prev) => shown(merge(prev, page.messages)));
-        if (first) setMore(page.more);
+        const { messages: newest, more: older } = await load();
+        const page = { messages: shown(newest), more: older };
+        if (closed.current) {
+          // Closed before they were here: they're for the next time (some may have come in since). You haven't read them.
+          const kept = openedChat<M>(userId, kind, chatKey);
+          if (!kept || kept.behind) keepOpened(userId, kind, chatKey, { ...withNewest(kept ?? { messages: [], more: false }, page, before), seenBy, behind: true });
+          return;
+        }
+        if (nr < loads.current.answered) return;
+        loads.current.answered = nr;
+        setList((prev) => withNewest(prev, page, before));
+        setUpToDate(true);
         setError('');
         markRead();
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Couldn’t load the chat.');
+        if (nr > loads.current.answered) setError(err instanceof Error ? err.message : 'Couldn’t load the chat.');
       } finally {
         if (first) setLoading(false);
       }
     },
-    [markRead, shown],
+    [markRead, shown, userId, chatKey],
   );
 
   /** A message deleted: gone (just for you), or "This message was deleted" (for everyone). */
   const applyDeleted = useCallback(
     (id: string, justMe: boolean) => {
-      if (justMe) {
-        hidden.current.add(id);
-        setMessages((prev) => shown(prev));
-      } else {
-        setMessages((prev) => prev.map((m) => (m.id === id ? asDeleted(m) : m)));
-      }
+      if (justMe) hidden.current.add(id);
+      setMessages((prev) => withoutThese(prev, [id], justMe));
     },
-    [shown],
+    [setMessages],
   );
 
   useEffect(() => {
-    setMessages([]);
-    setPending([]);
-    setLoading(true);
-    setTyping(false);
-    hidden.current = new Set();
-    seenUpTo.current = new Map();
-    lastPing.current = 0;
+    closed.current = false;
+    if (start.upToDate) markRead(); // (they're all on the screen already)
     void loadNewest(true);
     const stop = sourceRef.current.watch(
       (m) => {
@@ -185,13 +206,16 @@ export function useChat<M extends ChatLine>(chatKey: string, source: ChatSource<
             return sent ? prev.filter((p) => p !== sent) : prev;
           });
         }
-        setMessages((prev) => withSeen(merge(prev, [m])));
+        setMessages((prev) => marked(merge(prev, [m])));
         if (m.senderId !== userId) {
           markRead();
           showTyping(false); // they sent it: no more dots
         }
       },
-      () => void loadNewest(false),
+      () => {
+        setUpToDate(false); // (some may have come in during the break)
+        void loadNewest(false);
+      },
     );
     // A file added (its line) or removed (its line says so): load the newest messages again.
     const stopFiles = sourceRef.current.watchFiles(() => void loadNewest(false));
@@ -206,18 +230,15 @@ export function useChat<M extends ChatLine>(chatKey: string, source: ChatSource<
         if (e.reader === userId) return;
         const before = seenUpTo.current.get(e.reader);
         if (!before || before < e.upTo) seenUpTo.current.set(e.reader, e.upTo);
-        setMessages((prev) => withSeen(prev));
-      } else if (e.type === 'reaction') {
-        setMessages((prev) => prev.map((m) => (m.id === e.id && !m.deleted ? { ...m, reactions: e.reactions } : m)));
+        setMessages(marked);
       } else {
-        setMessages((prev) =>
-          prev.map((m) => (m.id === e.id && !m.deleted ? { ...m, body: e.body, editedAt: e.editedAt ?? m.editedAt } : m)),
-        );
+        setMessages((prev) => withChange(prev, e));
       }
     });
     const onVisible = () => document.visibilityState === 'visible' && void loadNewest(false);
     document.addEventListener('visibilitychange', onVisible);
     return () => {
+      closed.current = true;
       stop();
       stopFiles();
       stopDeleted();
@@ -234,16 +255,17 @@ export function useChat<M extends ChatLine>(chatKey: string, source: ChatSource<
       }
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [chatKey, userId, loadNewest, markRead, sendRead, applyDeleted, withSeen, showTyping]);
+  }, [chatKey, userId, start, loadNewest, markRead, sendRead, applyDeleted, marked, setMessages, showTyping]);
 
   /** "Show earlier messages". */
   const loadOlder = useCallback(async () => {
     if (!sourceRef.current.available || loadingOlder || !messages.length) return;
     setLoadingOlder(true);
+    const from = messages[0].id;
     try {
-      const page = await sourceRef.current.list(messages[0].id);
-      setMessages((prev) => shown(merge(page.messages, prev)));
-      setMore(page.more);
+      const page = await sourceRef.current.list(from);
+      // (Not if the oldest one has gone meanwhile: see withNewest. Then they'd be for messages that aren't there.)
+      setList((prev) => (prev.messages[0]?.id === from ? { messages: shown(merge(page.messages, prev.messages)), more: page.more } : prev));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Couldn’t load the earlier messages.');
     } finally {
@@ -258,13 +280,13 @@ export function useChat<M extends ChatLine>(chatKey: string, source: ChatSource<
         answered.current.add(saved.id);
         const mine = sourceRef.current.own(saved);
         setPending((prev) => prev.filter((p) => p.key !== key));
-        setMessages((prev) => withSeen(merge(prev, [mine])));
+        setMessages((prev) => marked(merge(prev, [mine])));
       } catch (err) {
         const why = err instanceof Error ? err.message : 'Not sent.';
         setPending((prev) => prev.map((p) => (p.key === key ? { ...p, failed: why } : p)));
       }
     },
-    [withSeen],
+    [marked, setMessages],
   );
 
   /** Sends a message (shown straight away as "sending…"). */
@@ -315,14 +337,14 @@ export function useChat<M extends ChatLine>(chatKey: string, source: ChatSource<
         setError(err instanceof Error ? err.message : 'The reaction wasn’t saved. Try again.');
       }
     },
-    [userId],
+    [userId, setMessages],
   );
 
   /** Changes one of your messages (up to 15 minutes after sending it). Throws with the reason if it can't. */
   const edit = useCallback(async (m: M, body: string) => {
     const saved = await sourceRef.current.edit(m, body);
     setMessages((prev) => prev.map((x) => (x.id === m.id ? { ...x, body: saved.body, editedAt: saved.editedAt ?? x.editedAt } : x)));
-  }, []);
+  }, [setMessages]);
 
   /** What you're writing changed: tells the other person you're typing (every few seconds at most), or that you stopped. */
   const noteTyping = useCallback((text: string) => {
@@ -349,7 +371,7 @@ export function useChat<M extends ChatLine>(chatKey: string, source: ChatSource<
   const filesGone = useCallback((ids: string[]) => {
     const gone = new Set(ids);
     setMessages((prev) => prev.map((m) => (m.file?.id && gone.has(m.file.id) ? { ...m, file: { ...m.file, id: null, path: null } } : m)));
-  }, []);
+  }, [setMessages]);
   const files = useMemo(() => messages.flatMap((m) => m.file ?? []), [messages]);
 
   return {
@@ -358,6 +380,7 @@ export function useChat<M extends ChatLine>(chatKey: string, source: ChatSource<
     files,
     pending,
     loading,
+    upToDate,
     loadingOlder,
     more,
     error,
@@ -383,6 +406,7 @@ export type ChatState<M extends ChatLine> = ReturnType<typeof useChat<M>>;
 export function useTaskChat(task: TeamTask, user: User, onRead?: () => void) {
   const source: ChatSource<ChatMessage> = {
     available: Boolean(taskChatService),
+    lastAt: task.chatLast && task.chatLast.at,
     list: (olderThan) => taskChatService!.list(task.id, olderThan),
     send: (body) => taskChatService!.send(task.id, body),
     markRead: () => taskChatService!.markRead(task.id),
@@ -427,6 +451,7 @@ export function useTaskChat(task: TeamTask, user: User, onRead?: () => void) {
 export function useDmChat(chat: DmChat, user: User, onRead?: () => void) {
   const source: ChatSource<DmMessage> = {
     available: Boolean(dmService),
+    lastAt: chat.last && chat.last.at,
     list: (olderThan) => dmService!.list(chat.id, olderThan),
     send: (body) => dmService!.send(chat.id, body),
     markRead: () => dmService!.markRead(chat.id),

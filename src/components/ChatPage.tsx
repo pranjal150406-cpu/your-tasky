@@ -559,7 +559,7 @@ export default function ChatPage(props: Props) {
 
       {open?.kind === 'task' ? (
         <TaskChat
-          key={open.task.id}
+          key={`${user.id} ${open.task.id}`}
           task={open.task}
           user={user}
           onClose={onCloseChat}
@@ -570,7 +570,7 @@ export default function ChatPage(props: Props) {
         />
       ) : open?.kind === 'dm' ? (
         <DmChat
-          key={open.chat.id}
+          key={`${user.id} ${open.chat.id}`}
           chat={open.chat}
           user={user}
           onClose={onCloseChat}

@@ -69,6 +69,22 @@ export function useSteady<T>(loaded: T | null): T | null {
   return stay ? null : loaded;
 }
 
+/** For a small word instead of shapes, like "Updating…": true once `busy` has lasted for a second, and then for half a second at least. */
+export function useSlow(busy: boolean): boolean {
+  const [slow, setSlow] = useState(false);
+  const since = useRef(0);
+  useEffect(() => {
+    if (busy === slow) return;
+    const change = () => {
+      since.current = performance.now();
+      setSlow(busy);
+    };
+    const soon = setTimeout(change, busy ? COME_MS : Math.max(0, since.current + STAY_MS - performance.now()));
+    return () => clearTimeout(soon);
+  }, [busy, slow]);
+  return slow;
+}
+
 // ─────────────────────────────────────── What Tasky waits for with you ────
 
 /** Something that's on its way (components/TaskyWaits.tsx: if it takes long, he comes). */

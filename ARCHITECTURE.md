@@ -85,7 +85,7 @@ A hook is a reusable bundle of "remember this, and here's how to change it."
 - The rest, one per feature:
   - auth.ts: log in, Google, guest, password, delete account
   - teams.ts and teamTasks.ts
-  - taskChat.ts and dmChat.ts: chats
+  - taskChat.ts and dmChat.ts: chats. openedChats.ts: the ones you opened before, so they're there at once (section 7)
   - taskFiles.ts and fileUploads.ts: files
   - notifications.ts, reminders.ts
   - presence.ts: the green online dots
@@ -277,7 +277,15 @@ Nothing waits for something it doesn't need:
 1. **Who you are.** The login kept in your browser says whose page it is, so the page stands there at once ([AuthContext.tsx](src/context/AuthContext.tsx), `opensAtOnce`). The server is asked meanwhile. If it says the login has ended (you pressed "Log out everywhere" on another device), the log-in page comes, and the copy of your tasks goes.
 2. **Your tasks.** useTasks shows the copy and loads the newest at the same time. Once they're there, only what's different changes: a card slides in or out, and the others stay where they are. If the copy is more than two minutes old and the newest take more than a second, a small note says so: "From 2 hours ago · updating…".
 3. **You change something meanwhile.** It shows at once and is sent, as always. A list that comes while a change is on its way may not have it yet, so it isn't used; it's loaded once more, right after. Only the fields you changed are sent, so an old copy never writes over something newer.
-4. **Team has no copy:** old messages and steps could mislead you. There the pale shapes come after a second and stand until the real thing is there, and after two seconds Tasky waits with you.
+4. **Team has no copy on your device:** old messages and steps could mislead you. There the pale shapes come after a second and stand until the real thing is there, and after two seconds Tasky waits with you.
+
+**Opening a chat again**
+
+A chat you opened before is there as soon as you tap it, as long as the app stays open:
+1. **What's kept.** The newest 50 messages of each chat you opened stay in the app's memory ([openedChats.ts](src/services/openedChats.ts)). Nothing of it is on the device, so it's gone when you close the app or log out.
+2. **It stays fresh.** The app hears live news from the database anyway: a new message, a reaction, one changed or deleted. openedChats listens too and puts it into the kept chats. If the connection breaks, some news may be lost. From then on the kept chats count as “behind” and get no new messages, so there's never a gap in them.
+3. **You open it.** [useTaskChat.ts](src/hooks/useTaskChat.ts) shows the kept messages and asks for the newest at the same time. Then only what's different changes (`withNewest` in [chat.ts](src/utils/chat.ts)). If something is missing and takes more than a second, the top of the chat says “Updating…”.
+4. **The last screen first.** [ChatView.tsx](src/components/ChatView.tsx) draws as many messages as fit on the screen, and the others right after, above them. So a long chat opens as fast as a short one, also on a slow phone.
 
 **Opening it without internet**
 1. The browser asks the service worker for the page. The service worker always asks Vercel first, so with internet you get the newest version. It uses the kept page only if there's no answer (or none within 4 seconds).

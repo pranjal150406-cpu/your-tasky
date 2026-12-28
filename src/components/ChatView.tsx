@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import {
   Fragment,
+  startTransition,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -40,7 +41,7 @@ import { useLeaving } from '../hooks/useLeaving';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import { chatHeight, scrollToEnd, useMessageMotion } from '../hooks/useMessageMotion';
 import { useScrollLock } from '../hooks/useScrollLock';
-import { useSteady } from '../hooks/useShapes';
+import { useSlow, useSteady } from '../hooks/useShapes';
 import type { ChatState } from '../hooks/useTaskChat';
 import { loadDraft, saveDraft } from '../services/drafts';
 import { cancelUpload, retryUpload, type Upload } from '../services/fileUploads';
@@ -65,6 +66,9 @@ const COUNTER_FROM = CHAT_MAX - 200;
 const HOLD_MS = 450;
 /** Opened at the "new messages" line: a little of what came before shows over it. */
 const NEW_LINE_ROOM_PX = 60;
+/** A message is at least this high, with the space over it, and the chat this much less high than the window (its header, and the box to write in). */
+const LINE_PX = 37;
+const AROUND_PX = 120;
 /** Scrolled this near the top: the earlier messages load by themselves. */
 const OLDER_NEAR_PX = 240;
 /** How long "Copied" stays. */
@@ -136,8 +140,6 @@ interface Props<M extends ChatLine> {
   draftKey: string;
   /** How many messages you haven't read (as the chat opens: it's read from then on). */
   unread: number;
-  /** The lists say that nobody has written here yet: then no shapes of messages while it loads. */
-  noneYet?: boolean;
   /** Your files on their way to this chat (or that failed). */
   uploads: Upload[];
   /** Who's on the other side. */
@@ -186,7 +188,6 @@ export default function ChatView<M extends ChatLine>({
   user,
   draftKey,
   unread,
-  noneYet = false,
   uploads,
   otherName,
   online,
@@ -211,6 +212,8 @@ export default function ChatView<M extends ChatLine>({
   useScrollLock(); // the page under the chat doesn't scroll
   const { pending, loadingOlder, more, error, loadOlder, send, retry, discard } = chat;
   const loading = !useSteady(chat.loading ? null : true); // (the messages' shapes don't go after a blink)
+  // A chat you know is there at once. If something newer in it takes more than a second to come, its header says so.
+  const updating = useSlow(!loading && !chat.upToDate && !error);
   // A file that was deleted leaves nothing behind (asked by the user 26 Dec 2026).
   const messages = useMemo(() => chat.messages.filter((m) => !m.file || (m.file.id && m.file.path)), [chat.messages]);
   const canDelete = Boolean(onDeleteMessage);
@@ -280,7 +283,7 @@ export default function ChatView<M extends ChatLine>({
   });
   const bodyRef = useRef<HTMLDivElement>(null);
   const motion = useMessageMotion(); // how messages come in
-  const shapes = useLeaving(loading && !noneYet, SHAPES_GO_MS); // where they'll be: they go while the messages slide in
+  const shapes = useLeaving(loading, SHAPES_GO_MS); // where they'll be: they go while the messages slide in
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const atBottom = useRef(true);
   const opened = useRef(false); // the messages (or "No messages yet") have been on screen
@@ -288,15 +291,40 @@ export default function ChatView<M extends ChatLine>({
   const newestSeen = useRef(''); // when the newest message so far was sent
   const keepFromBottom = useRef<number | null>(null); // set while older messages load in above
   // "2 new messages": over the first one you hadn't read when the chat opened. It stays while the chat is open (so you
-  // can read on from it), until you write something. undefined: the messages aren't here yet.
+  // can read on from it), until you write something. undefined: the newest messages aren't here yet.
   const [unreadAtOpen] = useState(unread);
   const [newLine, setNewLine] = useState<{ id: string; n: number } | null | undefined>(undefined);
   const newLineRef = useRef<HTMLDivElement>(null);
-  if (!loading && newLine === undefined) {
+  const lineShown = useRef(false);
+  if (!loading && chat.upToDate && newLine === undefined) {
     const theirs = messages.filter((m) => m.senderId !== user.id && !m.deleted);
     const from = theirs[Math.max(0, theirs.length - unreadAtOpen)];
     setNewLine(unreadAtOpen > 0 && from ? { id: from.id, n: unreadAtOpen } : null);
   }
+  // As a chat opens, as many messages as fit on the screen come first, and the rest right after, over them. A slow phone takes
+  // a moment to draw them all, and until then the tap would seem to do nothing. The oldest one drawn (null: all of them are).
+  const [drawnFrom, setDrawnFrom] = useState<string | null | undefined>(undefined);
+  if (!loading && drawnFrom === undefined && (newLine !== undefined || !chat.upToDate)) {
+    let i = messages.length;
+    for (let room = window.innerHeight - AROUND_PX; i > 0 && room > -LINE_PX; i--) {
+      if (!(filesAsButton && messages[i - 1].file && messages[i]?.file)) room -= LINE_PX; // (files sent together are one line)
+    }
+    // Opened at "2 new messages": that line too, and a little of what's before it.
+    if (newLine) i = Math.min(i, messages.findIndex((m) => m.id === newLine.id) - 3);
+    setDrawnFrom(i > 0 ? messages[i].id : null);
+  }
+  const drawn = drawnFrom ? Math.max(0, messages.findIndex((m) => m.id === drawnFrom)) : 0;
+  useEffect(() => {
+    if (!drawnFrom) return;
+    let next = requestAnimationFrame(() => {
+      next = requestAnimationFrame(() => {
+        const el = bodyRef.current!;
+        keepFromBottom.current = chatHeight(el) - el.scrollTop; // (nothing on the screen moves)
+        startTransition(() => setDrawnFrom(null));
+      });
+    });
+    return () => cancelAnimationFrame(next);
+  }, [drawnFrom]);
   const firstShown = useRef<string | null>(null); // the oldest message on screen
   const touch = useMediaQuery('(hover: none) and (pointer: coarse)');
   const drop = useFileDrop(canAttach, onAttach);
@@ -402,14 +430,15 @@ export default function ChatView<M extends ChatLine>({
 
   // Where to scroll when messages change: to the bottom on opening, after you send, or when something new comes
   // while you're already at the bottom; if you've scrolled up to read, a "New message" button shows instead.
-  // When older messages load in above, the ones you were reading stay where they were.
+  // When older messages load in above, the ones you were reading stay where they were. In a chat you know, which is there at
+  // once, the ones that came in since are new ones like any other, with their "2 new messages" line.
   useLayoutEffect(() => {
     const el = bodyRef.current;
     if (!el || loading) return;
     const opening = !opened.current;
     opened.current = true;
     const uploadWent = motion.replaced(el); // (most often: that file has arrived, and is there in its place)
-    const oldest = messages[0]?.id ?? null;
+    const oldest = messages[drawn]?.id ?? null;
     const olderCame = oldest !== firstShown.current;
     firstShown.current = oldest;
     if (keepFromBottom.current !== null && olderCame) {
@@ -422,23 +451,26 @@ export default function ChatView<M extends ChatLine>({
       : pending.length
         ? `p:${pending[pending.length - 1].key}`
         : (messages[messages.length - 1]?.id ?? null);
-    if (last === lastSeen.current && !uploadWent) return;
+    const line = newLineRef.current;
+    const lineCame = Boolean(line) && !lineShown.current;
+    if (lineCame) lineShown.current = true;
+    if (last === lastSeen.current && !uploadWent && !(lineCame && atBottom.current)) return;
     const first = lastSeen.current === null;
     lastSeen.current = last;
     // The last one was deleted (or came back with Undo): that's not a new message.
     const newest = messages[messages.length - 1]?.createdAt ?? '';
-    const older = !first && !uploads.length && !pending.length && newest <= newestSeen.current;
+    const older = !first && !lineCame && !uploads.length && !pending.length && newest <= newestSeen.current;
     if (newest > newestSeen.current) newestSeen.current = newest;
     if (older) return;
     const lastMine = uploads.length > 0 || pending.length > 0 || messages[messages.length - 1]?.senderId === user.id;
-    const line = newLineRef.current;
-    if (first && line) {
+    if (line && lineCame && (first || atBottom.current)) {
       // Opened with new messages: at their line if they don't all fit, else at the bottom.
       scrollToEnd(el);
       const above = line.getBoundingClientRect().top - el.getBoundingClientRect().top;
       if (above < NEW_LINE_ROOM_PX) el.scrollTop += above - NEW_LINE_ROOM_PX;
       atBottom.current = chatHeight(el) - el.scrollTop - el.clientHeight < 80;
-      motion.open(el);
+      if (first) motion.open(el);
+      else motion.add(el);
     } else if (first || atBottom.current || (lastMine && !uploadWent)) {
       scrollToEnd(el);
       atBottom.current = true;
@@ -449,18 +481,18 @@ export default function ChatView<M extends ChatLine>({
     } else if (!lastMine) {
       setNewBelow(true);
     }
-  }, [messages, pending, uploads, loading, user.id, motion]);
+  }, [messages, drawn, pending, uploads, loading, newLine, user.id, motion]);
 
   // They're in (or couldn't be loaded): nothing to hold in place any more.
   useEffect(() => {
     if (!loadingOlder) keepFromBottom.current = null;
   }, [loadingOlder]);
 
-  // Their dots showed up while you're at the bottom: keep them in sight.
+  // Their dots showed up (or that something didn't work) while you're at the bottom: keep that in sight.
   useLayoutEffect(() => {
     const el = bodyRef.current;
-    if (chat.typing && el && atBottom.current) scrollToEnd(el);
-  }, [chat.typing]);
+    if ((chat.typing || error) && el && atBottom.current) scrollToEnd(el);
+  }, [chat.typing, error]);
 
   // The chat changed size (the boxes beside it dragged thinner or wider, the window, the box you write in growing): at
   // the newest message, stay there.
@@ -491,7 +523,7 @@ export default function ChatView<M extends ChatLine>({
     if (atBottom.current) setNewBelow(false);
     if (keepFromBottom.current !== null) keepFromBottom.current = chatHeight(el) - el.scrollTop; // still scrolling while they load
     // Near the top: the earlier messages come by themselves. (After an error, only with the button.)
-    else if (more && !loadingOlder && !error && el.scrollTop < OLDER_NEAR_PX) showOlder();
+    else if (more && !drawnFrom && !loadingOlder && !error && el.scrollTop < OLDER_NEAR_PX) showOlder();
   }
 
   function toBottom() {
@@ -707,6 +739,7 @@ export default function ChatView<M extends ChatLine>({
   let bunch: M[] = [];
   let bunchInRun = false;
   messages.forEach((m, i) => {
+    if (i < drawn) return;
     const flow = flowOf(i);
     const mine = m.senderId === user.id;
     const next = messages[i + 1];
@@ -969,7 +1002,7 @@ export default function ChatView<M extends ChatLine>({
         <div className="chat-head-text">
           <h2 id="chat-title">{otherName}</h2>
           <p className="chat-head-sub">
-            {online && <span className="chat-online">Online · </span>}
+            {updating ? <span className="chat-updating">Updating… · </span> : online && <span className="chat-online">Online · </span>}
             {sub}
           </p>
         </div>
@@ -1014,7 +1047,7 @@ export default function ChatView<M extends ChatLine>({
         <div className="chat-body" ref={bodyRef} onScroll={onScroll} aria-live="polite" aria-busy={loading}>
           {!loading && (
             <>
-              {more && (
+              {more && !drawnFrom && (
                 <button type="button" className="btn btn-ghost btn-sm chat-older" onClick={showOlder} disabled={loadingOlder}>
                   {loadingOlder ? <span className="btn-spinner" /> : null}
                   Show earlier messages
