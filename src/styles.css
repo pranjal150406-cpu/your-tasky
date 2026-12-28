@@ -3238,9 +3238,6 @@ kbd {
     min-height: 142px;
   }
 }
-.app-shell.offline .big-card .check {
-  cursor: not-allowed;
-}
 
 /* ── Nothing on the page: a drawing (NothingHere.tsx) ── */
 .empty.nothing-here {
@@ -9983,19 +9980,10 @@ button.notif-item:hover .notif-check {
   .offline-bar-long { display: none; }
   .offline-bar-short { display: inline; }
 }
-/* Your tasks are to look at only: what would change one is pale. Pressed, it says why (the note at the bottom). */
-.btn[aria-disabled='true'],
-.btn[aria-disabled='true']:hover {
-  opacity: 0.45;
-  filter: saturate(0.5);
-  box-shadow: none;
+/* Reminders need internet: their button is pale. Pressed, it says why (the note at the bottom). */
+.app-shell.offline .task .reminders-btn {
+  opacity: 0.5;
   cursor: not-allowed;
-}
-.app-shell.offline .task :is(.check, .reminders-btn, .icon-btn.danger) {
-  cursor: not-allowed;
-}
-.app-shell.offline .task :is(.reminders-btn, .icon-btn.danger) {
-  opacity: 0.5; /* (not the tick: its ring is so light already that it would be gone) */
 }
 .offline-note {
   display: flex;

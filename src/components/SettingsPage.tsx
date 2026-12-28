@@ -37,6 +37,8 @@ interface Props {
   onSaveAccount: () => void;
   /** Sends what's still waiting (a task just deleted, with its Undo showing) while you're logged in. */
   beforeLogOut: () => Promise<unknown>;
+  /** The same before logging out everywhere: it throws to stay logged in (changes made offline that weren't sent). */
+  beforeLogOutEverywhere: () => Promise<unknown>;
   /** The name typed but not saved yet (null: none), so the page can ask about it when you leave Settings. */
   onNameDraft: (name: string | null) => void;
   /** "Take the tour" was pressed. (Not there without internet.) */
@@ -47,7 +49,7 @@ interface Props {
  * Settings: your profile, the look, the tour, notifications, chat privacy, your password, logging out everywhere, and
  * deleting the account.
  */
-export default function SettingsPage({ user, teams, onSaveAccount, beforeLogOut, onNameDraft, onTour }: Props) {
+export default function SettingsPage({ user, teams, onSaveAccount, beforeLogOut, beforeLogOutEverywhere, onNameDraft, onTour }: Props) {
   // It opens at its top: the page you came from may have been scrolled down (Settings review #6). Not when you come
   // back to it with Back or refresh it: then the browser puts it where it was.
   const how = useNavigationType();
@@ -69,7 +71,7 @@ export default function SettingsPage({ user, teams, onSaveAccount, beforeLogOut,
       {notificationService && <NotificationsCard userId={user.id} />}
       {chatPrivacyService && <PrivacyCard />}
       <PasswordCard user={user} onSaveAccount={onSaveAccount} />
-      {!user.isGuest && <SessionsCard beforeLogOut={beforeLogOut} />}
+      {!user.isGuest && <SessionsCard beforeLogOutEverywhere={beforeLogOutEverywhere} />}
       <DeleteCard user={user} teams={teams} beforeLogOut={beforeLogOut} />
       <LegalLinks />
     </PageBody>
@@ -893,7 +895,7 @@ function PasswordCard({ user, onSaveAccount }: { user: User; onSaveAccount: () =
 
 // ───────────────────────────────────────────────────── Log out everywhere ────
 
-function SessionsCard({ beforeLogOut }: Pick<Props, 'beforeLogOut'>) {
+function SessionsCard({ beforeLogOutEverywhere }: Pick<Props, 'beforeLogOutEverywhere'>) {
   const { signOutEverywhere } = useAuth();
   const [asking, setAsking] = useState(false);
   const closeWindow = useRef<(() => boolean) | null>(null);
@@ -922,7 +924,7 @@ function SessionsCard({ beforeLogOut }: Pick<Props, 'beforeLogOut'>) {
           confirmLabel="Log out everywhere"
           confirmIcon={<LogOut size={16} />}
           onConfirm={async () => {
-            await beforeLogOut();
+            await beforeLogOutEverywhere();
             await signOutEverywhere(); // then the log-in page shows
           }}
           onClose={() => setAsking(false)}

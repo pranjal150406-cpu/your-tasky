@@ -5,12 +5,21 @@ import { TASK_DETAILS_MAX, TASK_TITLE_MAX } from '../constants';
 import type { Priority, Task, TaskInput, TaskStatus } from '../types';
 import { signOutDeletedAccount } from './auth';
 import { gotNoAnswer, unreachable, UnreachableError } from './internet';
-import { newId, read, write } from './storage';
+import { read, write } from './storage';
 import { loginIsFresh, supabase } from './supabase';
+
+/** The task isn't on the server any more: deleted on another device. */
+export class TaskGoneError extends Error {
+  constructor() {
+    super('That task isn’t there any more: it was deleted on another device.');
+    this.name = 'TaskGoneError';
+  }
+}
 
 interface TaskService {
   list(userId: string): Promise<Task[]>;
-  create(userId: string, input: TaskInput): Promise<Task>;
+  /** `id`: the new task's own. Sent twice (the first answer got lost), it's still one task. */
+  create(userId: string, input: TaskInput, id: string): Promise<Task>;
   update(id: string, changes: Partial<TaskInput>): Promise<Task>;
   /** One or more (a card's bin, "Delete all completed tasks"): one request (per 100), not one per task. */
   removeMany(ids: string[]): Promise<void>;
@@ -26,11 +35,11 @@ const localTasks: TaskService = {
     return readAll().filter((t) => t.userId === userId);
   },
 
-  async create(userId, input) {
+  async create(userId, input, id) {
     const now = new Date().toISOString();
     const task: Task = {
       ...input,
-      id: newId(),
+      id,
       userId,
       completedAt: input.status === 'done' ? now : null,
       createdAt: now,
@@ -156,15 +165,17 @@ function cloudTasks(client: NonNullable<typeof supabase>): TaskService {
       return (data as TaskRow[]).filter((r) => !r.team_id).map(fromRow);
     },
 
-    async create(_userId, input) {
+    async create(_userId, input, id) {
       // user_id defaults to the logged-in user in the database.
-      const { data, error } = await client.from('tasks').insert(toRow(input)).select().single();
+      const { data, error } = await client.from('tasks').insert({ ...toRow(input), id }).select().single();
+      if (error?.code === '23505') return this.update(id, input); // it had arrived before, only the answer got lost
       if (error) fail(error);
       return fromRow(data as TaskRow);
     },
 
     async update(id, changes) {
       const { data, error } = await client.from('tasks').update(toRow(changes)).eq('id', id).select().single();
+      if (error?.code === 'PGRST116') throw new TaskGoneError(); // (no such row)
       if (error) fail(error);
       return fromRow(data as TaskRow);
     },

@@ -144,7 +144,10 @@ export default function TaskModal({ task, giveTo, reminders, onClose, onSave, on
   const [error, setError] = useState('');
   const [titleError, setTitleError] = useState(false);
   const [saving, setSaving] = useState(false);
-  const offline = !useInternet(); // to look at only: Save and Delete wait for the internet, and what you typed stays
+  // No internet: your own task is saved on this device and sent later (services/waiting.ts). Giving one in a team needs
+  // internet: then Save and Delete wait for it, and what you typed stays.
+  const offline = !useInternet();
+  const locked = offline && Boolean(giveTo);
   const titleRef = useRef<HTMLInputElement>(null);
   const now = useNow();
   // Team mode: which team, and who does it.
@@ -229,7 +232,7 @@ export default function TaskModal({ task, giveTo, reminders, onClose, onSave, on
   }, []);
 
   async function submit() {
-    if (closing || offline) return; // Enter pressed while it closes
+    if (closing || locked) return; // Enter pressed while it closes
     setError('');
     if (!title.trim()) {
       setTitleError(true);
@@ -258,7 +261,7 @@ export default function TaskModal({ task, giveTo, reminders, onClose, onSave, on
           dueDate: fromInputValue(due),
         },
         giveTo && teamId ? { teamId, assigneeId, shareChat: offerShare && shareChat, files: task ? undefined : staged } : undefined,
-        reminders ? reminderChanges : undefined,
+        giveTo ? undefined : reminderChanges,
       );
       close();
     } catch (err) {
@@ -508,20 +511,22 @@ export default function TaskModal({ task, giveTo, reminders, onClose, onSave, on
             </dl>
           )}
 
-          {error && !offline && <p className="form-error">{error}</p>}
+          {error && !locked && <p className="form-error">{error}</p>}
           {offline && (
             <p className="offline-note" role="status">
               <WifiOff size={16} aria-hidden="true" />
-              {!task || changed
-                ? 'You’re offline. Keep this window open: you can save it once the internet is back.'
-                : 'You’re offline. You can look at this task, and change it once the internet is back.'}
+              {!locked
+                ? 'You’re offline. This is saved on this device, and sent once the internet is back. Reminders need internet.'
+                : !task || changed
+                  ? 'You’re offline. Keep this window open: you can save it once the internet is back.'
+                  : 'You’re offline. You can look at this task, and change it once the internet is back.'}
             </p>
           )}
         </div>
 
         <footer className="modal-footer">
           {task && onDelete && (
-            <button type="button" className="btn btn-danger-ghost" onClick={() => onDelete() === true && close()} disabled={offline}>
+            <button type="button" className="btn btn-danger-ghost" onClick={() => onDelete() === true && close()} disabled={locked}>
               Delete
             </button>
           )}
@@ -529,7 +534,7 @@ export default function TaskModal({ task, giveTo, reminders, onClose, onSave, on
           <button type="button" className="btn btn-ghost" onClick={requestClose}>
             Cancel
           </button>
-          <button type="submit" className="btn btn-primary" disabled={saving || offline}>
+          <button type="submit" className="btn btn-primary" disabled={saving || locked}>
             {task ? 'Save changes' : giveTo ? 'Give task' : 'Add task'}
           </button>
         </footer>

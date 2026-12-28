@@ -12,6 +12,7 @@ import { useAuth } from '../context/AuthContext';
 import { useBackCloses } from '../hooks/useBackCloses';
 import { usePageRestored } from '../hooks/usePageRestored';
 import { TEAM_PEOPLE_MAX, teamService } from '../services/teams';
+import { mayLogOut } from '../services/waiting';
 import type { InvitePreview } from '../types';
 import { hasFinePointer, shake } from '../utils/dom';
 import { clearPendingInvite, savePendingInvite } from '../utils/pendingInvite';
@@ -132,6 +133,7 @@ export default function JoinPage() {
   async function switchAccount() {
     setError('');
     setSubmitted(false);
+    if (user && !(await mayLogOut(user.id))) return; // (changes made offline that weren't sent yet)
     await signOut();
   }
 

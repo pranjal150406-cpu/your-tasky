@@ -175,16 +175,16 @@ Besides tables, schema.sql holds four other kinds of thing:
 Let's follow "Buy milk, due tomorrow" from the click back to the screen.
 
 **On the screen**
-1. On All tasks you click **+ New task** ([TasksPage.tsx:1140](src/pages/TasksPage.tsx#L1140)) or you press **N** on any of your lists ([TasksPage.tsx:786](src/pages/TasksPage.tsx#L786)). That sets `modalTask` to `'new'`. React notices the change and draws the TaskModal window ([TasksPage.tsx:1467](src/pages/TasksPage.tsx#L1467)).
+1. On All tasks you click **+ New task** ([TasksPage.tsx:1201](src/pages/TasksPage.tsx#L1201)) or you press **N** on any of your lists ([TasksPage.tsx:816](src/pages/TasksPage.tsx#L816)). That sets `modalTask` to `'new'`. React notices the change and draws the TaskModal window ([TasksPage.tsx:1522](src/pages/TasksPage.tsx#L1522)).
 2. You type. The window keeps your text in its own memory (`useState`). Nothing has gone to the database yet.
-3. You press **Save**, and `submit()` runs ([TaskModal.tsx:231](src/components/TaskModal.tsx#L231)). It checks three things: the name isn't empty, the due date isn't before the start date, and no reminder time is in the past. If all is well, Save greys out so you can't save twice. Then it calls `onSave` with a tidy object: `{ title: 'Buy milk', status: 'todo', priority: 'medium', dueDate: … }`.
+3. You press **Save**, and `submit()` runs ([TaskModal.tsx:234](src/components/TaskModal.tsx#L234)). It checks three things: the name isn't empty, the due date isn't before the start date, and no reminder time is in the past. If all is well, Save greys out so you can't save twice. Then it calls `onSave` with a tidy object: `{ title: 'Buy milk', status: 'todo', priority: 'medium', dueDate: … }`.
 
 **In the memory layer**
-4. TasksPage gave the window that `onSave` function ([TasksPage.tsx:1487](src/pages/TasksPage.tsx#L1487)). For a new task, it gets the card animation ready, then calls `createTask(input)`.
-5. `createTask` lives in [useTasks.ts:147](src/hooks/useTasks.ts#L147). It notes "a save is on its way", so a background reload can't hide your new task for a moment. Then it asks the service to save it.
+4. TasksPage gave the window that `onSave` function ([TasksPage.tsx:1542](src/pages/TasksPage.tsx#L1542)). For a new task, it gets the card animation ready, then calls `createTask(input)`.
+5. `createTask` lives in [useTasks.ts:206](src/hooks/useTasks.ts#L206). It notes "a save is on its way", so a background reload can't hide your new task for a moment. Then it asks the service to save it.
 
 **The waiter walks to the kitchen**
-6. `taskService.create` runs ([tasks.ts:159](src/services/tasks.ts#L159)). It's the cloud version because your Supabase keys exist; that choice is made once, at [tasks.ts:182](src/services/tasks.ts#L182). It renames the fields to the database's style (`dueDate` becomes `due_date`), then runs:
+6. `taskService.create` runs ([tasks.ts:168](src/services/tasks.ts#L168)). It's the cloud version because your Supabase keys exist; that choice is made once, at [tasks.ts:193](src/services/tasks.ts#L193). It renames the fields to the database's style (`dueDate` becomes `due_date`), then runs:
    ```ts
    client.from('tasks').insert(row).select().single()
    ```
@@ -199,14 +199,14 @@ Let's follow "Buy milk, due tomorrow" from the click back to the screen.
    - saves the row and sends it back
 
 **Back to the screen**
-9. The service turns the row back into the app's shape (`fromRow`, [tasks.ts:90](src/services/tasks.ts#L90)). The hook adds it to the list: `setTasks(prev => [...prev, task])`.
+9. The service turns the row back into the app's shape (`fromRow`, [tasks.ts:99](src/services/tasks.ts#L99)). The hook adds it to the list: `setTasks(prev => [...prev, task])`.
 10. Any reminders you set are saved next. Then the window fades out.
-11. The list changed, so React redraws the page. TasksPage keeps only the tasks for the list you're on (Today, Upcoming…), sorts them ([TasksPage.tsx:770](src/pages/TasksPage.tsx#L770)), and draws one TaskItem card for each.
-12. `landed()` ([TasksPage.tsx:844](src/pages/TasksPage.tsx#L844)) finishes the job:
+11. The list changed, so React redraws the page. TasksPage keeps only the tasks for the list you're on (Today, Upcoming…), sorts them ([TasksPage.tsx:800](src/pages/TasksPage.tsx#L800)), and draws one TaskItem card for each.
+12. `landed()` ([TasksPage.tsx:880](src/pages/TasksPage.tsx#L880)) finishes the job:
     - If the task shows on this list, its card glows and the page scrolls to it.
     - If it doesn't (you're on Today and it's due tomorrow), a note says "Added to Upcoming (due …)" with a **Show** button.
 
-**If something goes wrong:** `fail()` ([tasks.ts:130](src/services/tasks.ts#L130)) turns database error codes into plain words, like "Can't reach the server…". The error travels back up to the window, which shows it and turns Save back on. Your typed text is still there.
+**If something goes wrong:** `fail()` ([tasks.ts:139](src/services/tasks.ts#L139)) turns database error codes into plain words, like "Can't reach the server…". The error travels back up to the window, which shows it and turns Save back on. Your typed text is still there.
 
 **Your other devices:** personal tasks aren't sent live. Your phone sees the new task the next time it reloads the list, when you switch back to the app or once a minute. Team tasks and chats are different: the database announces changes over Realtime, so other people see them right away.
 
@@ -263,12 +263,13 @@ public/sw.js               shows the pop-up; tapping it opens the app
 
 ## 7. When there's no internet
 
-Personal opens without internet, to look at. Team needs internet. Two things have to be on your device for that, and different parts look after them:
+Personal works without internet: you see your tasks and can change them. Team needs internet. Three things are on your device for that, and different parts look after them:
 
 | What | Who keeps it | When it's renewed |
 |---|---|---|
 | The app itself (the page, its code and its styles) | The service worker, [public/sw.js](public/sw.js) | Each time you open the app with internet |
 | Your personal tasks | [savedTasks.ts](src/services/savedTasks.ts), in the browser's storage | Each time the list loads or changes |
+| What you changed meanwhile | [waiting.ts](src/services/waiting.ts), in the browser's storage | It goes once the server has it |
 
 **Opening the app**
 1. The browser asks the service worker for the page. The service worker always asks Vercel first, so with internet you get the newest version. It uses the kept page only if there's no answer (or none within 4 seconds).
@@ -276,11 +277,19 @@ Personal opens without internet, to look at. Team needs internet. Two things hav
 3. No answer? Then useTasks takes the copy of your tasks, and TasksPage shows the bar with the time the copy was made. In Team mode, OfflineTeam takes the page's place.
 4. While you're offline, it asks again every 5 seconds. As soon as there's an answer, everything loads again by itself.
 
+**Changing tasks offline**
+1. A change doesn't touch the copy. It goes on a waiting list with one entry for each task: a new task, the fields you changed, or "deleted". The page shows the copy with that list on top (`withWaiting`), so it's still there after a reload.
+2. When there's internet again, the list of tasks loads first, and then [useTasks.ts](src/hooks/useTasks.ts) sends what waits. An entry only leaves the list once the server has answered.
+3. A new task gets its id on your device. If the answer gets lost and it's sent again, the database sees the same id, so there's never a second one.
+4. Two devices changed the same task? Only the fields you changed are sent, so a new name from one and a new date from the other both stay. For the same field, the change that arrives last wins. A task deleted on another device stays deleted, and the app says so.
+5. A change that gets no answer while you seemed to be online goes on the same list, so it isn't lost.
+
+The browser can't send anything while the app is closed: the changes go the next time you open it with internet. The database sets the times "Added" and "Completed" itself, so they become the moment of sending.
+
 **A few details**
 - Your login runs out after an hour and is then renewed on the server. Without internet that can't be done, so the app goes by the login that's kept in the browser, and renews it as soon as it can.
 - If the connection drops for a second or two (Wi-Fi to mobile data), nothing changes on the page: it asks twice before it says you're offline.
-- Changes wait for the internet. Saving them on the device and sending them later is possible, but then two devices can change the same task, and the app has to decide who wins. That's a bigger step.
-- Logging out takes the copy off the device, also without internet, so the next person at that computer doesn't find your tasks.
+- Logging out takes the copy (and what waits) off the device, also without internet, so the next person at that computer doesn't find your tasks.
 
 ## 8. How Undo works
 

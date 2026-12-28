@@ -3,6 +3,7 @@ import { authService } from '../services/auth';
 import { forgetDrafts } from '../services/drafts';
 import { dropDeviceHere, forgetDeviceOnLogOut } from '../services/push';
 import { forgetSavedTasks } from '../services/savedTasks';
+import { forgetWaiting } from '../services/waiting';
 import type { User } from '../types';
 
 interface AuthContextValue {
@@ -92,10 +93,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  // Nobody is logged in here (any more): the copy of the tasks for opening the app with no internet goes. Here, and not
+  // Nobody is logged in here (any more): the copy of the tasks for opening the app with no internet goes, and what still waited to be sent. Here, and not
   // with each way of logging out below, as it also happens from another tab, or from another device.
   useEffect(() => {
-    if (!loading && !user) forgetSavedTasks();
+    if (loading || user) return;
+    forgetSavedTasks();
+    forgetWaiting();
   }, [loading, user]);
 
   const value = useMemo<AuthContextValue>(

@@ -1,7 +1,7 @@
 // Whether the app can reach its server. The browser's own answer (navigator.onLine) only says that there's a network, not
 // that it leads anywhere (a café's Wi-Fi before you've pressed OK on its page, a phone in a lift), so this really asks.
-// With no internet, Personal shows the tasks kept on this device (services/savedTasks.ts), to look at, and Team its two
-// islands (components/OfflineTeam.tsx). Asked by the user 27 Dec 2026.
+// With no internet, Personal shows the tasks kept on this device (services/savedTasks.ts), and what you change waits there
+// to be sent (services/waiting.ts); Team shows its two islands (components/OfflineTeam.tsx). Asked by the user 27 Dec 2026.
 import { loginIsFresh, savedLogin, supabase, supabaseUrl } from './supabase';
 
 /** No answer within this long counts as none. */
@@ -123,6 +123,22 @@ export class UnreachableError extends Error {
     super('Can’t reach the server. Check your internet connection and try again.');
     this.name = 'UnreachableError';
   }
+}
+
+/**
+ * The answer, or an UnreachableError as soon as it's clear that there's no internet: a browser itself waits for minutes.
+ * `slow`: after this long without an answer, it has a look.
+ */
+export function answerOrOffline<T>(answer: Promise<T>, slow = 4_000): Promise<T> {
+  let stop = () => {};
+  const timer = setTimeout(() => void checkInternet(), slow);
+  const gone = new Promise<never>((_, reject) => {
+    stop = onInternetChange(() => !online && reject(new UnreachableError()));
+  });
+  return Promise.race([answer, gone]).finally(() => {
+    clearTimeout(timer);
+    stop();
+  });
 }
 
 /**

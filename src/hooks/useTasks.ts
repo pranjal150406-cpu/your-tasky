@@ -1,18 +1,11 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { checkInternet, hasInternet, UnreachableError } from '../services/internet';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { answerOrOffline, checkInternet, hasInternet, UnreachableError } from '../services/internet';
 import { loadSavedTasks, saveTasks } from '../services/savedTasks';
+import { newId } from '../services/storage';
 import { taskService } from '../services/tasks';
+import { addChange, addDeleted, addMade, changed, loadWaiting, onWaitingChange, sendWaiting, withWaiting } from '../services/waiting';
 import type { Task, TaskInput } from '../types';
 import { useInternet } from './useInternet';
-
-/** A change shown at once, before the server has it (the server's own copy replaces it when it answers). */
-function changedHere(task: Task, changes: Partial<TaskInput>): Task {
-  const next: Task = { ...task, ...changes };
-  if (changes.status !== undefined) {
-    next.completedAt = changes.status === 'done' ? (task.completedAt ?? new Date().toISOString()) : null;
-  }
-  return next;
-}
 
 /** The same list as before (nothing changed on the server): keep the old one, so nothing redraws. */
 const sameList = (a: Task[], b: Task[]) => a.length === b.length && a.every((t, i) => t.id === b[i].id && t.updatedAt === b[i].updatedAt);
@@ -23,14 +16,24 @@ const RELOAD_EVERY = 60_000;
 const SLOW_MS = 4_000;
 
 /**
- * Your own tasks. With no internet they're the copy kept on this device (services/savedTasks.ts), from `savedAt`: to
- * look at, not to change (the page sees to that). Once there's internet again, the list loads by itself.
+ * Your own tasks. With no internet they're the copy kept on this device (services/savedTasks.ts), from `savedAt`. What you
+ * change then waits on this device (services/waiting.ts; `waiting`: how many), and shows on top of the copy. Once there's
+ * internet again, the list loads and the changes are sent, by itself (`sent`).
  */
 export function useTasks(userId: string) {
   const online = useInternet();
   // Opened with no internet: the copy shows at once.
   const [saved] = useState(() => (hasInternet() ? null : loadSavedTasks(userId)));
+  // What the server last said (and changes on their way there). What waits for the internet is put on top of it: `shown`.
   const [tasks, setTasks] = useState<Task[]>(saved?.tasks ?? []);
+  const [waiting, setWaiting] = useState(() => loadWaiting(userId));
+  const shown = useMemo(() => withWaiting(tasks, waiting), [tasks, waiting]);
+  const shownNow = useRef(shown);
+  useLayoutEffect(() => {
+    shownNow.current = shown;
+  }, [shown]);
+  /** What was just sent, after having waited: how many changes (a new `n` each time). */
+  const [sent, setSent] = useState<{ count: number; n: number } | null>(null);
   const [loading, setLoading] = useState(hasInternet);
   const [error, setError] = useState('');
   /** With no internet: when the tasks you see came from the server (null: this device has no copy yet). */
@@ -45,6 +48,8 @@ export function useTasks(userId: string) {
   // Each task's newest change (its number): only the answer to that one is shown (one tick, then untick at once:
   // the first answer comes back after the second change and would undo it on the screen for a moment).
   const newest = useRef(new Map<string, number>());
+  // The same for each field (`<task id> <field>`): if several changes get no answer, the newest one of a field waits.
+  const newestOf = useRef(new Map<string, number>());
 
   // The copy on this device follows the list: also what you change here, once the server has it. (Not after this page
   // went away: logged out, the copy is gone, and an answer that comes later mustn't bring it back.)
@@ -63,6 +68,45 @@ export function useTasks(userId: string) {
     current.current = tasks;
     keepCopy();
   }, [tasks, keepCopy]);
+
+  // Sends what waits here. Each one's answer goes into the list in the same moment as it stops waiting, so nothing blinks.
+  const flushing = useRef(false);
+  const flush = useCallback(async () => {
+    if (flushing.current || away.current || !hasInternet() || !loadWaiting(userId).length) return;
+    flushing.current = true;
+    sending.current++;
+    try {
+      const result = await sendWaiting(userId, (id, task) => {
+        changes.current++;
+        setTasks((prev) => {
+          if (!task) return prev.filter((t) => t.id !== id);
+          return prev.some((t) => t.id === id) ? prev.map((t) => (t.id === id ? task : t)) : [...prev, task];
+        });
+      });
+      if (away.current || !result) return;
+      if (result.sent) setSent((s) => ({ count: result.sent, n: (s?.n ?? 0) + 1 }));
+      if (result.problems.length) setError(result.problems.join(' '));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Something went wrong.');
+    } finally {
+      flushing.current = false;
+      sending.current--;
+      keepCopy();
+    }
+  }, [userId, keepCopy]);
+
+  // The list of what waits changed: here, or in another tab. When another tab has sent some, the list loads first: taken
+  // off before, a new task would be gone from the page for a moment.
+  const loadNow = useRef<(() => void) | null>(null);
+  useEffect(
+    () =>
+      onWaitingChange(userId, (otherTab) => {
+        const now = loadWaiting(userId);
+        if (otherTab && hasInternet() && loadNow.current) loadNow.current();
+        else setWaiting(now);
+      }),
+    [userId],
+  );
 
   // No internet (any more). A layout effect, so the page never shows "no internet" without the tasks.
   useLayoutEffect(() => {
@@ -85,6 +129,7 @@ export function useTasks(userId: string) {
     let loadingNow = false;
     let lastLoad = 0;
     let secondTry = false;
+    let onceMore = false; // (asked for while one was on its way, which may not have it yet)
     const load = () => {
       if (loadingNow) return;
       loadingNow = true;
@@ -94,6 +139,10 @@ export function useTasks(userId: string) {
       const done = () => {
         clearTimeout(slow);
         loadingNow = false;
+        if (onceMore && active) {
+          onceMore = false;
+          load();
+        }
       };
       taskService.list(userId).then(
         (list) => {
@@ -106,8 +155,10 @@ export function useTasks(userId: string) {
             setTasks((prev) => (sameList(prev, list) ? prev : list));
             saveTasks(userId, list, loadedAt.current); // (also when nothing changed: then the copy is of now)
           }
+          if (!loadingNow) setWaiting(loadWaiting(userId)); // (loading once more? then after that one)
           setError('');
           setLoading(false);
+          void flush();
         },
         async (err: unknown) => {
           done();
@@ -127,6 +178,10 @@ export function useTasks(userId: string) {
       );
     };
     load();
+    loadNow.current = () => {
+      if (loadingNow) onceMore = true;
+      else load();
+    };
     // Changes made on another device show up (asked by the user 24 Dec 2026): the list is loaded again when you come
     // back to the tab or the app, when you click back into the window (say, beside another one on a computer), and
     // every minute while it's in sight. (Coming back fires both "visible" and "focus": once is enough, hence 5 s.)
@@ -138,20 +193,29 @@ export function useTasks(userId: string) {
     window.addEventListener('focus', again);
     return () => {
       active = false;
+      loadNow.current = null;
       clearInterval(every);
       document.removeEventListener('visibilitychange', again);
       window.removeEventListener('focus', again);
     };
-  }, [userId, online, keepCopy]);
+  }, [userId, online, keepCopy, flush]);
+
+  /** It has to wait for the internet: there is none, or an earlier change to the same task still waits (first that one). */
+  const mustWait = useCallback((id: string) => !hasInternet() || loadWaiting(userId).some((w) => w.id === id), [userId]);
 
   const createTask = useCallback(
     async (input: TaskInput) => {
+      const id = newId();
+      if (!hasInternet()) return addMade(userId, id, input, false);
       changes.current++;
       sending.current++;
       try {
-        const task = await taskService.create(userId, input);
-        setTasks((prev) => [...prev, task]);
+        const task = await answerOrOffline(taskService.create(userId, input, id));
+        setTasks((prev) => (prev.some((t) => t.id === id) ? prev : [...prev, task]));
         return task;
+      } catch (err) {
+        if (!(err instanceof UnreachableError)) throw err;
+        return addMade(userId, id, input, true); // no answer: it's sent (again) later
       } finally {
         sending.current--;
       }
@@ -160,43 +224,69 @@ export function useTasks(userId: string) {
   );
 
   // Shown at once (the tick on a card doesn't wait for the server, asked by the user 24 Dec 2026); if the server
-  // refuses, the task goes back to how it was, and the error is thrown (the page shows it).
-  const updateTask = useCallback(async (id: string, change: Partial<TaskInput>) => {
-    const n = ++changes.current;
-    newest.current.set(id, n);
-    const before = current.current.find((t) => t.id === id);
-    if (before) setTasks((prev) => prev.map((t) => (t.id === id ? changedHere(t, change) : t)));
-    sending.current++;
-    try {
-      const task = await taskService.update(id, change);
-      if (newest.current.get(id) === n) setTasks((prev) => prev.map((t) => (t.id === id ? task : t)));
-    } catch (err) {
-      if (newest.current.get(id) === n && before) setTasks((prev) => prev.map((t) => (t.id === id ? before : t)));
-      throw err;
-    } finally {
-      sending.current--;
-      if (newest.current.get(id) === n) newest.current.delete(id);
-    }
-  }, []);
+  // refuses, the task goes back to how it was, and the error is thrown (the page shows it). No answer: it waits.
+  const updateTask = useCallback(
+    async (id: string, change: Partial<TaskInput>) => {
+      const seen = shownNow.current.find((t) => t.id === id);
+      if (seen && mustWait(id)) {
+        addChange(userId, seen, change);
+        void flush();
+        return;
+      }
+      const n = ++changes.current;
+      newest.current.set(id, n);
+      const fields = Object.keys(change) as (keyof TaskInput)[];
+      for (const f of fields) newestOf.current.set(`${id} ${f}`, n);
+      const before = current.current.find((t) => t.id === id);
+      if (before) setTasks((prev) => prev.map((t) => (t.id === id ? changed(t, change) : t)));
+      sending.current++;
+      try {
+        const task = await answerOrOffline(taskService.update(id, change));
+        if (newest.current.get(id) === n) setTasks((prev) => prev.map((t) => (t.id === id ? task : t)));
+      } catch (err) {
+        const waits = err instanceof UnreachableError && before;
+        // (Not what was changed again since: that change is the one that counts, whether it arrived or waits.)
+        if (waits) addChange(userId, before, Object.fromEntries(fields.filter((f) => newestOf.current.get(`${id} ${f}`) === n).map((f) => [f, change[f]])), true);
+        if (newest.current.get(id) === n && before) setTasks((prev) => prev.map((t) => (t.id === id ? before : t)));
+        if (!waits) throw err;
+      } finally {
+        sending.current--;
+        if (newest.current.get(id) === n) newest.current.delete(id);
+        for (const f of fields) if (newestOf.current.get(`${id} ${f}`) === n) newestOf.current.delete(`${id} ${f}`);
+      }
+    },
+    [userId, mustWait, flush],
+  );
 
   // Gone from the list at once (the page has already said "Deleted", with Undo); if the server refuses, they come
-  // back, and the error is thrown (the page shows it).
-  const deleteTasks = useCallback(async (ids: string[]) => {
-    const gone = new Set(ids);
-    const before = current.current.filter((t) => gone.has(t.id));
-    changes.current++;
-    setTasks((prev) => prev.filter((t) => !gone.has(t.id)));
-    sending.current++;
-    try {
-      await taskService.removeMany(ids);
-    } catch (err) {
-      setTasks((prev) => [...prev, ...before.filter((t) => !prev.some((p) => p.id === t.id))]);
-      throw err;
-    } finally {
-      sending.current--;
-      keepCopy(); // (they left the list before the server answered: nothing changes on the page now)
-    }
-  }, [keepCopy]);
+  // back, and the error is thrown (the page shows it). No answer: they stay gone, and that's sent later.
+  const deleteTasks = useCallback(
+    async (list: Task[]) => {
+      const later = list.filter((t) => mustWait(t.id));
+      if (later.length) {
+        addDeleted(userId, later);
+        void flush();
+      }
+      const direct = list.filter((t) => !later.includes(t));
+      if (!direct.length) return;
+      const gone = new Set(direct.map((t) => t.id));
+      const before = current.current.filter((t) => gone.has(t.id));
+      changes.current++;
+      setTasks((prev) => prev.filter((t) => !gone.has(t.id)));
+      sending.current++;
+      try {
+        await answerOrOffline(taskService.removeMany([...gone]));
+      } catch (err) {
+        if (err instanceof UnreachableError) return addDeleted(userId, direct);
+        setTasks((prev) => [...prev, ...before.filter((t) => !prev.some((p) => p.id === t.id))]);
+        throw err;
+      } finally {
+        sending.current--;
+        keepCopy(); // (they left the list before the server answered: nothing changes on the page now)
+      }
+    },
+    [userId, mustWait, flush, keepCopy],
+  );
 
-  return { tasks, loading, error, setError, savedAt: online ? null : savedAt, createTask, updateTask, deleteTasks };
+  return { tasks: shown, waiting: waiting.length, sent, loading, error, setError, savedAt: online ? null : savedAt, createTask, updateTask, deleteTasks };
 }

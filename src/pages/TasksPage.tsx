@@ -62,6 +62,7 @@ import { write } from '../services/storage';
 import { addFiles } from '../services/fileUploads';
 import { checkInternet, hasInternet, UnreachableError } from '../services/internet';
 import { keepMenuSmall, MENU, MENU_WIDTH, menuWasSmall, PHONE, savedLook, savedSort, savedView } from '../services/lastPage';
+import { loadWaiting, mayLogOut } from '../services/waiting';
 import { notificationService } from '../services/notifications';
 import { closePopUps, onPopUpPressed, popUpsComeByPush, pushService } from '../services/push';
 import { reminderService } from '../services/reminders';
@@ -149,26 +150,31 @@ export default function TasksPage({ user }: { user: User }) {
   const teamPageMatch = useMatch('/team/:teamId');
   const membersPageMatch = useMatch('/team/:teamId/members'); // "See all … members"
   const teamId = listPage || onSettings || chatsPage ? null : ((teamPageMatch ?? membersPageMatch)?.params.teamId ?? null);
-  const { tasks: allTasks, loading, error, setError, savedAt, createTask, updateTask, deleteTasks } = useTasks(user.id);
-  // No internet (asked by the user 27 Dec 2026): Personal shows the tasks kept on this device, to look at. What would
-  // change one says so in the note at the bottom instead (`locked`). Team needs internet: see `teamAway`.
+  const { tasks: allTasks, loading, error, setError, savedAt, waiting: waitingChanges, sent, createTask, updateTask, deleteTasks } = useTasks(user.id);
+  // No internet (asked by the user 27 and 28 Dec 2026): Personal shows the tasks kept on this device, and what you change
+  // waits there to be sent (useTasks). What does need internet (reminders, the bell) says so in the note at the bottom
+  // instead (`locked`). Team needs internet: see `teamAway`.
   const offline = !useInternet();
-  const [lockedNote, setLockedNote] = useState(0); // (a number: pressed again, the note's time starts again)
-  const locked = () => {
-    if (offline) setLockedNote((n) => n + 1);
+  const [lockedNote, setLockedNote] = useState<{ text: string; n: number } | null>(null); // (n: pressed again, its time starts again)
+  const say = (text: string) => setLockedNote((l) => ({ text, n: (l?.n ?? 0) + 1 }));
+  const locked = (what = 'That') => {
+    if (offline) say(`You’re offline. ${what} needs internet.`);
     return offline;
   };
   useEffect(() => {
-    if (!offline) setLockedNote(0);
+    if (!offline) setLockedNote(null);
   }, [offline]);
+  const [sentSeen, setSentSeen] = useState(0); // (the last "Back online: 3 changes sent" that was shown)
   const showError = (err: unknown) => {
-    setError(err instanceof Error ? err.message : 'Something went wrong.');
-    // The internet went just then: the bar takes this message's place, and the note says why the change isn't there.
-    if (err instanceof UnreachableError) void checkInternet().then(() => !hasInternet() && setLockedNote((n) => n + 1));
+    const text = err instanceof Error ? err.message : 'Something went wrong.';
+    setError(text);
+    // With no internet the bar takes this message's place: then the note says it.
+    if (err instanceof UnreachableError) void checkInternet().then(() => !hasInternet() && say('You’re offline. That needs internet.'));
+    else if (!hasInternet()) say(text);
   };
   // Deleted tasks go at once, with "Deleted … · Undo" at the bottom (see handleDelete); for those few seconds they're
   // only hidden here, so `tasks` is the list without them.
-  const deleting = useUndoDelete<Task>((list) => deleteTasks(list.map((t) => t.id)), showError);
+  const deleting = useUndoDelete<Task>((list) => deleteTasks(list), showError);
   const tasks = useMemo(
     () => (deleting.hidden.size ? allTasks.filter((t) => !deleting.hidden.has(t.id)) : allTasks),
     [allTasks, deleting.hidden],
@@ -658,6 +664,13 @@ export default function TasksPage({ user }: { user: User }) {
   // on the page, rather than in the window, where saving again would add a new task twice.)
   async function saveReminders(taskId: string, changes: ReminderChanges | undefined) {
     if (!reminderService || !changes || (!changes.add.length && !changes.remove.length)) return;
+    if (!hasInternet() || loadWaiting(user.id).some((w) => w.id === taskId)) {
+      // The task itself waits on this device: the server can't put a reminder on it yet.
+      const text = 'The task is saved, but not its reminders: set them once you’re back online.';
+      if (hasInternet()) setError(text);
+      else say(text);
+      return;
+    }
     try {
       for (const id of changes.remove) await reminderService.remove(id);
       for (const when of changes.add) await reminderService.add(taskId, when);
@@ -802,7 +815,7 @@ export default function TasksPage({ user }: { user: User }) {
         modalTask || savingAccount || newTeamOpen || teamWindow || chatPageOpen || tour.run || document.querySelector('.modal-overlay, .notif-panel, .reminder-popover, .add-all');
       if (!typing && !windowOpen && e.key.toLowerCase() === 'n' && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault();
-        if (locked()) return;
+        if (mode !== 'personal' && locked()) return;
         if (mode === 'personal') setModalTask('new');
         else if (giveTeamId) setTeamWindow({ kind: 'give', teamId: giveTeamId });
       }
@@ -815,6 +828,11 @@ export default function TasksPage({ user }: { user: User }) {
   // here or everywhere, and before deleting the account.
   const finishDeletes = () => Promise.all([deleting.commit(), teamDeleting.commit(), chatDeletes.commit(), notes.finishClear()]);
 
+  const beforeLogOutEverywhere = async () => {
+    await finishDeletes();
+    if (!(await mayLogOut(user.id))) throw new Error('You’re still logged in: some changes haven’t been sent yet.');
+  };
+
   // A guest has no email or password, so once they log out there's no way back into their tasks.
   const handleSignOut = () => {
     if (
@@ -823,19 +841,20 @@ export default function TasksPage({ user }: { user: User }) {
     ) {
       return;
     }
-    void finishDeletes().finally(() => void signOut());
+    void finishDeletes()
+      .catch(() => undefined)
+      .then(() => mayLogOut(user.id)) // (changes made offline: sent first, or it asks)
+      .then((yes) => (yes ? signOut() : undefined));
   };
 
   // Delete: gone at once, with "Deleted … · Undo" at the bottom for a few seconds, instead of asking "Are you sure?"
   // first (asked by the user 24 Dec 2026). The card's bin, the window's Delete button, and the Completed list's bin.
   const handleDelete = (task: Task) => {
-    if (locked()) return;
     oneNote();
     moveCards({ kind: 'delete' });
     deleting.remove([task], `Deleted “${shortName(task.title)}”`);
   };
   const handleDeleteCompleted = () => {
-    if (locked()) return;
     const done = tasks.filter((task) => task.status === 'done');
     if (!done.length) return;
     oneNote();
@@ -904,15 +923,18 @@ export default function TasksPage({ user }: { user: User }) {
       : notes.cleared
       ? { key: `cleared-${notes.cleared.n}`, text: notes.cleared.text, action: 'Undo', onAction: notes.undoClear, time: UNDO_MS, onTimeUp: notes.finishClear, bar: true, undoKey: true, near: '.notif-panel' }
       : lockedNote
-      ? { key: `offline-${lockedNote}`, text: 'You’re offline. You can change your tasks once the internet is back.', action: 'OK', onAction: () => setLockedNote(0), time: ADDED_MS, onTimeUp: () => setLockedNote(0), near: '.notif-panel' }
+      ? { key: `offline-${lockedNote.n}`, text: lockedNote.text, action: 'OK', onAction: () => setLockedNote(null), time: ADDED_MS, onTimeUp: () => setLockedNote(null), near: '.notif-panel' }
       : added
       ? { key: `added-${added.n}`, text: added.text, action: 'Show', onAction: showAdded, time: ADDED_MS, onTimeUp: () => setAdded(null) }
+      : sent && sent.n !== sentSeen
+      ? { key: `sent-${sent.n}`, text: `Back online: ${sent.count} change${sent.count === 1 ? '' : 's'} sent`, action: 'OK', onAction: () => setSentSeen(sent.n), time: ADDED_MS, onTimeUp: () => setSentSeen(sent.n) }
       : null;
 
   // No internet, and this device has never had your tasks.
-  const nothingHere = offline && savedAt === null;
+  const nothingHere = offline && savedAt === null && !allTasks.length;
   // Opened with no internet: there's no copy of the reminders, and "none" would be wrong, so nothing is said about them.
   const remindersKnown = Boolean(reminderService) && !(offline && !reminders.list);
+  const changesText = `${waitingChanges} change${waitingChanges === 1 ? '' : 's'}`;
   const currentView = VIEWS.find((v) => v.id === view)!;
   const activeCount = tasks.filter((t) => t.status !== 'done').length;
   const firstName = user.name.split(' ')[0];
@@ -950,12 +972,12 @@ export default function TasksPage({ user }: { user: User }) {
       beside={beside}
       at={at}
       showAdded={sort === 'created'}
-      onToggle={() => locked() || setDone(task, task.status !== 'done')}
+      onToggle={() => setDone(task, task.status !== 'done')}
       onEdit={() => setModalTask(task)}
       onDelete={() => handleDelete(task)}
       flash={flash?.id === task.id ? flash.n : 0}
       reminders={remindersKnown ? (reminders.byTask.get(task.id) ?? []) : undefined}
-      onReminders={() => locked() || setReminderFor((open) => (open === task.id ? null : task.id))}
+      onReminders={() => locked('Setting a reminder') || setReminderFor((open) => (open === task.id ? null : task.id))}
       remindersPanel={
         reminderFor === task.id
           ? (button) => (
@@ -1044,6 +1066,10 @@ export default function TasksPage({ user }: { user: User }) {
           <OfflineBar short="No internet · New messages come later">No internet · New messages come when you’re back online</OfflineBar>
         ) : onSettings ? (
           <OfflineBar short="No internet · Changes can’t be saved">No internet · Changes here can’t be saved now</OfflineBar>
+        ) : waitingChanges > 0 ? (
+          <OfflineBar short={`No internet · ${changesText} waiting`}>
+            No internet · {changesText} saved on this device, sent when you’re back online
+          </OfflineBar>
         ) : savedAt === null ? (
           <OfflineBar short="No internet">No internet · Your tasks load when you’re back online</OfflineBar>
         ) : (
@@ -1172,7 +1198,7 @@ export default function TasksPage({ user }: { user: User }) {
               by the user 27 Dec 2026). The N key works on all of them. */}
           {dayPage && <LookSwitch look={look} onLook={setLook} />}
           {mode === 'personal' && !onSettings && !dayPage && (
-            <button className="btn btn-primary" onClick={() => locked() || setModalTask('new')} aria-disabled={offline || undefined} title="New task (N)">
+            <button className="btn btn-primary" onClick={() => setModalTask('new')} title="New task (N)">
               <Plus size={18} />
               <span>New task</span>
             </button>
@@ -1251,7 +1277,6 @@ export default function TasksPage({ user }: { user: User }) {
                 className="btn btn-danger-ghost bulk-delete"
                 onClick={handleDeleteCompleted}
                 disabled={!tasks.some((task) => task.status === 'done')}
-                aria-disabled={offline || undefined}
                 title="Delete all completed tasks"
                 aria-label="Delete all completed tasks"
               >
@@ -1264,7 +1289,7 @@ export default function TasksPage({ user }: { user: User }) {
         {user.isGuest && !onSettings && <GuestBanner onSave={() => setSavingAccount(true)} />}
 
         {onSettings ? (
-          <SettingsPage user={user} teams={teams} onSaveAccount={() => setSavingAccount(true)} beforeLogOut={finishDeletes} onNameDraft={keepNameDraft} onTour={offline ? undefined : tourAgain} />
+          <SettingsPage user={user} teams={teams} onSaveAccount={() => setSavingAccount(true)} beforeLogOut={finishDeletes} beforeLogOutEverywhere={beforeLogOutEverywhere} onNameDraft={keepNameDraft} onTour={offline ? undefined : tourAgain} />
         ) : teamAway ? (
           <OfflineTeam />
         ) : mode === 'team' ? (
@@ -1442,7 +1467,7 @@ export default function TasksPage({ user }: { user: User }) {
                         <X size={16} /> {searching && filtering ? 'Clear search and filters' : searching ? 'Clear search' : 'Clear filters'}
                       </button>
                     ) : (
-                      <button className="btn btn-ghost" onClick={() => locked() || setModalTask('new')} aria-disabled={offline || undefined}>
+                      <button className="btn btn-ghost" onClick={() => setModalTask('new')}>
                         <Plus size={16} /> Add a task
                       </button>
                     )}
@@ -1457,7 +1482,7 @@ export default function TasksPage({ user }: { user: User }) {
                       view={dayPage}
                       now={now}
                       at={i}
-                      onToggle={() => locked() || setDone(task, task.status !== 'done')}
+                      onToggle={() => setDone(task, task.status !== 'done')}
                       onOpen={() => setModalTask(task)}
                       flash={flash?.id === task.id ? flash.n : 0}
                       reminders={reminders.byTask.get(task.id)}
@@ -1474,7 +1499,7 @@ export default function TasksPage({ user }: { user: User }) {
             </div>
 
             {/* Computers only: phones have no key to press (see .key-hint in styles.css). */}
-            {!offline && !dayPage && !loading && <p className="hint key-hint">Tip: press <kbd>N</kbd> to add a task</p>}
+            {!dayPage && !loading && <p className="hint key-hint">Tip: press <kbd>N</kbd> to add a task</p>}
           </>
         )}
       </main>
@@ -1499,7 +1524,7 @@ export default function TasksPage({ user }: { user: User }) {
           key={modalTask === 'new' ? 'new' : modalTask.id}
           task={modalTask === 'new' ? null : modalTask}
           reminders={
-            reminderService && (modalTask === 'new' || remindersKnown)
+            reminderService && !offline && (modalTask === 'new' || remindersKnown)
               ? {
                   saved: modalTask === 'new' ? [] : (reminders.byTask.get(modalTask.id) ?? []),
                   missing: reminders.missing,

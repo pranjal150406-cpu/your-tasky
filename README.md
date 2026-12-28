@@ -49,7 +49,7 @@ Without any setup, accounts and tasks are saved in this browser only. To turn on
 
 ## Without internet
 
-**Personal** opens without internet: you see your tasks from the last time this device was online, with a thin bar at the top that says so. You can look, but not change anything until the internet is back. **Team** needs internet, and says that with a small picture. Nothing to set up. Each device has to open the app once with internet first, and logging out takes the copy off the device.
+**Personal** opens without internet: you see your tasks from the last time this device was online, with a thin bar at the top that says so. You can add, edit, tick off and delete tasks too: the changes wait on your device, and are sent once the app is open with internet again. (Reminders need internet.) **Team** needs internet, and says that with a small picture. Nothing to set up. Each device has to open the app once with internet first, and logging out takes the copy off the device (with changes that aren't sent yet, it asks first).
 
 To try it on your computer: `npm run build`, then `npm run preview`, open the address it prints and log in. Now stop the preview (Ctrl+C) and switch off your Wi-Fi, and load the page again: it still opens. (Not with `npm run dev`: there the files change all the time, so nothing is kept.) How it works is in [ARCHITECTURE.md](ARCHITECTURE.md), part 7.
 
