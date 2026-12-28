@@ -10168,3 +10168,87 @@ button.notif-item:hover .notif-check {
   }
   .main { transition: none; }
 }
+
+/* ── Dark mode: buttons you can see ──
+   (Asked by the user 28 Dec 2026, looking at the phone: "in dark mode of phone buttons are not that visible".) Their boxes
+   were almost as dark as what's behind them, with grey words and icons. Now a box is lighter and has a clear edge, and
+   what's on it is as bright as the text; pointed at, it gets lighter still. The circle you tick and the choice that's set
+   stand out too. On the sky of the big cards they're dark glass with a light edge.
+   It's the last part of this file, and :where counts for nothing: so this wins over how a button looks by itself, but not
+   over how it looks pressed, open, set or with something new. */
+[data-theme='dark'] {
+  --btn-face: color-mix(in srgb, var(--text) 11%, var(--surface));
+  --btn-over: color-mix(in srgb, var(--text) 20%, var(--surface));
+  --btn-edge: color-mix(in srgb, var(--text) 38%, var(--surface));
+}
+:where([data-theme='dark']) :is(.btn-ghost, .btn-google, .filter, .look-switch, .theme-toggle, .chat-btn, .chat-files-btn),
+:where([data-theme='dark']) .chip:where(:not(.chip-clear)),
+:where([data-theme='dark'] .toolbar) .search,
+:where([data-theme='dark']) .task-actions .icon-btn {
+  border-color: var(--btn-edge);
+  background: var(--btn-face);
+}
+/* (Pointed at. Only then, as these colours on every button all the time made ticking slower in a long list.) */
+[data-theme='dark'] :is(.btn-ghost, .btn-google, .filter):hover {
+  --surface-hover: var(--btn-over);
+  --surface-2: var(--btn-over);
+  --border-strong: color-mix(in srgb, var(--text) 62%, var(--surface));
+}
+:where([data-theme='dark']) .reminder-add-btn {
+  border-color: var(--btn-edge);
+}
+:where([data-theme='dark']) :is(.filter, .theme-toggle, .menu-btn, .chat-btn, .chat-files-btn, .reminder-add-btn),
+:where([data-theme='dark']) .btn-ghost:where(:not(.btn-danger-ghost)),
+:where([data-theme='dark']) .chip:where(:not(.chip-clear)),
+:where([data-theme='dark']) .look-switch button,
+:where([data-theme='dark']) .task-actions .icon-btn {
+  color: var(--text);
+}
+:where([data-theme='dark'] .toolbar) .search-clear {
+  --border: var(--btn-edge); /* (pointed at) */
+  background: var(--btn-over);
+  color: var(--text);
+}
+:where([data-theme='dark'] .toolbar) .search,
+[data-theme='dark'] .toolbar .search input::placeholder {
+  color: var(--text-muted);
+}
+:where([data-theme='dark'] .task:not(.on-line)) > .check {
+  border-color: color-mix(in srgb, var(--text) 55%, var(--surface));
+}
+/* Team: the circle you tick among a task's steps, and its chat button. */
+:where([data-theme='dark']) .steps button.check {
+  border-color: color-mix(in srgb, var(--p2) 70%, var(--surface));
+}
+:where([data-theme='dark']) .team-task .chat-btn {
+  background: color-mix(in srgb, var(--accent) 24%, var(--surface));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 50%, transparent);
+}
+/* One of several ("Low, Medium, High"): the one that's set lies on top, so it's the lighter one, as in light mode. */
+:where([data-theme='dark']) .segmented:where(:not(.chat-tabs, .chat-prio-filter)) button.active,
+:where([data-theme='dark']) .reminder-adder .segmented button.active {
+  background: var(--btn-over);
+  box-shadow: inset 0 0 0 1px var(--btn-edge);
+}
+/* The fields, and the menus among them ("hours"): an edge you can see too, quieter than a button's. */
+:where([data-theme='dark']) :is(.input, .select, .title-input) {
+  --border-strong: var(--btn-edge);
+  border-color: color-mix(in srgb, var(--text) 26%, var(--surface));
+}
+[data-theme='dark'] .app-shell[data-page] .bulk-delete {
+  --border: var(--btn-edge);
+  --surface: var(--btn-face);
+}
+[data-theme='dark'] .app-shell[data-page] {
+  --btn-face: color-mix(in srgb, #ffffff 12%, var(--day-page));
+  --btn-over: color-mix(in srgb, #ffffff 21%, var(--day-page));
+  --btn-edge: color-mix(in srgb, #ffffff 38%, var(--day-page));
+}
+[data-theme='dark'] .app-shell[data-look='cards'] :is(.page-header, .toolbar, .page-theme) {
+  --btn-face: rgb(18 14 38 / 0.6);
+  --btn-edge: rgb(255 255 255 / 0.42);
+}
+[data-theme='dark'] .app-shell[data-look='cards'] .toolbar .search,
+[data-theme='dark'] .app-shell[data-look='cards'] .toolbar .search input::placeholder {
+  color: rgb(255 255 255 / 0.8);
+}
