@@ -97,6 +97,18 @@ export const dueWhen = (iso: string): string => inSentence(formatDateTime(iso));
 /** A moment that has been, inside a sentence: "5:42 pm" (today), "yesterday, 5:42 pm", "24 Dec, 5:42 pm". */
 export const pastWhen = (ms: number): string => dueWhen(new Date(ms).toISOString()).replace(/^today, /, '');
 
+/** When a task was finished: "today, 5:42 PM", "yesterday, 6:00 PM", "Dec 28". And shorter: "5:42 PM", "yesterday", "Dec 28". */
+export function finishedWhen(iso: string, now: Date = new Date()): { long: string; short: string } {
+  const days = daysAway(iso, now);
+  if (days === 0) return { long: `today, ${clockTime(iso)}`, short: clockTime(iso) };
+  if (days === -1) return { long: `yesterday, ${clockTime(iso)}`, short: 'yesterday' };
+  const d = new Date(iso);
+  // The year only where it needs saying: not for a day in December, a week ago.
+  const year = days < -90 && d.getFullYear() !== now.getFullYear();
+  const day = d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', ...(year ? { year: 'numeric' } : {}) });
+  return { long: day, short: day };
+}
+
 /** The same, but while it's not long ago: "5 minutes ago", "2 hours ago". */
 export function agoOrWhen(ms: number, now: number = Date.now()): string {
   const mins = Math.max(1, Math.floor((now - ms) / 60_000));

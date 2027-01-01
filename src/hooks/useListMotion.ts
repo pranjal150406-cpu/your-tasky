@@ -35,6 +35,7 @@ interface Before {
   cards: Map<string, Card>;
   /** The rows between the cards ("Show all 5 tasks", "Done 3"), where they were. */
   rows: Map<string, Card>;
+  /** The cards and rows there were, one after the other. */
   order: string;
   /** Given up after this: the change never came (a new task that went to another list, say). */
   until: number;
@@ -43,9 +44,9 @@ interface Before {
 /** The task cards (each has its task's id in data-id). */
 const CARDS = '.task-list > li[data-id]';
 /**
- * Rows in the list that aren't cards ("Show all 5 tasks", the "Done" row, on the team lists; the days on Upcoming): they
- * move with the cards (or they'd jump to their new place at once, over the cards still gliding), and fade in when
- * they're new. Each has its own name in data-move.
+ * Rows in the list that aren't cards ("Show all 5 tasks", the "Done" row, on the team lists; the days on Upcoming; the
+ * finished tasks on All tasks): they move with the cards (or they'd jump to their new place at once, over the cards still
+ * gliding), and fade in when they're new. Each has its own name in data-move.
  */
 const ROWS = '[data-move]';
 /** Our own animations (the cards' CSS ones, like the overdue "breathing", are left alone). */
@@ -78,6 +79,9 @@ const COLOUR_TIMES: Partial<typeof TIMES> = {
 };
 /** How a card goes, and comes back with Undo (WAYS_OUT). */
 const wayOf = (el: HTMLElement) => (el.classList.contains('big-card') ? 'shrink' : el.classList.contains('on-line') ? 'off' : 'slide');
+
+/** The cards and the rows, one after the other. */
+const orderOf = (cards: Iterable<string>, rows: Iterable<string>) => [...cards, ...rows].join();
 
 /** The tick in a finished task's circle (the same as lucide's Check icon, which the card shows). */
 const TICK =
@@ -262,13 +266,17 @@ function play(area: HTMLElement, ghosts: HTMLElement, b: Before, folded: Readonl
     glide(el, inside(old, b.area), places.get(el)!, t);
   }
 
+  // (Only the ones in sight get a copy: a long list can't show the rest.)
+  const outOfSight = (old: Card) => old.box.bottom < 0 || old.box.top > window.innerHeight;
   // A row that went (the "Done" row, its last task deleted): a copy fades where it was, with the cards going.
-  for (const [name, old] of b.rows) if (!rowsNow.has(name)) leave(old, false, atOld(old.box), ghosts, t.leave, 'fade');
+  for (const [name, old] of b.rows) {
+    if (!rowsNow.has(name) && !outOfSight(old)) leave(old, false, atOld(old.box), ghosts, t.leave, 'fade');
+  }
 
-  // Gone from the list: a copy slides away where it was (only the ones in sight: a long list can't show the rest).
-  // Folded away (still on the list): it sinks and fades. A ticked one going to the folded "Done" slides away, ticked.
+  // Gone from the list: a copy slides away where it was. Folded away (still on the list): it sinks and fades. A ticked one
+  // going to the folded "Done" slides away, ticked.
   for (const [id, old] of b.cards) {
-    if (now.has(id) || old.box.bottom < 0 || old.box.top > window.innerHeight) continue;
+    if (now.has(id) || outOfSight(old)) continue;
     if (folded.has(id) && id !== ticked) leave(old, false, atOld(old.box), ghosts, t.move, 'sink');
     else leave(old, id === ticked, atOld(old.box), ghosts, t.leave);
   }
@@ -332,7 +340,7 @@ export function useListMotion(
         scroll: window.scrollY,
         cards,
         rows,
-        order: [...cards.keys()].join(),
+        order: orderOf(cards.keys(), rows.keys()),
         until: performance.now() + (change.kind === 'add' ? 10_000 : 1500),
       };
     },
@@ -359,9 +367,10 @@ export function useListMotion(
       return;
     }
     const cards = [...el.querySelectorAll<HTMLElement>(CARDS)];
+    const rows = [...el.querySelectorAll<HTMLElement>(ROWS)];
     const c = b.change;
     const came =
-      cards.map((x) => x.dataset.id).join() !== b.order ||
+      orderOf(cards.map((x) => x.dataset.id!), rows.map((x) => x.dataset.move!)) !== b.order ||
       ((c.kind === 'tick' || c.kind === 'untick') &&
         cards.find((x) => x.dataset.id === c.id)?.classList.contains('is-done') === (c.kind === 'tick'));
     if (!came) return;

@@ -14,6 +14,7 @@ import FilterMenu from '../components/FilterMenu';
 import GuestBanner from '../components/GuestBanner';
 import LookSwitch from '../components/LookSwitch';
 import { modeOf, type Mode } from '../components/ModeSwitch';
+import DoneBox, { DONE_SHOWN } from '../components/DoneBox';
 import NothingHere from '../components/NothingHere';
 import NotificationBell from '../components/NotificationBell';
 import OfflineBar from '../components/OfflineBar';
@@ -87,7 +88,7 @@ import { agoOrWhen, dueWhen, greeting, pastWhen } from '../utils/dates';
 import { doneToday, pageLine, type Beside, type DayView, type Look } from '../utils/dayPages';
 import { targetOf, waitingText } from '../utils/notifications';
 import { dueLine, reminderAlertKey } from '../utils/reminders';
-import { filtersStatus, matchesView, shortName, sortOptions, sortTasks, type SortKey, type View } from '../utils/taskFilters';
+import { filtersStatus, isActive, matchesView, shortName, sortOptions, sortTasks, type SortKey, type View } from '../utils/taskFilters';
 import { teamTaskState } from '../utils/teamTasks';
 import type { TourNote } from '../utils/tourNotes';
 
@@ -908,11 +909,23 @@ export default function TasksPage({ user }: { user: User }) {
     () => sortTasks(tasks.filter((t) => matchesView(t, view, now) && passes(t)), sort === 'due' && view === 'completed' ? 'finished' : sort),
     [tasks, view, passes, sort, now],
   );
+  // All tasks: the open ones are cards, and the finished ones have a box of their own under them (DoneBox): the ones you
+  // finished last on top, unless you picked another order.
+  const [openOnes, doneOnes] = useMemo(() => {
+    if (view !== 'all') return [visibleTasks, []];
+    const done = visibleTasks.filter((t) => !isActive(t));
+    return [visibleTasks.filter(isActive), sort === 'due' ? sortTasks(done, 'finished') : done];
+  }, [visibleTasks, view, sort]);
+  const [doneOpen, setDoneOpen] = useState(false); // ("Show all")
   // A long list that's there as the app opens (the copy kept on this device): the cards you can see come first, and the rest
   // right after. On a slow phone, 300 cards take two seconds, and until then the page would be empty.
   const [wholeList, setWholeList] = useState(false);
   useEffect(() => startTransition(() => setWholeList(true)), []);
-  const listed = wholeList ? visibleTasks : visibleTasks.slice(0, FIRST_CARDS);
+  const listed = wholeList ? openOnes : openOnes.slice(0, FIRST_CARDS);
+  // A notification pointed at a finished one that's folded away: they all show, so its row can glow.
+  useEffect(() => {
+    if (flash && doneOnes.findIndex((t) => t.id === flash.id) >= DONE_SHOWN) setDoneOpen(true);
+  }, [flash, doneOnes]);
   // Today, Upcoming, Overdue and Completed have a colour and two looks of their own (asked by the user 27 Dec 2026).
   const dayPage: DayView | null = mode === 'personal' && !onSettings && view !== 'all' ? view : null;
   const dayTop = dayPage !== null && look === 'list'; // (the page's name is in it, not in the heading)
@@ -1649,7 +1662,29 @@ export default function TasksPage({ user }: { user: User }) {
               ) : dayPage ? (
                 <DayLine key={view} view={dayPage} tasks={listed} byTime={sort === 'due'} now={now} card={taskCard} />
               ) : (
-                <ul className="task-list">{listed.map((task) => taskCard(task))}</ul>
+                <>
+                  {listed.length > 0 ? (
+                    <ul className="task-list">{listed.map((task) => taskCard(task))}</ul>
+                  ) : (
+                    // (Status: Done. Then it's what you asked for.)
+                    statusFilter !== 'done' && (
+                      <p className="empty none-open">{filtersActive ? 'No open tasks match.' : 'All done. Nothing open right now.'}</p>
+                    )
+                  )}
+                  {doneOnes.length > 0 && (
+                    <DoneBox
+                      tasks={doneOnes}
+                      now={now}
+                      open={doneOpen}
+                      onOpen={setDoneOpen}
+                      all={filtersActive}
+                      onUntick={(task) => setDone(task, false)}
+                      onEdit={setModalTask}
+                      onDelete={handleDelete}
+                      flash={flash}
+                    />
+                  )}
+                </>
               )}
               {/* Copies of cards leaving the list slide away in here (useListMotion). React leaves it empty. */}
               <div className="task-ghosts" ref={listGhosts} aria-hidden="true" />
