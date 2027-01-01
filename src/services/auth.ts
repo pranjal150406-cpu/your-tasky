@@ -4,10 +4,11 @@
 import type { User as SupabaseUser } from '@supabase/supabase-js';
 import { NAME_MAX } from '../constants';
 import type { User } from '../types';
+import { askGoogle, canAskGoogle, googleAnswer } from './google';
 import { gotNoAnswer, hasInternet, noInternetOrAfter } from './internet';
 import { dropDeviceHere } from './push';
 import { newId, read, remove, write } from './storage';
-import { dropSavedLogin, savedLogin, supabase } from './supabase';
+import { dropSavedLogin, savedLogin, setRedirectError, supabase } from './supabase';
 
 export type AuthErrorCode = 'no_account' | 'wrong_password' | 'email_taken' | 'email_not_confirmed' | 'logged_out';
 
@@ -24,7 +25,7 @@ interface AuthService {
   /** Resolves to the new user, or null when they must confirm their email first. */
   signUp(name: string, email: string, password: string): Promise<User | null>;
   signIn(email: string, password: string): Promise<User>;
-  /** Leaves the app for Google's sign-in page; Supabase brings the user back logged in. */
+  /** Leaves the app for Google's sign-in page, which brings the user back (services/google.ts). */
   signInWithGoogle(): Promise<void>;
   /**
    * Lets someone in with one click: a guest account with no email or password.
@@ -307,7 +308,19 @@ export function clearSignedOutReason(): void {
   sessionStorage.removeItem(SIGNED_OUT_REASON_KEY);
 }
 
+/** Back from Google: Supabase checks its answer, and logs them in. If it can't, the log-in page says why. */
+async function logInWithGoogle(client: NonNullable<typeof supabase>, answer: NonNullable<typeof googleAnswer>): Promise<void> {
+  const failed = (why: string) => setRedirectError(`Google sign-in didn’t finish: ${why}`);
+  if (answer.token === null) return failed('it took too long, or was started in another browser. Please try again.');
+  const login = client.auth.signInWithIdToken({ provider: 'google', token: answer.token, nonce: answer.nonce });
+  const done = await Promise.race([login, noInternetOrAfter(GOOGLE_WAIT_MS).then(() => null)]);
+  if (!done || done.error?.name === 'AuthRetryableFetchError') failed('can’t reach the server. Check your internet connection and try again.');
+  else if (done.error) failed(`${done.error.code === 'signup_disabled' ? friendlyError(done.error).message : done.error.message} Please try again.`.replace(/([^.!?]) Please/, '$1. Please'));
+}
+const GOOGLE_WAIT_MS = 15_000;
+
 function cloudAuth(client: NonNullable<typeof supabase>): AuthService {
+  const backFromGoogle = googleAnswer && logInWithGoogle(client, googleAnswer);
   return {
     async signUp(name, email, password) {
       const { data, error } = await client.auth.signUp({
@@ -330,6 +343,7 @@ function cloudAuth(client: NonNullable<typeof supabase>): AuthService {
     },
 
     async signInWithGoogle() {
+      if (canAskGoogle()) return askGoogle();
       const { error } = await client.auth.signInWithOAuth({
         provider: 'google',
         // select_account: always let people pick which Google account to use.
@@ -378,6 +392,7 @@ function cloudAuth(client: NonNullable<typeof supabase>): AuthService {
     },
 
     async getCurrentUser() {
+      await backFromGoogle; // (they're on their way in: the spinner stays until then)
       // No internet: the login kept in this browser will do, so the app opens (services/internet.ts asks again and again;
       // once there's internet, this runs again and the server has its say).
       if (!hasInternet()) return savedUser();

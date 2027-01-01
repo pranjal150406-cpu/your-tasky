@@ -113,7 +113,7 @@ export default function JoinPage() {
   async function continueWithGoogle() {
     setError('');
     setBusy('google');
-    // Google brings them back to the home page; App.tsx then sends them back here.
+    // Google brings them back to the log-in page; App.tsx then sends them back here.
     savePendingInvite({ code, teamName });
     try {
       await signInWithGoogle();

@@ -88,7 +88,7 @@ A hook is a reusable bundle of "remember this, and here's how to change it."
 - [supabase.ts](src/services/supabase.ts) opens the one connection to Supabase. If there are no keys, it's `null` and the app uses browser-only mode.
 - [tasks.ts](src/services/tasks.ts) saves and loads personal tasks. It has two versions with the same functions, one for the cloud and one for localStorage.
 - The rest, one per feature:
-  - auth.ts: log in, Google, guest, password, delete account
+  - auth.ts: log in, guest, password, delete account. google.ts: "Continue with Google" (section 9)
   - teams.ts and teamTasks.ts
   - taskChat.ts and dmChat.ts: chats. openedChats.ts: the ones you know, so they're there at once. savedChats.ts: the same on this device. waitingMessages.ts: what you wrote, until the server has it (all in section 7)
   - taskFiles.ts and fileUploads.ts: files
@@ -101,7 +101,7 @@ A hook is a reusable bundle of "remember this, and here's how to change it."
   - storage.ts: a tiny wrapper around localStorage
 
 **[src/utils/](src/utils/): small helper functions that remember nothing**
-- [taskFilters.ts](src/utils/taskFilters.ts) decides which list a task belongs to (Today, Upcoming, Overdue…) and sorts tasks. [dayPages.ts](src/utils/dayPages.ts) puts them under their days, says what stands beside each one on the line, and counts them for the coloured tops. dates.ts writes dates in friendly words. reminders.ts works out when a reminder goes off and says it in words, and zones.ts knows what the clock on the wall shows in any time zone (section 9). Fun ones: confetti.ts, circleReveal.ts (the theme-switch animation) and taskyHop.ts (how Tasky hops; tourPlace.ts finds him a place where he covers nothing you should see).
+- [taskFilters.ts](src/utils/taskFilters.ts) decides which list a task belongs to (Today, Upcoming, Overdue…) and sorts tasks. [dayPages.ts](src/utils/dayPages.ts) puts them under their days, says what stands beside each one on the line, and counts them for the coloured tops. dates.ts writes dates in friendly words. reminders.ts works out when a reminder goes off and says it in words, and zones.ts knows what the clock on the wall shows in any time zone (section 10). Fun ones: confetti.ts, circleReveal.ts (the theme-switch animation) and taskyHop.ts (how Tasky hops; tourPlace.ts finds him a place where he covers nothing you should see).
 
 **[api/push.ts](api/push.ts)**: the only server code in the project. It's a Vercel Function: the database tells it "send this pop-up", and it passes the message to Google, Apple and the others.
 
@@ -332,7 +332,18 @@ Delete a task or clear a notification, and it leaves the screen at once. But the
 
 Tasks wait one at a time: a new delete sends the one before. Notifications join: clear five, and one Undo brings back all five.
 
-## 9. A reminder every day at 8:00
+## 9. Logging in with Google
+
+Google says who you are, and Supabase lets you in. The app carries the message from one to the other ([google.ts](src/services/google.ts)):
+
+1. You press **Continue with Google**. The app makes two random numbers, keeps them in the browser, and sends you to Google's page with them.
+2. You pick your account there. Google sends you back to the app, to `/login/google`, with an **ID token**: a short note that says who you are, signed by Google.
+3. The app takes the token out of the address bar at once, and looks at the first number (the **state**): is this the answer to what this browser asked? If not, it isn't used. So nobody can send you a link that logs you in to *their* account.
+4. [auth.ts](src/services/auth.ts) hands the token to Supabase (`signInWithIdToken`). Supabase checks Google's signature and the second number (the **nonce**), so a token that somebody copied is of no use. Then you're logged in, as with an email and a password.
+
+This way of logging in is a standard called **OpenID Connect**. Until 1 January 2027 it went by way of Supabase, and Google's page said "Sign in to …supabase.co": Google names the address it sends people back to. Now that's the app's own. Google only goes back to addresses on its list (README, "Continue with Google"). On any other, like a preview on Vercel, the app still goes by way of Supabase.
+
+## 10. A reminder every day at 8:00
 
 Take "Start studying", Monday to Friday at 8:00. The database keeps only that: the time, the days and your **time zone** (`daily_at`, `daily_days` and `zone` in `task_reminders`). When it goes off next isn't saved; it's worked out whenever it's needed.
 

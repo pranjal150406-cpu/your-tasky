@@ -95,3 +95,8 @@ export function getRedirectError(): string {
 export function clearRedirectError(): void {
   redirectError = '';
 }
+
+/** Google's answer came, but it couldn't log them in (services/auth.ts). */
+export function setRedirectError(text: string): void {
+  redirectError = text;
+}

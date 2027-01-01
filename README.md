@@ -19,6 +19,7 @@ src/
   services/           Data layer (auth + tasks): Supabase when keys are set, else this browser
   context/            Auth and theme (light/dark) state
   hooks/useTasks.ts   Loads and changes the current user's tasks
+  services/google.ts  "Continue with Google": asks Google who you are, and takes its answer
   services/internet.ts, savedTasks.ts, savedChats.ts   Is there internet, and the copies of your tasks and chats (there without it, too)
   utils/              Date formatting, view filters and sorting
   components/         Sidebar, TaskItem, TaskModal, Logo
@@ -46,6 +47,18 @@ Without any setup, accounts and tasks are saved in this browser only. To turn on
 `.env.local` is ignored by git. The publishable key is designed to be public in the browser; never put the **secret** (service role) key in this app.
 
 > Accounts made in browser-only mode are not moved to the cloud: sign up again once Supabase is connected.
+
+### Continue with Google
+
+One-time setup, in [Google Cloud](https://console.cloud.google.com) and Supabase. How it works is in [ARCHITECTURE.md](ARCHITECTURE.md), part 9.
+
+1. In Google Cloud, open **Google Auth Platform → Clients** and make a client of the type **Web application**. Under **Authorized redirect URIs** add all of these:
+   - `https://<your site>/login/google` and `http://localhost:5173/login/google`: here Google brings people back to the app
+   - `https://<your project>.supabase.co/auth/v1/callback`: for every other address, like a preview on Vercel
+2. In Supabase, open **Authentication → Sign In / Providers → Google**, switch it on, and fill in the client's ID and its secret.
+3. Put the client's ID and your site's address into [src/services/google.ts](src/services/google.ts) (`CLIENT_ID` and `KNOWN`). The ID isn't a secret. The client's **secret** only goes to Supabase.
+
+If Google says `redirect_uri_mismatch`, the address isn't on its list, letter for letter. A new one can take a few minutes until it works.
 
 ## Without internet
 

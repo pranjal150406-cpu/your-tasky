@@ -27,7 +27,7 @@ export default function App() {
     if (passwordRecovery && pathname !== '/reset-password') navigate('/reset-password', { replace: true });
   }, [passwordRecovery]); // only when it turns on, so the user can still leave the page afterwards
 
-  // Opened an invite link, then logged in with Google (which always comes back to the home page)
+  // Opened an invite link, then logged in with Google (which comes back to the log-in page, or to the home page)
   // or an email link: take them back to the invite. The invite page forgets it once they're there.
   const userId = user?.id;
   useEffect(() => {
