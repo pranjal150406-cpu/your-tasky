@@ -6,7 +6,7 @@ import { useFollows } from '../hooks/useShapes';
 import type { Reminder, Task } from '../types';
 import { dayFromToday, formatDate, formatDateTime } from '../utils/dates';
 import { DEALT, type Beside } from '../utils/dayPages';
-import { everyText, nextReminder } from '../utils/reminders';
+import { nextReminder, reminderText, repeats } from '../utils/reminders';
 import { isOverdue } from '../utils/taskFilters';
 import TaskText from './TaskText';
 
@@ -118,9 +118,9 @@ export default function TaskItem({ task, now, beside, at = 0, showAdded = false,
           {next && (
             <span
               className="meta reminder-meta"
-              title={`Next reminder: ${formatDateTime(next.at)}${next.reminder.every ? ` (${everyText(next.reminder.every).toLowerCase()})` : ''}`}
+              title={`Next reminder: ${formatDateTime(next.at)}${repeats(next.reminder) ? ` (${reminderText(next.reminder).replace(/^Every/, 'every')})` : ''}`}
             >
-              {next.reminder.every ? <Repeat size={12} /> : <AlarmClock size={12} />}
+              {repeats(next.reminder) ? <Repeat size={12} /> : <AlarmClock size={12} />}
               {formatDateTime(next.at)}
             </span>
           )}

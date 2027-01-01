@@ -1,11 +1,12 @@
 // Reminders (Personal mode) that have gone off: a box in the bottom corner for each (the newest on top), until you
-// close it, open the task, snooze it (a repeating one: stop it), or mark the task done. They're the bell's 'reminder'
+// close it, open the task, snooze it (one every few hours: stop it), or mark the task done. They're the bell's 'reminder'
 // notifications that you haven't read yet, so closing one here (or opening the bell) clears it on all your devices.
-// A repeating one comes back each time it goes off, until it's stopped.
+// A repeating one comes back each time it goes off, until it's stopped. A daily one ("Start studying", 8:00) hasn't got
+// "Done": that would finish the task, and tomorrow there'd be no reminder. It has "Got it".
 import { AlarmClock, BellOff, Check, ChevronDown, Repeat, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { AppNotification, Task } from '../types';
-import { dueLine, everyText, reminderAlertKey, SNOOZE_MINUTES, spanText } from '../utils/reminders';
+import { dueLine, reminderAlertKey, repeatText, SNOOZE_MINUTES, spanText } from '../utils/reminders';
 
 /** How many boxes show at once (the rest are in the bell). */
 const SHOW_MAX = 3;
@@ -67,7 +68,9 @@ function Alert({ n, task, now, onOpen, onSnooze, onStop, onDone, onClose }: Aler
   const menuRef = useRef<HTMLDivElement>(null);
   const title = task?.title ?? n.taskTitle ?? 'A task';
   const at = n.remindFor ? new Date(n.remindFor).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) : '';
-  const every = n.repeatEvery; // a repeating one: Stop instead of Snooze
+  const again = repeatText(n); // "every hour", "every day"
+  const daily = n.repeatDays !== null;
+  const due = task?.dueDate ?? null;
 
   // The snooze list closes with Esc or a press outside it.
   useEffect(() => {
@@ -89,29 +92,29 @@ function Alert({ n, task, now, onOpen, onSnooze, onStop, onDone, onClose }: Aler
   return (
     <section className="reminder-alert" aria-label={`Reminder: ${title}`}>
       <div className="reminder-alert-top">
-        {every !== null ? <Repeat size={14} aria-hidden="true" /> : <AlarmClock size={14} aria-hidden="true" />}
+        {again ? <Repeat size={14} aria-hidden="true" /> : <AlarmClock size={14} aria-hidden="true" />}
         <span>
           Reminder{at && <span className="reminder-alert-at"> · {at}</span>}
-          {every !== null && <span className="reminder-alert-at"> · {everyText(every).toLowerCase()}</span>}
+          {again && <span className="reminder-alert-at"> · {again}</span>}
         </span>
         <button
           type="button"
           className="icon-btn reminder-alert-x"
           onClick={onClose}
           aria-label={`Close the reminder for ${title}`}
-          title={every !== null ? 'Close (it comes back next time)' : 'Close'}
+          title={again ? 'Close (it comes back next time)' : 'Close'}
         >
           <X size={16} />
         </button>
       </div>
       <p className="reminder-alert-title">{title}</p>
-      <p className="reminder-alert-when">{dueLine(task?.dueDate ?? null, now)}</p>
+      {(due || !daily) && <p className="reminder-alert-when">{dueLine(due, now)}</p>}
       <div className="reminder-alert-actions">
         <button type="button" className="btn btn-primary" onClick={onOpen}>
           Open
         </button>
-        {every !== null ? (
-          <button type="button" className="btn btn-ghost reminder-stop-btn" onClick={onStop} title={`Stop reminding you ${everyText(every).toLowerCase()}`}>
+        {again && !daily ? (
+          <button type="button" className="btn btn-ghost reminder-stop-btn" onClick={onStop} title={`Stop reminding you ${again}`}>
             <BellOff size={14} />
             Stop
           </button>
@@ -139,13 +142,26 @@ function Alert({ n, task, now, onOpen, onSnooze, onStop, onDone, onClose }: Aler
                     </button>
                   </li>
                 ))}
+                {daily && (
+                  <li role="none" className="reminder-snooze-stop">
+                    <button type="button" role="menuitem" onClick={onStop}>
+                      <BellOff size={14} aria-hidden="true" />
+                      Stop this reminder
+                    </button>
+                  </li>
+                )}
               </ul>
             )}
           </div>
         )}
-        <button type="button" className="btn btn-ghost reminder-done-btn" onClick={onDone}>
+        <button
+          type="button"
+          className="btn btn-ghost reminder-done-btn"
+          onClick={daily ? onClose : onDone}
+          title={daily ? 'Close it: it comes back on its next day' : undefined}
+        >
           <Check size={14} />
-          Done
+          {daily ? 'Got it' : 'Done'}
         </button>
       </div>
     </section>

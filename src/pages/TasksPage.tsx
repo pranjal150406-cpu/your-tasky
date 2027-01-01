@@ -222,7 +222,15 @@ export default function TasksPage({ user }: { user: User }) {
     }
     moveCards({ kind: done ? 'tick' : 'untick', id: task.id });
     void report(updateTask(task.id, { status: done ? 'done' : statusBeforeDone(task.id) }));
+    // Its daily reminder ("Start studying", 8:00) stops with it: said at the bottom, in case you only meant today.
+    setStopped(null);
+    if (done && reminders.byTask.get(task.id)?.some((r) => r.daily)) {
+      oneNote();
+      setStopped({ task, n: ++stoppedCount.current });
+    }
   };
+  const [stopped, setStopped] = useState<{ task: Task; n: number } | null>(null);
+  const stoppedCount = useRef(0);
 
   // Team tasks: the ones you gave and the ones given to you, from all your teams (kept up to date live).
   const {
@@ -349,6 +357,7 @@ export default function TasksPage({ user }: { user: User }) {
   /** The note at the bottom is for one thing at a time: what still waits there for its Undo is deleted for real now. */
   const oneNote = () => {
     setAdded(null);
+    setStopped(null);
     void finishDeletes();
   };
 
@@ -688,7 +697,10 @@ export default function TasksPage({ user }: { user: User }) {
   const stopReminder = (n: AppNotification) => {
     handle(n);
     if (!n.taskId) return;
-    reminderService!.stopRepeating(n.taskId).then(
+    // (A task with a daily one and one every few hours: only the kind this box is about.)
+    const daily = n.repeatDays !== null;
+    const both = reminders.byTask.get(n.taskId)?.some((r) => r.daily) ?? false;
+    reminderService!.stopRepeating(n.taskId, daily || both ? daily : null).then(
       () => {
         void notes.reload();
         void reminders.reload();
@@ -717,7 +729,7 @@ export default function TasksPage({ user }: { user: User }) {
       const key = reminderAlertKey(n); // a repeating one pops up each time it goes off
       if (!firstTimeSeen(key) || (document.visibilityState === 'visible' && document.hasFocus()) || popUpsComeByPush(user.id)) continue;
       const task = tasks.find((t) => t.id === n.taskId);
-      popUp(`⏰ ${task?.title ?? n.taskTitle ?? 'Reminder'}`, dueLine(task?.dueDate ?? null, Date.now()), key, () => openReminderRef.current(n));
+      popUp(`⏰ ${task?.title ?? n.taskTitle ?? 'Reminder'}`, dueLine(task?.dueDate ?? null, Date.now(), n.remindFor), key, () => openReminderRef.current(n));
     }
   }, [alerts, tasks]);
   // Pop-ups with the app closed (services/push.ts): with them on here, the device is saved again as the app opens
@@ -1052,6 +1064,8 @@ export default function TasksPage({ user }: { user: User }) {
       ? { key: `offline-${lockedNote.n}`, text: lockedNote.text, action: 'OK', onAction: () => setLockedNote(null), time: ADDED_MS, onTimeUp: () => setLockedNote(null), near: '.notif-panel' }
       : added
       ? { key: `added-${added.n}`, text: added.text, action: 'Show', onAction: showAdded, time: ADDED_MS, onTimeUp: () => setAdded(null) }
+      : stopped
+      ? { key: `stopped-${stopped.n}`, text: `“${shortName(stopped.task.title)}” is done, so its daily reminder stops`, action: 'Undo', onAction: () => setDone(stopped.task, false), time: ADDED_MS, onTimeUp: () => setStopped(null), undoKey: true }
       : refusedNote() ??
         (sent && sent.n !== sentSeen
       ? { key: `sent-${sent.n}`, text: `Back online: ${sent.count} change${sent.count === 1 ? '' : 's'} sent`, action: 'OK', onAction: () => setSentSeen(sent.n), time: ADDED_MS, onTimeUp: () => setSentSeen(sent.n) }

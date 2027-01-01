@@ -76,7 +76,7 @@ function Privacy() {
         <ul>
           <li><b>Your account:</b> your name, your email address, and your password in a scrambled form that nobody can read back. Guests have no email or password.</li>
           <li><b>From Google,</b> if you log in with it: your name, your email address and the link to your Google profile picture. We never get your Google password.</li>
-          <li><b>Your tasks:</b> their names, details, dates, priority, status and reminders.</li>
+          <li><b>Your tasks:</b> their names, details, dates, priority, status and reminders. With a daily reminder also your time zone, so 8:00 is 8:00 where you are.</li>
           <li><b>Teams:</b> the teams you’re in, your role in them, and the tasks given in them.</li>
           <li><b>Chats:</b> your messages, reactions and files, and when you last read each chat.</li>
           <li><b>Your notifications and settings.</b> If you turn on pop-ups for a device, also the address its browser gives us to send them to.</li>

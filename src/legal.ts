@@ -8,5 +8,5 @@ export const LEGAL = {
   /** Whose laws the terms follow. */
   country: 'India',
   /** When the words last changed. */
-  updated: '28 December 2026',
+  updated: '1 January 2027',
 };

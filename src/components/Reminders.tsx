@@ -1,16 +1,22 @@
 // Reminders (Personal mode): the parts that show and set them. On a card (the ⏰ button opens ReminderPopover:
-// changes save straight away) and in a task's window (WindowReminders: changes save with the task). Three kinds: at
-// a time, before it's due, and every so often (repeating: the first one that long after it's added).
-import { AlarmClock, Copy, Plus, Repeat, X } from 'lucide-react';
+// changes save straight away) and in a task's window (WindowReminders: changes save with the task). Four kinds: once,
+// at a time on the clock every day or on some days, before it's due, and every so often (the first one that long after
+// it's added).
+import { AlarmClock, ChevronDown, Copy, Plus, Repeat, X } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { useNow } from '../hooks/useNow';
 import { PHONE } from '../services/lastPage';
 import type { Reminder, ReminderWhen, Task } from '../types';
-import { dueWhen, formatDateTime, toInputValue } from '../utils/dates';
+import { dayShort, dueWhen, formatDateTime, inSentence, toInputValue } from '../utils/dates';
 import { askForPopUps } from '../utils/browserPopUps';
 import { noTap } from '../utils/dom';
+import { deviceZone } from '../utils/zones';
 import {
+  clockText,
+  dailyNext,
+  dailyText,
+  EVERY_DAY,
   EVERY_MAX,
   EVERY_MIN,
   EVERY_MINUTES,
@@ -23,8 +29,11 @@ import {
   quickTimes,
   REMINDERS_MAX,
   reminderText,
+  repeats,
   spanText,
   UNITS,
+  untilText,
+  WEEK,
   whenText,
   type Unit,
 } from '../utils/reminders';
@@ -36,17 +45,26 @@ const errorText = (err: unknown) => (err instanceof Error ? err.message : 'Somet
 export type AddToAll = (when: ReminderWhen) => Promise<number | null>;
 
 /** The same reminder (so it isn't added twice). One "every 1 hour" a task, whenever it started. */
-const sameWhen = (a: ReminderWhen, b: Pick<Reminder, 'at' | 'beforeDue' | 'every'>) =>
+const sameWhen = (a: ReminderWhen, b: Pick<Reminder, 'at' | 'beforeDue' | 'every' | 'daily'>) =>
   'every' in a
     ? b.every === a.every
+    : 'daily' in a
+    ? b.daily !== null && a.daily.days.join() === b.daily.days.join() && dailyNext(a.daily, Date.now(), null) === dailyNext(b.daily, Date.now(), null)
     : 'at' in a
-      ? b.at !== null && !b.every && Date.parse(a.at) === Date.parse(b.at)
+      ? b.at !== null && !repeats(b) && Date.parse(a.at) === Date.parse(b.at)
       : b.beforeDue === a.beforeDue;
+/** One that isn't saved yet, as if it were. */
+const asSaved = (w: ReminderWhen) => ({
+  at: 'at' in w ? w.at : null,
+  beforeDue: 'beforeDue' in w ? w.beforeDue : null,
+  every: 'every' in w ? w.every : null,
+  daily: 'daily' in w ? w.daily : null,
+});
 
-/** When a saved reminder's chip says it goes off. A repeating one: its next time (up to `until`, the due date). */
-function chipFires(r: Reminder, now: number, until = r.until): string | null {
-  if (!r.every) return r.firesAt;
-  const t = nextFire({ ...r, until }, now);
+/** When a saved reminder's chip says it goes off. A repeating one: its next time (in the window: with the dates typed there). */
+function chipFires(r: Reminder, now: number, typed?: Pick<Reminder, 'from' | 'until'>): string | null {
+  if (!repeats(r)) return r.firesAt;
+  const t = nextFire(typed ? { ...r, ...typed, firesAt: null } : r, now);
   return t === null ? null : new Date(t).toISOString();
 }
 
@@ -63,7 +81,7 @@ interface ChipProps {
   repeat?: boolean;
 }
 
-/** One reminder: "⏰ 1 hour before it’s due ✕", "↻ Every hour ✕". Dimmed once its time has passed, or while it has none. */
+/** One reminder: "⏰ 1 hour before it’s due ✕", "↻ Every day at 8:00 AM ✕". Dimmed once its time has passed, or while it has none. */
 function ReminderChip({ text, fires, now, onRemove, busy, repeat }: ChipProps) {
   const past = fires !== null && Date.parse(fires) <= now;
   const title =
@@ -83,13 +101,14 @@ function ReminderChip({ text, fires, now, onRemove, busy, repeat }: ChipProps) {
   );
 }
 
-// ─────────────────────────────────────────────────────── The add box ────
+// ─────────────────────────────────────────────────────── Picking one ────
 
-type Mode = 'at' | 'before' | 'every';
-const MODES: { key: Mode; label: string }[] = [
-  { key: 'at', label: 'At a time' },
+type Kind = 'once' | 'daily' | 'before' | 'every';
+const KINDS: { key: Kind; label: string }[] = [
+  { key: 'once', label: 'Once' },
+  { key: 'daily', label: 'Every day' },
   { key: 'before', label: 'Before it’s due' },
-  { key: 'every', label: 'Every …' },
+  { key: 'every', label: 'Every few hours' },
 ];
 
 /** A number of minutes as the box's number and unit: 180 → 3 hours. */
@@ -99,94 +118,283 @@ function asAmount(minutes: number): { amount: string; unit: Unit } {
   return { amount: String(minutes), unit: 'minutes' };
 }
 
-/** The next whole hour (at least 15 minutes ahead), for "At a time" to start at. */
+/** The next whole hour (at least 15 minutes ahead), for "Once" to start at. */
 function nextHour(now: number): string {
   const d = new Date(now + 15 * 60_000);
   d.setMinutes(60, 0, 0);
   return toInputValue(d.toISOString());
 }
 
+/** What's set in the boxes so far. Each kind keeps its own, so you can look at another one and come back. */
+export interface Picker {
+  /** null: no reminder. */
+  kind: Kind | null;
+  /** Once: the date and time. */
+  at: string;
+  /** Every day: the time ("08:00"), and on which days. */
+  clock: string;
+  days: number[];
+  /** Before it's due, and every few hours: how many minutes, hours or days. */
+  amount: string;
+  unit: Unit;
+}
+export const newPicker = (kind: Kind | null = null): Picker => ({
+  kind,
+  at: nextHour(Date.now()),
+  clock: '08:00',
+  days: EVERY_DAY,
+  amount: '1',
+  unit: 'hours',
+});
+
+/** What a picker stands for. */
+interface Picked {
+  /** The reminder, or null while it can't be one: `problem` says why. */
+  when: ReminderWhen | null;
+  problem: string;
+  /** What it will do: "Every day at 8:00 AM", and then ", until the task is done. Next: tomorrow". */
+  does: string;
+  then: string;
+}
+
+/** Reads the boxes, for a task that's due at `due` and starts at `start` (ISO or null). */
+export function readPicker(p: Picker, due: string | null, start: string | null, now: number): Picked {
+  const not = (problem: string): Picked => ({ when: null, problem, does: '', then: '' });
+  const stops = due ? 'it’s due' : 'the task is done';
+  if (p.kind === 'once') {
+    const t = p.at ? new Date(p.at).getTime() : NaN;
+    if (Number.isNaN(t)) return not('Pick a date and time.');
+    if (t <= now) return not('That time has already passed.');
+    if (t > now + 2 * 365 * 864e5) return not('That’s too far ahead: 2 years at most.');
+    const at = new Date(t).toISOString();
+    return { when: { at }, problem: '', does: formatDateTime(at), then: `, ${untilText(at, now)}` };
+  }
+  if (p.kind === 'daily') {
+    if (!/^\d\d:\d\d/.test(p.clock)) return not('Pick a time.');
+    if (!p.days.length) return not('Pick at least one day.');
+    const daily = { clock: p.clock.slice(0, 5), days: p.days, zone: deviceZone() };
+    const first = firesAt({ daily }, due, now, start);
+    if (!first) return not(`It’s due ${dueWhen(due!)}, before this would go off. Pick another time or day.`);
+    return { when: { daily }, problem: '', does: dailyText(daily), then: `, until ${stops}. Next: ${inSentence(dayShort(first, new Date(now)))}` };
+  }
+  const minutes = Number(p.amount) * (UNITS.find((u) => u.key === p.unit)?.minutes ?? 1);
+  const good = p.amount.trim() !== '' && Number.isInteger(minutes) && minutes >= 0 && minutes <= MAX_MINUTES;
+  if (p.kind === 'before') {
+    if (!good) return not('Pick a number from the list, or type one (up to 60 days).');
+    if (!due) return not('Give the task a due date first.');
+    const at = firesAt({ beforeDue: minutes }, due)!;
+    if (Date.parse(at) <= now) return not(`That time has already passed: it’s due ${dueWhen(due)}.`);
+    return { when: { beforeDue: minutes }, problem: '', does: formatDateTime(at), then: `, ${reminderText({ at: null, beforeDue: minutes }).replace(/^When/, 'when')}` };
+  }
+  if (p.kind === 'every') {
+    if (!good) return not('Pick a number from the list, or type one.');
+    if (minutes < EVERY_MIN || minutes > EVERY_MAX) return not('Pick from every 5 minutes to every week (168 hours).');
+    const first = firesAt({ every: minutes }, due, now); // (the first one counts from when it's added)
+    if (!first) {
+      return not(
+        Date.parse(due!) <= now
+          ? `It was due ${dueWhen(due!)}: a repeating reminder stops at the due date.`
+          : `It would first go off after it’s due (${dueWhen(due!)}): pick a shorter time.`,
+      );
+    }
+    return { when: { every: minutes }, problem: '', does: everyText(minutes), then: `, until ${stops}. First: ${dueWhen(first)}` };
+  }
+  return not('');
+}
+
+interface KindsProps {
+  picker: Picker;
+  onChange: (picker: Picker) => void;
+}
+
+/** "Once", "Every day", "Before it's due", "Every few hours". */
+function PickerKinds({ picker, onChange }: KindsProps) {
+  const pick = (kind: Kind) => {
+    // "Every few hours" takes minutes or hours: a number of days becomes hours.
+    const days = kind === 'every' && picker.unit === 'days';
+    onChange({ ...picker, kind, ...(days ? { amount: String((Number(picker.amount) || 1) * 24), unit: 'hours' as const } : {}) });
+  };
+  return (
+    <div className="remind-kinds" role="group" aria-label="When to remind you">
+      {KINDS.map((k) => (
+        <button key={k.key} type="button" className={picker.kind === k.key ? 'active' : ''} aria-pressed={picker.kind === k.key} onClick={() => pick(k.key)}>
+          {k.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * The time of day, big, and as it's written everywhere else here ("8:00 AM"). The browser's own time box lies over it,
+ * unseen: it brings its list (a clock on phones) and takes what's typed. By itself it may say 20:00 where the sentence
+ * under it says 8:00 PM.
+ */
+function ClockBox({ clock, onChange, onKeyDown }: { clock: string; onChange: (clock: string) => void; onKeyDown: (e: ReactKeyboardEvent) => void }) {
+  const [, digits, half] = (clock ? clockText(clock) : '--:--').match(/^([\d:.-]+)\s*(.*)$/) ?? [null, clockText(clock), ''];
+  return (
+    <span className="remind-clock">
+      <span aria-hidden="true">
+        {digits} {half && <small>{half}</small>}
+      </span>
+      <ChevronDown size={15} aria-hidden="true" />
+      <input
+        type="time"
+        value={clock}
+        onChange={(e) => onChange(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Backspace' || e.key === 'Delete') return e.preventDefault(); // (half a time can't be seen here)
+          onKeyDown(e);
+        }}
+        onClick={(e) => {
+          try {
+            e.currentTarget.showPicker(); // (not only from its small icon)
+          } catch {
+            // this browser has no list: you type it
+          }
+        }}
+        aria-label="At what time"
+      />
+    </span>
+  );
+}
+
+interface BoxesProps extends KindsProps {
+  now: number;
+  /** Enter in one of the boxes. */
+  onEnter?: () => void;
+}
+
+/** The boxes of the kind that's picked. */
+function PickerBoxes({ picker, onChange, now, onEnter }: BoxesProps) {
+  const { kind } = picker;
+  const set = (some: Partial<Picker>) => onChange({ ...picker, ...some });
+  // Enter in a box adds it (and doesn't save the task's window around it).
+  const onKeyDown = (e: ReactKeyboardEvent) => {
+    if (e.key !== 'Enter' || !onEnter) return;
+    e.preventDefault();
+    onEnter();
+  };
+  if (!kind) return null;
+  if (kind === 'once') {
+    return (
+      <div className="remind-once">
+        <div className="chips">
+          {quickTimes(new Date(now)).map((q) => {
+            const value = toInputValue(q.at.toISOString());
+            return (
+              <button key={q.label} type="button" className={`chip ${picker.at === value ? 'on' : ''}`} aria-pressed={picker.at === value} onClick={() => set({ at: value })}>
+                {q.label}
+              </button>
+            );
+          })}
+        </div>
+        <input type="datetime-local" className="input reminder-at" value={picker.at} onChange={(e) => set({ at: e.target.value })} onKeyDown={onKeyDown} aria-label="Date and time" />
+      </div>
+    );
+  }
+  if (kind === 'daily') {
+    return (
+      <div className="remind-daily">
+        <ClockBox clock={picker.clock} onChange={(clock) => set({ clock })} onKeyDown={onKeyDown} />
+        <div className="remind-days" role="group" aria-label="On which days">
+          {WEEK.map((w) => {
+            const on = picker.days.includes(w.day);
+            return (
+              <button
+                key={w.day}
+                type="button"
+                className={on ? 'on' : ''}
+                aria-pressed={on}
+                aria-label={w.name}
+                onClick={() => set({ days: EVERY_DAY.filter((d) => (d === w.day ? !on : picker.days.includes(d))) })}
+              >
+                {w.short}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    );
+  }
+  const every = kind === 'every';
+  const minutes = Number(picker.amount) * (UNITS.find((u) => u.key === picker.unit)?.minutes ?? 1);
+  return (
+    <div className="remind-amount">
+      <div className="chips">
+        {(every ? EVERY_MINUTES : QUICK_MINUTES).map((m) => {
+          const on = picker.amount.trim() !== '' && minutes === m;
+          return (
+            <button key={m} type="button" className={`chip ${on ? 'on' : ''}`} aria-pressed={on} onClick={() => set(asAmount(m))}>
+              {spanText(m)}
+            </button>
+          );
+        })}
+      </div>
+      <div className="reminder-custom">
+        <span>{every ? 'or every' : 'or'}</span>
+        <input type="number" className="input" min={0} inputMode="numeric" value={picker.amount} onChange={(e) => set({ amount: e.target.value })} onKeyDown={onKeyDown} aria-label="How many" />
+        <select className="select" value={picker.unit} onChange={(e) => set({ unit: e.target.value as Unit })} aria-label={every ? 'Minutes or hours' : 'Minutes, hours or days'}>
+          {(every ? EVERY_UNITS : UNITS).map((u) => (
+            <option key={u.key} value={u.key}>{u.label}</option>
+          ))}
+        </select>
+        {!every && <span>before it’s due</span>}
+      </div>
+    </div>
+  );
+}
+
+/** What the picked one will do, or what's missing. */
+function PickedText({ got }: { got: Picked }) {
+  return (
+    <p className={`reminder-goes ${got.when ? '' : 'not-yet'}`} aria-live="polite">
+      {got.when ? (
+        <>
+          <b>{got.does}</b>
+          {got.then}
+        </>
+      ) : (
+        got.problem
+      )}
+    </p>
+  );
+}
+
+const addedText = (n: number) => (n === 0 ? 'Nothing changed: they all have it already.' : `Added to ${n} task${n === 1 ? '' : 's'}.`);
+
 interface AdderProps {
-  /** The task's due date as it is now (in the window: what's typed so far). */
+  /** The task's dates. */
   due: string | null;
+  start: string | null;
   /** How many reminders the task has (10 at most). */
   count: number;
   /** Adds it (resolves once it's added; a rejection's message shows in the box). */
-  onAdd: (when: ReminderWhen) => Promise<void> | void;
-  onAddToAll?: AddToAll;
-  /** A Cancel button (the window's box closes). */
-  onCancel?: () => void;
-  /** Put the keyboard in it when it opens. */
-  autoFocus?: boolean;
+  onAdd: (when: ReminderWhen) => Promise<void>;
+  onAddToAll: AddToAll;
 }
 
-/** The box with the three kinds: at a time, before it's due, every so often. */
-function ReminderAdder({ due, count, onAdd, onAddToAll, onCancel, autoFocus }: AdderProps) {
+/** On a card: pick one, and Add. */
+function ReminderAdder({ due, start, count, onAdd, onAddToAll }: AdderProps) {
   const now = useNow().getTime();
-  const [mode, setMode] = useState<Mode>(due ? 'before' : 'at');
-  const [atValue, setAtValue] = useState(() => nextHour(Date.now()));
-  const [amount, setAmount] = useState('1');
-  const [unit, setUnit] = useState<Unit>('hours');
+  const [picker, setPicker] = useState(() => newPicker(due ? 'before' : 'once'));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [done, setDone] = useState('');
-
-  const minutes = Number(amount) * (UNITS.find((u) => u.key === unit)?.minutes ?? 1);
-  const goodMinutes = amount.trim() !== '' && Number.isInteger(minutes) && minutes >= 0 && minutes <= MAX_MINUTES;
-  // What would be added, or why it can't be (the Add button waits until it can).
-  let when: ReminderWhen | null = null;
-  let problem = '';
-  let note = '';
-  let then = '';
-  if (mode === 'at') {
-    const t = atValue ? new Date(atValue).getTime() : NaN;
-    if (Number.isNaN(t)) problem = 'Pick a date and time.';
-    else if (t <= now) problem = 'That time has already passed.';
-    else if (t > now + 2 * 365 * 864e5) problem = 'That’s too far ahead: 2 years at most.';
-    else when = { at: new Date(t).toISOString() };
-  } else if (!goodMinutes) {
-    problem = mode === 'every' ? 'Pick a number from the list, or type one.' : 'Pick a number from the list, or type one (up to 60 days).';
-  } else if (mode === 'before') {
-    if (!due) problem = 'Give the task a due date first.';
-    else if (Date.parse(due) - minutes * 60_000 <= now) problem = `That time has already passed: it’s due ${dueWhen(due)}.`;
-    else {
-      when = { beforeDue: minutes };
-      note = `due ${dueWhen(due)}`;
-    }
-  } else if (minutes < EVERY_MIN || minutes > EVERY_MAX) {
-    problem = 'Pick from every 5 minutes to every week (168 hours).';
-  } else if (due && now + minutes * 60_000 > Date.parse(due)) {
-    problem =
-      Date.parse(due) <= now
-        ? `It was due ${dueWhen(due)}: a repeating reminder stops at the due date.`
-        : `It would first go off after it’s due (${dueWhen(due)}): pick a shorter time.`;
-  } else {
-    // The first one counts from when it's added.
-    when = { every: minutes };
-    then = `, then ${everyText(minutes).toLowerCase()} ${due ? `until it’s due (${dueWhen(due)})` : 'until you stop it'}`;
-  }
-  const fires = when ? firesAt(when, due, now) : null;
+  const got = readPicker(picker, due, start, now);
   const full = count >= REMINDERS_MAX;
-  const units = mode === 'every' ? EVERY_UNITS : UNITS;
 
-  // "Every …" takes minutes or hours: a number of days becomes hours.
-  const pickMode = (m: Mode) => {
-    setMode(m);
-    if (m === 'every' && unit === 'days') {
-      setAmount(String((Number(amount) || 1) * 24));
-      setUnit('hours');
-    }
-  };
-
-  async function add() {
-    const w = when;
-    if (!w || busy || full) return;
+  /** Adds it here, or to all of them (that asks first). */
+  async function add(to: 'this' | 'all') {
+    const w = got.when;
+    if (!w || busy || (to === 'this' && full)) return;
     void askForPopUps(); // the first time: may the browser show reminders while you're in another tab?
-    setBusy(true);
+    setBusy(to === 'this');
     setError('');
     setDone('');
     try {
-      await onAdd(w);
+      const n = to === 'this' ? await onAdd(w) : await onAddToAll(w);
+      if (typeof n === 'number') setDone(addedText(n));
     } catch (err) {
       setError(errorText(err));
     } finally {
@@ -194,135 +402,19 @@ function ReminderAdder({ due, count, onAdd, onAddToAll, onCancel, autoFocus }: A
     }
   }
 
-  async function addToAll() {
-    const w = when;
-    if (!w || busy || !onAddToAll) return;
-    void askForPopUps();
-    setError('');
-    setDone('');
-    try {
-      const n = await onAddToAll(w);
-      if (n !== null) setDone(n === 0 ? 'Nothing changed: they all have it already.' : `Added to ${n} task${n === 1 ? '' : 's'}.`);
-    } catch (err) {
-      setError(errorText(err));
-    }
-  }
-
-  // Enter in a box adds it (and doesn't save the task's window around it).
-  const onEnter = (e: ReactKeyboardEvent) => {
-    if (e.key !== 'Enter') return;
-    e.preventDefault();
-    void add();
-  };
-  const pick = (m: number) => {
-    const a = asAmount(m);
-    setAmount(a.amount);
-    setUnit(a.unit);
-  };
-
   return (
     <div className="reminder-adder" role="group" aria-label="Add a reminder">
-      <div className="segmented">
-        {MODES.map((m) => (
-          <button
-            key={m.key}
-            type="button"
-            className={mode === m.key ? 'active' : ''}
-            aria-pressed={mode === m.key}
-            onClick={() => pickMode(m.key)}
-            autoFocus={autoFocus && mode === m.key}
-          >
-            {m.label}
-          </button>
-        ))}
-      </div>
-
-      {mode === 'at' ? (
-        <>
-          <div className="chips">
-            {quickTimes(new Date(now)).map((q) => {
-              const value = toInputValue(q.at.toISOString());
-              return (
-                <button key={q.label} type="button" className={`chip ${atValue === value ? 'on' : ''}`} aria-pressed={atValue === value} onClick={() => setAtValue(value)}>
-                  {q.label}
-                </button>
-              );
-            })}
-          </div>
-          <input
-            type="datetime-local"
-            className="input reminder-at"
-            value={atValue}
-            onChange={(e) => setAtValue(e.target.value)}
-            onKeyDown={onEnter}
-            aria-label="Date and time"
-          />
-        </>
-      ) : (
-        <>
-          <div className="chips">
-            {(mode === 'every' ? EVERY_MINUTES : QUICK_MINUTES).map((m) => (
-              <button key={m} type="button" className={`chip ${goodMinutes && minutes === m ? 'on' : ''}`} aria-pressed={goodMinutes && minutes === m} onClick={() => pick(m)}>
-                {spanText(m)}
-              </button>
-            ))}
-          </div>
-          <div className="reminder-custom">
-            <span>{mode === 'every' ? 'or every' : 'or'}</span>
-            <input
-              type="number"
-              className="input"
-              min={0}
-              inputMode="numeric"
-              value={amount}
-              onChange={(e) => setAmount(e.target.value)}
-              onKeyDown={onEnter}
-              aria-label="How many"
-            />
-            <select
-              className="select"
-              value={unit}
-              onChange={(e) => setUnit(e.target.value as Unit)}
-              aria-label={mode === 'every' ? 'Minutes or hours' : 'Minutes, hours or days'}
-            >
-              {units.map((u) => (
-                <option key={u.key} value={u.key}>{u.label}</option>
-              ))}
-            </select>
-            {mode === 'before' && <span>before it’s due</span>}
-          </div>
-        </>
-      )}
-
-      <p className="reminder-goes" aria-live="polite">
-        {full ? (
-          'This task has 10 reminders: remove one to add another.'
-        ) : fires ? (
-          <>
-            Goes off <b>{formatDateTime(fires)}</b>
-            {note && ` (${note})`}
-            {then}
-          </>
-        ) : (
-          problem
-        )}
-      </p>
-
+      <PickerKinds picker={picker} onChange={setPicker} />
+      <PickerBoxes picker={picker} onChange={setPicker} now={now} onEnter={() => void add('this')} />
+      {full ? <p className="reminder-goes">This task has 10 reminders: remove one to add another.</p> : <PickedText got={got} />}
       <div className="reminder-adder-buttons">
-        <button type="button" className="btn btn-primary" onClick={() => void add()} disabled={!when || busy || full}>
+        <button type="button" className="btn btn-primary" onClick={() => void add('this')} disabled={!got.when || busy || full}>
           Add
         </button>
-        {onAddToAll && (
-          <button type="button" className="btn btn-ghost reminder-all-btn" onClick={() => void addToAll()} disabled={!when || busy}>
-            <Copy size={14} />
-            Add to all my tasks…
-          </button>
-        )}
-        {onCancel && (
-          <button type="button" className="btn btn-ghost" onClick={onCancel}>
-            Cancel
-          </button>
-        )}
+        <button type="button" className="btn btn-ghost reminder-all-btn" onClick={() => void add('all')} disabled={!got.when || busy}>
+          <Copy size={14} />
+          Add to all my tasks…
+        </button>
       </div>
       {done && <p className="reminder-done" role="status">{done}</p>}
       {error && <p className="field-error">{error}</p>}
@@ -428,7 +520,7 @@ export function ReminderPopover({ task, reminders, missing, onAdd, onRemove, onA
                   key={r.id}
                   text={reminderText(r)}
                   fires={chipFires(r, now)}
-                  repeat={Boolean(r.every)}
+                  repeat={repeats(r)}
                   now={now}
                   onRemove={() => void remove(r.id)}
                   busy={removing === r.id}
@@ -437,7 +529,7 @@ export function ReminderPopover({ task, reminders, missing, onAdd, onRemove, onA
             </ul>
           )}
           {error && <p className="field-error">{error}</p>}
-          <ReminderAdder due={task.dueDate} count={reminders.length} onAdd={onAdd} onAddToAll={onAddToAll} />
+          <ReminderAdder due={task.dueDate} start={task.startDate} count={reminders.length} onAdd={onAdd} onAddToAll={onAddToAll} />
         </>
       )}
     </div>
@@ -457,101 +549,137 @@ interface WindowProps {
   /** The task's reminders as saved (none for a new task). */
   saved: Reminder[];
   missing: boolean;
-  /** The due date typed so far (ISO, or null). */
+  /** The dates typed so far (ISO, or null). */
   due: string | null;
-  /** A task that isn't saved yet: "Add to all" puts it on this one too, once it's saved. */
+  start: string | null;
+  /** A task that isn't saved yet. */
   isNew: boolean;
   changes: ReminderChanges;
   onChange: (changes: ReminderChanges) => void;
+  /** The one being picked: it's saved with the task as it stands there, so there's no Add to forget. */
+  picker: Picker;
+  onPicker: (picker: Picker) => void;
   onAddToAll: AddToAll;
 }
 
-/** The "Reminders" part of a task's window. Nothing is saved until the window is. */
-export function WindowReminders({ saved, missing, due, isNew, changes, onChange, onAddToAll }: WindowProps) {
+/** What's added with the window: the ones put aside ("Another reminder") and the one in the boxes, each once. */
+export function toAdd(changes: ReminderChanges, picked: ReminderWhen | null): ReminderWhen[] {
+  return picked && !changes.add.some((w) => sameWhen(picked, asSaved(w))) ? [...changes.add, picked] : changes.add;
+}
+
+/** The "Remind me" part of a task's window. Nothing is saved until the window is. */
+export function WindowReminders({ saved, missing, due, start, isNew, changes, onChange, picker, onPicker, onAddToAll }: WindowProps) {
   const now = useNow().getTime();
-  const [adding, setAdding] = useState(false);
-  // Once the box closes, the keyboard goes back to "Add reminder" (the box had it).
-  const addButton = useRef<HTMLButtonElement>(null);
-  const wasAdding = useRef(false);
-  useEffect(() => {
-    if (wasAdding.current && !adding) addButton.current?.focus();
-    wasAdding.current = adding;
-  }, [adding]);
+  const [done, setDone] = useState('');
+  const [error, setError] = useState('');
+  // Its ✕ had the keyboard and is gone once pressed: then it goes to the kinds.
+  const part = useRef<HTMLDivElement>(null);
+  const toKinds = () => part.current?.querySelector<HTMLElement>('.remind-kinds button')?.focus();
+  if (missing) return <span className="field-hint">{MISSING}</span>;
+
   const kept = saved.filter((r) => !changes.remove.includes(r.id));
   const count = kept.length + changes.add.length;
-  const has = (w: ReminderWhen) => kept.some((r) => sameWhen(w, r)) || changes.add.some((a) => JSON.stringify(a) === JSON.stringify(w));
-  const add = (w: ReminderWhen) => {
-    if (has(w)) return;
-    onChange({ ...changes, add: [...changes.add, w] });
+  const got = readPicker(picker, due, start, now);
+  const w = got.when;
+  const pick = (next: Picker) => {
+    setDone('');
+    setError('');
+    onPicker(next);
   };
+  async function addToAll() {
+    if (!w) return;
+    setDone('');
+    setError('');
+    try {
+      const n = await onAddToAll(w);
+      if (n === null) return;
+      setDone(addedText(n));
+      if (!isNew) onPicker(newPicker()); // (this one has it now too; a new task gets it once it's saved)
+    } catch (err) {
+      setError(errorText(err));
+    }
+  }
 
   return (
-    <div className="field field-wide window-reminders">
-      <span className="label">
-        Reminders <span className="optional">(optional)</span>
-      </span>
-      {missing ? (
-        <span className="field-hint">{MISSING}</span>
+    <div className="window-reminders" ref={part}>
+      {count > 0 && (
+        <ul className="reminder-chips" aria-label="This task’s reminders">
+          {kept.map((r) => (
+            <ReminderChip
+              key={r.id}
+              text={reminderText(r)}
+              fires={repeats(r) ? chipFires(r, now, { from: start, until: due }) : (r.at ?? firesAt({ beforeDue: r.beforeDue ?? 0 }, due))}
+              repeat={repeats(r)}
+              now={now}
+              onRemove={() => onChange({ ...changes, remove: [...changes.remove, r.id] })}
+            />
+          ))}
+          {changes.add.map((x, i) => (
+            <ReminderChip
+              key={`new-${i}`}
+              text={whenText(x)}
+              fires={firesAt(x, due, now, start)}
+              repeat={'every' in x || 'daily' in x}
+              now={now}
+              onRemove={() => onChange({ ...changes, add: changes.add.filter((_, j) => j !== i) })}
+            />
+          ))}
+        </ul>
+      )}
+      {count >= REMINDERS_MAX ? (
+        <p className="reminder-goes">This task has 10 reminders: remove one to add another.</p>
       ) : (
         <>
-          <ul className="reminder-chips" aria-label="This task’s reminders">
-            {kept.map((r) => (
-              <ReminderChip
-                key={r.id}
-                text={reminderText(r)}
-                fires={r.every ? chipFires(r, now, due) : (r.at ?? firesAt({ beforeDue: r.beforeDue ?? 0 }, due))}
-                repeat={Boolean(r.every)}
-                now={now}
-                onRemove={() => onChange({ ...changes, remove: [...changes.remove, r.id] })}
-              />
-            ))}
-            {changes.add.map((w, i) => (
-              <ReminderChip
-                key={`new-${i}`}
-                text={whenText(w)}
-                fires={firesAt(w, due, now)}
-                repeat={'every' in w}
-                now={now}
-                onRemove={() => onChange({ ...changes, add: changes.add.filter((_, j) => j !== i) })}
-              />
-            ))}
-            {!adding && (
-              <li>
-                <button ref={addButton} type="button" className="reminder-add-btn" onClick={() => setAdding(true)} disabled={count >= REMINDERS_MAX}>
-                  <Plus size={14} />
-                  Add reminder
-                </button>
-              </li>
-            )}
-          </ul>
-          {adding && (
-            <div
-              onKeyDown={(e) => {
-                // Esc closes the box first (not the whole window).
-                if (e.key !== 'Escape') return;
-                e.stopPropagation();
-                setAdding(false);
-              }}
-            >
-              <ReminderAdder
-                due={due}
-                count={count}
-                onAdd={(w) => {
-                  add(w);
-                  setAdding(false);
-                }}
-                onAddToAll={async (w) => {
-                  const n = await onAddToAll(w);
-                  if (n !== null && isNew) add(w); // a new task gets it too, once it's saved
-                  return n;
-                }}
-                onCancel={() => setAdding(false)}
-                autoFocus
-              />
+          <PickerKinds picker={picker} onChange={pick} />
+          {picker.kind && (
+            <div className="unfold">
+              <div>
+                <PickerBoxes picker={picker} onChange={pick} now={now} />
+                <div className="picked-row">
+                  <PickedText got={got} />
+                  <button
+                    type="button"
+                    className="icon-btn picked-x"
+                    onClick={() => {
+                      pick(newPicker());
+                      toKinds();
+                    }}
+                    title="Take this reminder off"
+                    aria-label="Take this reminder off"
+                  >
+                    <X size={15} />
+                  </button>
+                </div>
+                {w && (
+                  <div className="picked-more">
+                    {count + 1 < REMINDERS_MAX && (
+                      <button
+                        type="button"
+                        className="link-btn"
+                        onClick={() => {
+                          // This one is put aside, and the boxes are free for the next.
+                          if (!kept.some((r) => sameWhen(w, r))) onChange({ ...changes, add: toAdd(changes, w) });
+                          pick(newPicker());
+                          toKinds();
+                        }}
+                      >
+                        <Plus size={14} aria-hidden="true" />
+                        Another reminder
+                      </button>
+                    )}
+                    <button type="button" className="link-btn" onClick={() => void addToAll()}>
+                      <Copy size={13} aria-hidden="true" />
+                      Add to all my tasks…
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
           )}
         </>
       )}
+      {done && <p className="reminder-done" role="status">{done}</p>}
+      {error && <p className="field-error">{error}</p>}
     </div>
   );
 }
@@ -582,14 +710,14 @@ export function AddToAllDialog({ when, tasks, byTask, onConfirm, onDone }: AllPr
   const [error, setError] = useState('');
   const titleId = useId();
   const before = 'beforeDue' in when;
-  const every = 'every' in when ? when.every : null;
+  const again = 'every' in when || 'daily' in when;
   const now = Date.now();
   const open = tasks.filter((t) => t.status !== 'done');
   const has = (t: Task) => (byTask.get(t.id) ?? []).some((r) => sameWhen(when, r));
   const noDue = before ? open.filter((t) => !t.dueDate) : [];
   const overdue = before ? open.filter((t) => t.dueDate && Date.parse(t.dueDate) <= now) : [];
   // A repeating one: left out where it would first go off after the task is due.
-  const late = every ? open.filter((t) => t.dueDate && Date.parse(t.dueDate) < now + every * 60_000) : [];
+  const late = again ? open.filter((t) => t.dueDate && !firesAt(when, t.dueDate, now, t.startDate)) : [];
   const fits = open.filter((t) => !noDue.includes(t) && !overdue.includes(t) && !late.includes(t));
   const already = fits.filter(has);
   const full = fits.filter((t) => !has(t) && (byTask.get(t.id)?.length ?? 0) >= REMINDERS_MAX);

@@ -1,16 +1,16 @@
-import { Clock, Undo2, WifiOff, X } from 'lucide-react';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { AlarmClock, CalendarDays, Check, ChevronDown, Circle, CircleDashed, ListChecks, Paperclip, Undo2, UserRound, WifiOff, X } from 'lucide-react';
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { PRIORITIES, PRIORITY_LABELS, STATUSES, STATUS_LABELS, TASK_DETAILS_MAX, TASK_TITLE_MAX } from '../constants';
 import { useInternet } from '../hooks/useInternet';
-import { useNow } from '../hooks/useNow';
 import { teamService } from '../services/teams';
 import type { Priority, Reminder, Task, TaskInput, TaskStatus, Team, TeamMember } from '../types';
-import { atHour, formatDateTime, fromInputValue, toInputValue } from '../utils/dates';
+import { askForPopUps } from '../utils/browserPopUps';
+import { atHour, dueWhen, formatDateTime, fromInputValue, toInputValue } from '../utils/dates';
 import { reducedMotion } from '../utils/motion';
 import { useCloseRef, type CloseRef } from '../hooks/useBackCloses';
 import { useClosing } from '../hooks/useClosing';
 import { useScrollLock } from '../hooks/useScrollLock';
-import { NO_CHANGES, WindowReminders, type AddToAll, type ReminderChanges } from './Reminders';
+import { newPicker, NO_CHANGES, readPicker, toAdd, WindowReminders, type AddToAll, type ReminderChanges } from './Reminders';
 import { StagedFiles } from './TaskFiles';
 
 /** Team mode (the owner): the task goes to someone in one of your teams. */
@@ -39,7 +39,7 @@ export interface GiveChoice {
   files?: File[];
 }
 
-/** Personal mode: the task's reminders (the "Reminders" part, saved with the task). */
+/** Personal mode: the task's reminders (the "Remind me" part, saved with the task). */
 export interface WindowReminderProps {
   /** As saved (none for a new task). */
   saved: Reminder[];
@@ -111,7 +111,7 @@ function CharactersLeft({ length, max, near }: { length: number; max: number; ne
 
 type Quick = 'today' | 'tomorrow' | 'week';
 
-/** The quick date buttons under the dates. Each one starts right now. */
+/** The quick date buttons. Each one starts right now. */
 const QUICK: { key: Quick; label: string; hint: string }[] = [
   { key: 'today', label: 'Today', hint: 'Start now, due at 12 midnight tonight' },
   { key: 'tomorrow', label: 'Tomorrow', hint: 'Start now, due tomorrow at 9 AM' },
@@ -132,6 +132,78 @@ function quickRange(option: Quick): { start: string; due: string } {
   return { start: toInputValue(now.toISOString()), due: toInputValue(due.toISOString()) };
 }
 
+/** The dates in a sentence: "Due tomorrow, 9:00 AM", and then ", starts now". */
+function datesText(start: string, due: string): { says: string; then: string } {
+  const from = fromInputValue(start);
+  const to = fromInputValue(due);
+  const starts = from && Math.abs(Date.parse(from) - Date.now()) < 90_000 ? 'starts now' : from ? `starts ${dueWhen(from)}` : '';
+  if (to) return { says: `Due ${dueWhen(to)}`, then: starts && `, ${starts}` };
+  return { says: starts.replace(/^s/, 'S'), then: ', with no due date' };
+}
+
+/** A text box that's as tall as its text. (Browsers that don't know `field-sizing` get it from here.) */
+function GrowingText({ ref, value, ...props }: ComponentProps<'textarea'> & { ref?: React.Ref<HTMLTextAreaElement> }) {
+  const own = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    const el = own.current;
+    if (!el || CSS.supports('field-sizing', 'content')) return;
+    el.style.height = 'auto';
+    el.style.height = `${el.scrollHeight}px`;
+  }, [value]);
+  return (
+    <textarea
+      rows={1}
+      value={value}
+      {...props}
+      ref={(el) => {
+        own.current = el;
+        if (typeof ref === 'function') ref(el);
+        else if (ref) ref.current = el;
+      }}
+    />
+  );
+}
+
+interface RowProps {
+  look: 'who' | 'status' | 'when' | 'remind' | 'files';
+  icon: ReactNode;
+  /** Without one: what's in it has its own. */
+  title?: ReactNode;
+  /** In grey after the title: "no date yet". */
+  note?: string;
+  /** Something's missing here: it stands out. */
+  ask?: boolean;
+  children: ReactNode;
+}
+
+/** A part of the window under the card: its sign in colour, its name, and what you set there. */
+function Row({ look, icon, title, note, ask, children }: RowProps) {
+  const id = `task-row-${look}`;
+  return (
+    <section className={`task-row look-${look} ${ask ? 'ask' : ''}`} aria-labelledby={title ? id : undefined}>
+      <span className="task-row-sign" aria-hidden="true">{icon}</span>
+      {title && (
+        <h3 id={id}>
+          {title}
+          {note && <em> {note}</em>}
+        </h3>
+      )}
+      <div className="task-row-body">{children}</div>
+    </section>
+  );
+}
+
+/** What keeps the task from being saved, found when you press the button: it's said, and goes once it's put right. */
+interface Problem {
+  at: 'title' | 'who' | 'when' | 'remind' | 'more';
+  text: string;
+}
+
+/**
+ * A task's window: a new one, or editing one (yours, or one you give in a team). On top is a card in the colour of its
+ * priority, where you type its name and details; under it what else there is to set (the look was picked by the user
+ * 1 Jan 2027: "Colour card").
+ */
 export default function TaskModal({ task, giveTo, reminders, onClose, onSave, onDelete, files, closeRef }: Props) {
   useScrollLock(); // the page behind the window doesn't scroll
   // It fades and slides down as it closes, then `onClose` takes it away.
@@ -142,19 +214,21 @@ export default function TaskModal({ task, giveTo, reminders, onClose, onSave, on
   const [priority, setPriority] = useState<Priority>(task?.priority ?? 'medium');
   const [start, setStart] = useState(toInputValue(task?.startDate ?? null));
   const [due, setDue] = useState(toInputValue(task?.dueDate ?? null));
+  // The date boxes ("Pick dates"): open on a task that has dates. The quick button that set them stays lit meanwhile.
+  const [picking, setPicking] = useState(Boolean(start || due));
+  const [quick, setQuick] = useState<{ key: Quick; start: string; due: string } | null>(null);
   const [error, setError] = useState('');
-  const [titleError, setTitleError] = useState(false);
+  const [told, setTold] = useState<Problem['at'] | null>(null);
   const [saving, setSaving] = useState(false);
   // No internet: your own task is saved on this device and sent later (services/waiting.ts). Giving one in a team needs
   // internet: then Save and Delete wait for it, and what you typed stays.
   const offline = !useInternet();
   const locked = offline && Boolean(giveTo);
-  const titleRef = useRef<HTMLInputElement>(null);
-  const now = useNow();
+  const formRef = useRef<HTMLFormElement>(null);
+  const titleRef = useRef<HTMLTextAreaElement>(null);
   // Team mode: which team, and who does it.
   const [teamId, setTeamId] = useState(giveTo?.teamId ?? null);
   const [assigneeId, setAssigneeId] = useState(giveTo?.assigneeId ?? '');
-  const [assigneeError, setAssigneeError] = useState(false);
   const { members, error: membersError } = useMembersOf(giveTo ? teamId : null);
   // Someone who left the team still shows as the one doing it, until the owner picks someone else.
   const leftName = giveTo?.assigneeId && members && !members.some((m) => m.userId === giveTo.assigneeId)
@@ -176,12 +250,13 @@ export default function TaskModal({ task, giveTo, reminders, onClose, onSave, on
   ].filter(Boolean).join(' · ');
   // A new team task: files to upload once it's given.
   const [staged, setStaged] = useState<File[]>([]);
-  // Reminders added and removed here: saved with the task.
+  // Reminders added and removed here, and the one in the boxes: saved with the task.
   const [reminderChanges, setReminderChanges] = useState<ReminderChanges>(NO_CHANGES);
+  const [picker, setPicker] = useState(newPicker);
 
   // Something typed or picked that isn't saved yet: closing the window asks first (Esc, a tap outside it, ✕, Cancel,
   // Back), so it isn't lost by accident (asked by the user 24 Dec 2026). Saving doesn't ask.
-  const typed = { title, description, status, priority, start, due, teamId, assigneeId, staged, reminderChanges };
+  const typed = { title, description, status, priority, start, due, picking, teamId, assigneeId, staged, reminderChanges, picker };
   const [opened] = useState(typed);
   const changed =
     title !== opened.title ||
@@ -194,6 +269,7 @@ export default function TaskModal({ task, giveTo, reminders, onClose, onSave, on
     assigneeId !== opened.assigneeId ||
     shareChat ||
     staged.length > 0 ||
+    picker.kind !== null ||
     reminderChanges.add.length > 0 ||
     reminderChanges.remove.length > 0;
   function requestClose(): boolean {
@@ -224,13 +300,14 @@ export default function TaskModal({ task, giveTo, reminders, onClose, onSave, on
     setPriority(next.priority);
     setStart(next.start);
     setDue(next.due);
+    setPicking(next.picking);
     setTeamId(next.teamId);
     setAssigneeId(next.assigneeId);
     setStaged(next.staged);
     setReminderChanges(next.reminderChanges);
+    setPicker(next.picker);
     setFilled((n) => n + 1);
-    setTitleError(false);
-    setAssigneeError(false);
+    setTold(null);
     setError('');
     bodyRef.current?.scrollTo({ top: 0, behavior: reducedMotion() ? 'auto' : 'smooth' }); // (so you see it's empty)
   }
@@ -248,8 +325,6 @@ export default function TaskModal({ task, giveTo, reminders, onClose, onSave, on
     : task?.status === 'done'
       ? STATUSES
       : STATUSES.filter((s) => s !== 'done');
-  // A task someone has just been given always starts at To do, so a new team task has no Status field.
-  const showStatus = !(giveTo && !task);
 
   const requestCloseRef = useRef(requestClose);
   useEffect(() => {
@@ -260,38 +335,57 @@ export default function TaskModal({ task, giveTo, reminders, onClose, onSave, on
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
+  // The keyboard starts in the name. A task you open on a phone is there to be looked at first: its keyboard would cover
+  // half of it, so there it comes once you touch the name.
+  useEffect(() => {
+    if (task && window.matchMedia('(hover: none)').matches) return formRef.current?.focus({ preventScroll: true });
+    const el = titleRef.current!;
+    el.focus({ preventScroll: true });
+    el.setSelectionRange(el.value.length, el.value.length);
+  }, []); // (once, as it opens)
+
+  const dates = { start: fromInputValue(start), due: fromInputValue(due) };
+  /** What keeps it from being saved just now (the first thing, from top to bottom), and the reminders that go with it. */
+  function check(): { problem: Problem | null; changes: ReminderChanges } {
+    // (Offline the reminders' part is away. One picked before that still counts: the page says it wasn't saved.)
+    const picked = !giveTo && !reminders?.missing && picker.kind ? readPicker(picker, dates.due, dates.start, Date.now()) : null;
+    const changes = { ...reminderChanges, add: toAdd(reminderChanges, picked?.when ?? null) };
+    const problem = (at: Problem['at'], text: string) => ({ problem: { at, text }, changes });
+    if (!title.trim()) return problem('title', 'Type a name for your task here.');
+    if (giveTo && !assigneeId) return problem('who', 'Pick who should do this task.');
+    if (dates.start && dates.due && dates.due < dates.start) return problem('when', 'The due date can’t be before the start date.');
+    if (reminders && picked && !picked.when) return problem('remind', `The reminder isn’t ready. ${picked.problem}`);
+    if (reminders && changes.add.some((w) => 'at' in w && Date.parse(w.at) <= Date.now())) {
+      return problem('remind', 'A new reminder’s time has passed: remove it, or pick another time.');
+    }
+    // Only a name doesn't say when or what (asked for by the user, 1 Jan 2027). In a team, someone is picked at least.
+    if (!task && !giveTo && !description.trim() && !dates.start && !dates.due && !changes.add.length) {
+      return problem('more', `A name alone isn’t enough. Add a date${reminders ? ', a reminder' : ''} or some details.`);
+    }
+    return { problem: null, changes };
+  }
+  const now = check().problem;
+  const problem = now?.at === told ? now : null; // (what you were told, until it's put right)
 
   async function submit() {
-    if (closing || locked) return; // Enter pressed while it closes
+    if (closing || saving || locked) return; // Enter pressed while it closes
     setError('');
-    if (!title.trim()) {
-      setTitleError(true);
-      titleRef.current?.focus();
+    const { problem: first, changes } = check();
+    setTold(first?.at ?? null);
+    if (first) {
+      const look = first.at === 'more' ? 'when' : first.at;
+      const el = look === 'title' ? titleRef.current : formRef.current?.querySelector<HTMLElement>(`.look-${look} :is(button, select, input)`);
+      el?.focus({ preventScroll: true });
+      el?.scrollIntoView({ block: 'nearest', behavior: reducedMotion() ? 'auto' : 'smooth' });
       return;
     }
-    if (giveTo && !assigneeId) {
-      setAssigneeError(true);
-      return;
-    }
-    if (start && due && new Date(due) < new Date(start)) {
-      return setError('The due date can’t be before the start date.');
-    }
-    if (reminderChanges.add.some((w) => 'at' in w && Date.parse(w.at) <= Date.now())) {
-      return setError('A new reminder’s time has passed: remove it, or pick another time.');
-    }
+    if (changes.add.length) void askForPopUps(); // the first time: may the browser show reminders while you're in another tab?
     setSaving(true);
     try {
       await onSave(
-        {
-          title: title.trim(),
-          description: description.trim(),
-          status,
-          priority,
-          startDate: fromInputValue(start),
-          dueDate: fromInputValue(due),
-        },
+        { title: title.trim(), description: description.trim(), status, priority, startDate: dates.start, dueDate: dates.due },
         giveTo && teamId ? { teamId, assigneeId, shareChat: offerShare && shareChat, files: task ? undefined : staged } : undefined,
-        giveTo ? undefined : reminderChanges,
+        giveTo ? undefined : changes,
       );
       close();
     } catch (err) {
@@ -300,80 +394,121 @@ export default function TaskModal({ task, giveTo, reminders, onClose, onSave, on
     }
   }
 
+  const when = datesText(start, due);
+  const setDates = (from: string, to: string) => {
+    setStart(from);
+    setDue(to);
+  };
+
   return (
-    <div className={`modal-overlay ${closing ? 'closing' : ''}`} onMouseDown={(e) => e.target === e.currentTarget && requestClose()}>
+    <div className={`modal-overlay task-overlay ${closing ? 'closing' : ''}`} onMouseDown={(e) => e.target === e.currentTarget && requestClose()}>
       <form
-        className="modal"
+        ref={formRef}
+        className="modal task-form"
         role="dialog"
         aria-modal="true"
         aria-labelledby="task-modal-title"
+        tabIndex={-1}
         onSubmit={(e) => {
           e.preventDefault();
           void submit();
         }}
       >
-        <header className="modal-header">
-          {task ? (
-            <h2 id="task-modal-title">Edit task</h2>
-          ) : (
-            <h2 id="task-modal-title" className="modal-clock" aria-label="New task">
-              <Clock size={17} />
-              <span>{now.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'short' })}</span>
-              <span className="modal-clock-time">
-                {now.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}
-              </span>
-            </h2>
-          )}
-          <button type="button" className="icon-btn" onClick={requestClose} aria-label="Close">
-            <X size={18} />
-          </button>
-        </header>
-
         <div className="modal-body" ref={bodyRef}>
-          {giveTo && (
-            <div className="field-grid give-to">
-              {/* Only a new task can go to another team; one you already gave stays in its team. */}
-              {!task && giveTo.teams.length > 1 && (
-                <label className="field">
-                  <span className="label">Team</span>
+          <header className={`task-card big-${priority}`}>
+            <div className="task-card-top">
+              <h2 id="task-modal-title">{task ? 'Edit task' : giveTo ? 'Give a task' : 'New task'}</h2>
+              {!task && (changed || cleared) && (
+                <button
+                  type="button"
+                  className="task-card-pill clear-all"
+                  title={changed ? 'Empty this whole window' : 'Bring back what you cleared'}
+                  onClick={clearOrUndo}
+                  disabled={saving}
+                >
+                  {changed ? 'Clear all' : <><Undo2 size={14} strokeWidth={2.4} /> Undo</>}
+                </button>
+              )}
+              {!task && <span className="sr-only" role="status">{cleared && !changed ? 'Everything is cleared.' : ''}</span>}
+              <button type="button" className="task-card-x" onClick={requestClose} aria-label="Close">
+                <X size={18} />
+              </button>
+            </div>
+            <GrowingText
+              ref={titleRef}
+              className={`title-input ${title.length > 110 ? 'longer' : title.length > 45 ? 'long' : ''}`}
+              placeholder="What needs to be done?"
+              aria-label="Name"
+              value={title}
+              // One line of text, however long: it only wraps. Enter adds the task.
+              onChange={(e) => setTitle(e.target.value.replace(/\s*\n\s*/g, ' '))}
+              onKeyDown={(e) => {
+                if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
+                e.preventDefault();
+                void submit();
+              }}
+              enterKeyHint="done"
+              aria-invalid={problem?.at === 'title'}
+              maxLength={TASK_TITLE_MAX}
+            />
+            {problem?.at === 'title' && <span className="task-card-error" role="alert">{problem.text}</span>}
+            <CharactersLeft length={title.length} max={TASK_TITLE_MAX} near={50} />
+            <GrowingText
+              className="details-input"
+              placeholder="Details, links or steps (optional)"
+              aria-label="Details"
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              maxLength={TASK_DETAILS_MAX}
+            />
+            <CharactersLeft length={description.length} max={TASK_DETAILS_MAX} near={500} />
+            <div className="task-card-prio" role="group" aria-label="Priority">
+              {PRIORITIES.map((p) => (
+                <button type="button" key={p} className={`task-card-pill ${priority === p ? 'on' : ''}`} aria-pressed={priority === p} onClick={() => setPriority(p)}>
+                  {priority === p && <Check size={14} strokeWidth={3} aria-hidden="true" />}
+                  {PRIORITY_LABELS[p]}
+                </button>
+              ))}
+            </div>
+          </header>
+
+          <div className="task-rows">
+            {giveTo && (
+              <Row look="who" icon={<UserRound size={19} />} title={<>Give to <span className="required">*</span></>} ask={problem?.at === 'who'}>
+                <div className="give-to">
+                  {/* Only a new task can go to another team; one you already gave stays in its team. */}
+                  {!task && giveTo.teams.length > 1 && (
+                    <select
+                      className="select"
+                      aria-label="Team"
+                      value={teamId ?? ''}
+                      onChange={(e) => {
+                        setTeamId(e.target.value);
+                        setAssigneeId('');
+                      }}
+                    >
+                      {giveTo.teams.map((t) => (
+                        <option key={t.id} value={t.id}>{t.name}</option>
+                      ))}
+                    </select>
+                  )}
                   <select
-                    className="select"
-                    value={teamId ?? ''}
-                    onChange={(e) => {
-                      setTeamId(e.target.value);
-                      setAssigneeId('');
-                    }}
+                    className={`select ${problem?.at === 'who' ? 'invalid' : ''}`}
+                    aria-label="Give to"
+                    value={assigneeId}
+                    onChange={(e) => setAssigneeId(e.target.value)}
+                    disabled={!members || members.length === 0}
+                    aria-invalid={problem?.at === 'who'}
                   >
-                    {giveTo.teams.map((t) => (
-                      <option key={t.id} value={t.id}>{t.name}</option>
+                    <option value="" disabled>
+                      {!members ? 'Loading…' : members.length === 0 ? 'Nobody in this team yet' : 'Choose a person'}
+                    </option>
+                    {leftName && <option value={giveTo.assigneeId!} disabled>{leftName}</option>}
+                    {members?.map((m) => (
+                      <option key={m.userId} value={m.userId}>{m.name}</option>
                     ))}
                   </select>
-                </label>
-              )}
-              <label className="field">
-                <span className="label">
-                  Give to <span className="required">*</span>
-                </span>
-                <select
-                  className={`select ${assigneeError ? 'invalid' : ''}`}
-                  value={assigneeId}
-                  onChange={(e) => {
-                    setAssigneeId(e.target.value);
-                    setAssigneeError(false);
-                  }}
-                  disabled={!members || members.length === 0}
-                  aria-invalid={assigneeError}
-                  autoFocus={!task}
-                >
-                  <option value="" disabled>
-                    {!members ? 'Loading…' : members.length === 0 ? 'Nobody in this team yet' : 'Choose a person'}
-                  </option>
-                  {leftName && <option value={giveTo.assigneeId!} disabled>{leftName}</option>}
-                  {members?.map((m) => (
-                    <option key={m.userId} value={m.userId}>{m.name}</option>
-                  ))}
-                </select>
-                {assigneeError && <span className="field-error">Pick who should do this task.</span>}
+                </div>
                 {membersError && <span className="field-error">{membersError}</span>}
                 {members?.length === 0 && !membersError && (
                   <span className="field-hint">Invite people first: the invite link is on the team’s page.</span>
@@ -381,179 +516,153 @@ export default function TaskModal({ task, giveTo, reminders, onClose, onSave, on
                 {leftName && assigneeId === giveTo.assigneeId && (
                   <span className="field-hint">They left the team, so they can’t see it. Pick someone else to give it to.</span>
                 )}
-              </label>
-            </div>
-          )}
-          {offerShare && (
-            <div className="share-chat">
-              <label className="switch">
-                <input type="checkbox" role="switch" checked={shareChat} onChange={(e) => setShareChat(e.target.checked)} />
-                <span className="switch-track" aria-hidden="true" />
-                <span>
-                  Let {newPerson} see the chat and files so far ({shareWhat})
-                </span>
-              </label>
-              <span className="field-hint">
-                {shareChat
-                  ? `${newPerson} will see what you and ${oldPerson} wrote and the files ${oldPerson} added, and carries on from there.`
-                  : `${newPerson} starts with an empty chat and only your files. Nothing is deleted: your chat with ${oldPerson} and their files come back if you give the task back.`}
-              </span>
-            </div>
-          )}
+                {offerShare && (
+                  <div className="share-chat">
+                    <label className="switch">
+                      <input type="checkbox" role="switch" checked={shareChat} onChange={(e) => setShareChat(e.target.checked)} />
+                      <span className="switch-track" aria-hidden="true" />
+                      <span>
+                        Let {newPerson} see the chat and files so far ({shareWhat})
+                      </span>
+                    </label>
+                    <span className="field-hint">
+                      {shareChat
+                        ? `${newPerson} will see what you and ${oldPerson} wrote and the files ${oldPerson} added, and carries on from there.`
+                        : `${newPerson} starts with an empty chat and only your files. Nothing is deleted: your chat with ${oldPerson} and their files come back if you give the task back.`}
+                    </span>
+                  </div>
+                )}
+              </Row>
+            )}
 
-          <label className="field">
-            <span className="label">
-              Title <span className="required">*</span>
-            </span>
-            <input
-              ref={titleRef}
-              className={`input title-input ${titleError ? 'invalid' : ''}`}
-              placeholder="What needs to be done?"
-              value={title}
-              onChange={(e) => {
-                setTitle(e.target.value);
-                if (titleError) setTitleError(false);
-              }}
-              aria-invalid={titleError}
-              autoFocus={!giveTo || Boolean(task)}
-              maxLength={TASK_TITLE_MAX}
-            />
-            {titleError && <span className="field-error">Please type a title for your task here.</span>}
-            <CharactersLeft length={title.length} max={TASK_TITLE_MAX} near={50} />
-          </label>
-          <label className="field">
-            <span className="label">
-              Details <span className="optional">(optional)</span>
-            </span>
-            <textarea
-              className="input"
-              placeholder="Any notes, links or steps"
-              rows={3}
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              maxLength={TASK_DETAILS_MAX}
-            />
-            <CharactersLeft length={description.length} max={TASK_DETAILS_MAX} near={500} />
-          </label>
-
-          {/* Team tasks: the task's files (editing), or files to send with it (giving a new one). */}
-          {files}
-          {giveTo && !task && <StagedFiles key={filled} files={staged} onChange={setStaged} />}
-
-          <div className="field-grid">
-            {showStatus && (
-              <div className="field">
-                <span className="label">Status</span>
+            {/* A new task starts at To do (your own: changed at the bottom; one you give: always). */}
+            {task && (
+              <Row look="status" icon={<ListChecks size={19} />} title="Status">
                 <div className="segmented">
                   {statusOptions.map((s) => (
-                    <button
-                      type="button"
-                      key={s}
-                      className={status === s ? `active status-${s}` : ''}
-                      aria-pressed={status === s}
-                      onClick={() => setStatus(s)}
-                    >
+                    <button type="button" key={s} className={status === s ? `active status-${s}` : ''} aria-pressed={status === s} onClick={() => setStatus(s)}>
                       {STATUS_LABELS[s]}
                     </button>
                   ))}
                 </div>
-              </div>
+              </Row>
             )}
 
-            {/* With no Status field (a new team task), Priority takes the whole row, so the two dates sit side by side. */}
-            <div className={`field ${showStatus ? '' : 'field-wide'}`}>
-              <span className="label">Priority</span>
-              <div className="segmented">
-                {PRIORITIES.map((p) => (
+            <Row
+              look="when"
+              icon={<CalendarDays size={19} />}
+              title="When"
+              note={start || due ? undefined : 'no date yet'}
+              ask={problem?.at === 'when' || problem?.at === 'more'}
+            >
+              <div className="chips">
+                {QUICK.map((q) => {
+                  const on = quick?.key === q.key && quick.start === start && quick.due === due;
+                  return (
+                    <button
+                      key={q.key}
+                      type="button"
+                      className={`chip ${on ? 'on' : ''}`}
+                      aria-pressed={on}
+                      title={q.hint}
+                      onClick={() => {
+                        const range = quickRange(q.key);
+                        setDates(range.start, range.due);
+                        setQuick({ key: q.key, ...range });
+                      }}
+                    >
+                      {q.label}
+                    </button>
+                  );
+                })}
+                <button type="button" className={`chip ${picking ? 'open' : ''}`} aria-expanded={picking} onClick={() => setPicking(!picking)}>
+                  Pick dates
+                </button>
+              </div>
+              {picking && (
+                <div className="unfold">
+                  <div>
+                    <div className="field-grid">
+                      <label className="field">
+                        <span className="label">Starts</span>
+                        <input type="datetime-local" className="input" value={start} onChange={(e) => setStart(e.target.value)} />
+                      </label>
+                      <label className="field">
+                        <span className="label">Due</span>
+                        <input type="datetime-local" className="input" value={due} onChange={(e) => setDue(e.target.value)} />
+                      </label>
+                    </div>
+                  </div>
+                </div>
+              )}
+              {(start || due) && (
+                <div className="picked-row">
+                  <p className="reminder-goes"><b>{when.says}</b>{when.then}</p>
+                  {/* Only the dates go: what you typed stays (asked by the user 24 Dec 2026). */}
                   <button
                     type="button"
-                    key={p}
-                    className={priority === p ? `active priority-${p}` : ''}
-                    aria-pressed={priority === p}
-                    onClick={() => setPriority(p)}
+                    className="icon-btn picked-x"
+                    onClick={() => {
+                      setDates('', '');
+                      formRef.current?.querySelector<HTMLElement>('.look-when .chip')?.focus();
+                    }}
+                    title="No date"
+                    aria-label="No date: take the start and due dates off"
                   >
-                    {PRIORITY_LABELS[p]}
+                    <X size={15} />
                   </button>
-                ))}
-              </div>
-            </div>
+                </div>
+              )}
+            </Row>
 
-            <label className="field">
-              <span className="label">Start date <span className="optional">(optional)</span></span>
-              <input type="datetime-local" className="input" value={start} onChange={(e) => setStart(e.target.value)} />
-            </label>
+            {reminders && (
+              <Row look="remind" icon={<AlarmClock size={19} />} title="Remind me" ask={problem?.at === 'remind' || problem?.at === 'more'}>
+                <WindowReminders
+                  key={filled}
+                  saved={reminders.saved}
+                  missing={reminders.missing}
+                  due={dates.due}
+                  start={dates.start}
+                  isNew={!task}
+                  changes={reminderChanges}
+                  onChange={setReminderChanges}
+                  picker={picker}
+                  onPicker={setPicker}
+                  onAddToAll={reminders.onAddToAll}
+                />
+              </Row>
+            )}
 
-            <label className="field">
-              <span className="label">Due date <span className="optional">(optional)</span></span>
-              <input type="datetime-local" className="input" value={due} onChange={(e) => setDue(e.target.value)} />
-            </label>
+            {/* Team tasks: the task's files (editing), or files to send with it (giving a new one). */}
+            {giveTo && (
+              <Row look="files" icon={<Paperclip size={19} />}>
+                {files ?? <StagedFiles key={filled} files={staged} onChange={setStaged} />}
+              </Row>
+            )}
 
-            <div className="chips">
-              {QUICK.map((q) => (
-                <button
-                  key={q.key}
-                  type="button"
-                  className="chip"
-                  title={q.hint}
-                  onClick={() => {
-                    const range = quickRange(q.key);
-                    setStart(range.start);
-                    setDue(range.due);
-                  }}
-                >
-                  {q.label}
-                </button>
-              ))}
-              {/* Only the dates go: what you typed stays (asked by the user 24 Dec 2026). It was a red "Clear" until 28 Dec
-                  2026, which looked as if it emptied the whole window: that's "Clear all", at the bottom. */}
-              <button
-                type="button"
-                className="chip"
-                title="Take the start and due dates off"
-                onClick={() => {
-                  setStart('');
-                  setDue('');
-                }}
-                disabled={!start && !due}
-              >
-                No date
-              </button>
-            </div>
+            {task && (
+              <dl className="timeline-info">
+                <div><dt>Added</dt><dd>{formatDateTime(task.createdAt)}</dd></div>
+                <div><dt>Last updated</dt><dd>{formatDateTime(task.updatedAt)}</dd></div>
+                {task.completedAt && <div><dt>Completed</dt><dd>{formatDateTime(task.completedAt)}</dd></div>}
+              </dl>
+            )}
+
+            {offline && (
+              <p className="offline-note" role="status">
+                <WifiOff size={16} aria-hidden="true" />
+                {!locked
+                  ? 'You’re offline. This is saved on this device, and sent once the internet is back. Reminders need internet.'
+                  : !task || changed
+                    ? 'You’re offline. Keep this window open: you can save it once the internet is back.'
+                    : 'You’re offline. You can look at this task, and change it once the internet is back.'}
+              </p>
+            )}
           </div>
-
-          {reminders && (
-            <WindowReminders
-              key={filled}
-              saved={reminders.saved}
-              missing={reminders.missing}
-              due={fromInputValue(due)}
-              isNew={!task}
-              changes={reminderChanges}
-              onChange={setReminderChanges}
-              onAddToAll={reminders.onAddToAll}
-            />
-          )}
-
-          {task && (
-            <dl className="timeline-info">
-              <div><dt>Added</dt><dd>{formatDateTime(task.createdAt)}</dd></div>
-              <div><dt>Last updated</dt><dd>{formatDateTime(task.updatedAt)}</dd></div>
-              {task.completedAt && <div><dt>Completed</dt><dd>{formatDateTime(task.completedAt)}</dd></div>}
-            </dl>
-          )}
-
-          {error && !locked && <p className="form-error">{error}</p>}
-          {offline && (
-            <p className="offline-note" role="status">
-              <WifiOff size={16} aria-hidden="true" />
-              {!locked
-                ? 'You’re offline. This is saved on this device, and sent once the internet is back. Reminders need internet.'
-                : !task || changed
-                  ? 'You’re offline. Keep this window open: you can save it once the internet is back.'
-                  : 'You’re offline. You can look at this task, and change it once the internet is back.'}
-            </p>
-          )}
         </div>
+
+        {/* Over the buttons, so you see it wherever you are in the window. */}
+        {((problem && problem.at !== 'title') || (error && !locked)) && <p className="form-error task-form-error" role="alert">{problem?.text ?? error}</p>}
 
         <footer className="modal-footer">
           {task && onDelete && (
@@ -561,18 +670,19 @@ export default function TaskModal({ task, giveTo, reminders, onClose, onSave, on
               Delete
             </button>
           )}
-          {!task && (changed || cleared) && (
-            <button
-              type="button"
-              className={`btn clear-all ${changed ? 'btn-danger-ghost' : 'btn-ghost'}`}
-              title={changed ? 'Empty this whole window' : 'Bring back what you cleared'}
-              onClick={clearOrUndo}
-              disabled={saving}
-            >
-              {changed ? 'Clear all' : <><Undo2 size={16} /> Undo</>}
-            </button>
+          {!task && !giveTo && (
+            <label className="task-status">
+              {status === 'todo' ? <Circle size={15} aria-hidden="true" /> : <CircleDashed size={15} aria-hidden="true" />}
+              <span aria-hidden="true">{STATUS_LABELS[status]}</span>
+              <ChevronDown size={14} aria-hidden="true" />
+              {/* (It lies over that, unseen: in small letters iPhones would zoom in on it.) */}
+              <select value={status} onChange={(e) => setStatus(e.target.value as TaskStatus)} aria-label="Status">
+                {statusOptions.map((s) => (
+                  <option key={s} value={s}>{STATUS_LABELS[s]}</option>
+                ))}
+              </select>
+            </label>
           )}
-          {!task && <span className="sr-only" role="status">{cleared && !changed ? 'Everything is cleared.' : ''}</span>}
           <div className="spacer" />
           <button type="button" className="btn btn-ghost" onClick={requestClose}>
             Cancel

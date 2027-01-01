@@ -1,6 +1,7 @@
 // Reminders (Personal mode): the words and times shown for them. The database keeps them (services/reminders.ts).
-import type { AppNotification, Reminder, ReminderWhen } from '../types';
-import { dueWhen, formatDateTime } from './dates';
+import type { AppNotification, Daily, Reminder, ReminderWhen } from '../types';
+import { clockTime, dueWhen, formatDateTime } from './dates';
+import { clockAhead, dayOfWeek, DAY_MS, fromClock } from './zones';
 
 /** A task can have this many (the database says so too). */
 export const REMINDERS_MAX = 10;
@@ -43,6 +44,40 @@ export function spanText(minutes: number): string {
   return parts.filter(Boolean).join(' ') || '0 min';
 }
 
+/** The days of a daily reminder: 1 Monday … 7 Sunday. */
+export const WEEK = [
+  { day: 1, short: 'Mon', name: 'Monday' },
+  { day: 2, short: 'Tue', name: 'Tuesday' },
+  { day: 3, short: 'Wed', name: 'Wednesday' },
+  { day: 4, short: 'Thu', name: 'Thursday' },
+  { day: 5, short: 'Fri', name: 'Friday' },
+  { day: 6, short: 'Sat', name: 'Saturday' },
+  { day: 7, short: 'Sun', name: 'Sunday' },
+] as const;
+export const EVERY_DAY: number[] = WEEK.map((w) => w.day);
+
+/** "Every day", "Every Monday", "Monday to Friday", "Mon, Wed and Fri". */
+export function daysText(days: number[]): string {
+  const on = WEEK.filter((w) => days.includes(w.day));
+  if (on.length === 7) return 'Every day';
+  if (on.length === 1) return `Every ${on[0].name}`;
+  if (on.length > 2 && on.at(-1)!.day - on[0].day === on.length - 1) return `${on[0].name} to ${on.at(-1)!.name}`;
+  return `${on.slice(0, -1).map((w) => w.short).join(', ')} and ${on.at(-1)?.short ?? ''}`;
+}
+
+/** "8:00 AM" for "08:00". */
+export function clockText(clock: string): string {
+  const [h, m] = clock.split(':').map(Number);
+  return new Date(2000, 0, 1, h, m).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+}
+
+/** "Every day at 8:00 AM". Set where the clock shows another time than here (on a journey, say): "…, Kolkata time". */
+export function dailyText(d: Daily): string {
+  const now = Date.now();
+  const away = clockAhead(now, d.zone) !== -new Date(now).getTimezoneOffset() * 60_000;
+  return `${daysText(d.days)} at ${clockText(d.clock)}${away ? `, ${d.zone.split('/').pop()!.replaceAll('_', ' ')} time` : ''}`;
+}
+
 /** How often: "Every 30 min", "Every hour", "Every 3 hours". */
 export function everyText(minutes: number): string {
   if (minutes === 60) return 'Every hour';
@@ -50,8 +85,13 @@ export function everyText(minutes: number): string {
   return `Every ${spanText(minutes)}`;
 }
 
-/** A reminder in a few words: "Today, 9:00 pm", "1 hour before it’s due", "When it’s due", "Every hour". */
-export function reminderText(r: Pick<Reminder, 'at' | 'beforeDue'> & { every?: number | null }): string {
+/** How often a reminder that went off comes back, in a sentence: "every hour", "every day", "Monday to Friday". */
+export const repeatText = (n: Pick<AppNotification, 'repeatEvery' | 'repeatDays'>): string | null =>
+  n.repeatDays ? daysText(n.repeatDays).replace(/^Every/, 'every') : n.repeatEvery ? everyText(n.repeatEvery).toLowerCase() : null;
+
+/** A reminder in a few words: "Today, 9:00 pm", "1 hour before it’s due", "When it’s due", "Every hour", "Every day at 8:00 AM". */
+export function reminderText(r: Pick<Reminder, 'at' | 'beforeDue'> & Partial<Pick<Reminder, 'every' | 'daily'>>): string {
+  if (r.daily) return dailyText(r.daily);
   if (r.every) return everyText(r.every);
   if (r.at) return formatDateTime(r.at);
   if (!r.beforeDue) return 'When it’s due';
@@ -62,16 +102,18 @@ export function reminderText(r: Pick<Reminder, 'at' | 'beforeDue'> & { every?: n
 export const whenText = (when: ReminderWhen) =>
   'every' in when
     ? everyText(when.every)
+    : 'daily' in when
+    ? dailyText(when.daily)
     : 'at' in when
       ? formatDateTime(when.at)
       : reminderText({ at: null, beforeDue: when.beforeDue });
 
-/** When it goes off (first), for a task due at `due` (ISO or null): null when it can't (no due date yet; a repeating
- * one that would start after it's due). */
-export function firesAt(when: ReminderWhen, due: string | null, now = Date.now()): string | null {
-  if ('every' in when) {
-    const first = now + when.every * 60_000;
-    return due && first > Date.parse(due) ? null : new Date(first).toISOString();
+/** When it goes off (first), for a task that's due at `due` and starts at `start` (ISO or null): null when it can't (no
+ * due date yet; a repeating one that would start after it's due). */
+export function firesAt(when: ReminderWhen, due: string | null, now = Date.now(), start: string | null = null): string | null {
+  if ('every' in when || 'daily' in when) {
+    const first = 'daily' in when ? dailyNext(when.daily, now, start) : now + when.every * 60_000;
+    return first === null || (due && first > Date.parse(due)) ? null : new Date(first).toISOString();
   }
   if ('at' in when) return when.at;
   if (!due) return null;
@@ -79,15 +121,37 @@ export function firesAt(when: ReminderWhen, due: string | null, now = Date.now()
 }
 
 /**
+ * When a daily reminder goes off next after `after` (ms), not before the day `from` is on (when its task starts). By
+ * the clock in its time zone, like reminder_day_time() in supabase/schema.sql: change both together.
+ */
+export function dailyNext(d: Daily, after: number, from: string | null): number | null {
+  const dayAt = (t: number) => Math.floor((t + clockAhead(t, d.zone)) / DAY_MS) * DAY_MS;
+  const [h, m] = d.clock.split(':').map(Number);
+  const first = Math.max(dayAt(after), from ? dayAt(Date.parse(from)) : -Infinity);
+  for (let day = first; day <= first + 8 * DAY_MS; day += DAY_MS) {
+    if (!d.days.includes(dayOfWeek(day))) continue;
+    const t = fromClock(day + (h * 60 + m) * 60_000, d.zone);
+    if (t > after) return t;
+  }
+  return null;
+}
+
+/** It comes again and again: every so often, or daily. */
+export const repeats = (r: Pick<Reminder, 'every' | 'daily'>): boolean => Boolean(r.every || r.daily);
+
+/**
  * When a reminder goes off next after `after` (ms), or null when it won't any more (or can't yet). A repeating one
  * goes off at its first time, then every so often, up to the task's due date.
  */
-export function nextFire(r: Pick<Reminder, 'at' | 'firesAt' | 'every' | 'until'>, after: number): number | null {
-  if (r.every && r.at) {
+export function nextFire(r: Pick<Reminder, 'at' | 'firesAt' | 'every' | 'daily' | 'from' | 'until'>, after: number): number | null {
+  if (r.at && (r.every || r.daily)) {
     const start = Date.parse(r.at);
-    const step = r.every * 60_000;
-    const t = start > after ? start : start + (Math.floor((after - start) / step) + 1) * step;
-    return r.until && t > Date.parse(r.until) ? null : t;
+    const step = (r.every ?? 0) * 60_000;
+    const told = r.firesAt ? Date.parse(r.firesAt) : 0; // (a daily one's next time as the database worked it out)
+    const t = r.daily
+      ? told > after ? told : dailyNext(r.daily, after, r.from)
+      : start > after ? start : start + (Math.floor((after - start) / step) + 1) * step;
+    return t === null || (r.until && t > Date.parse(r.until)) ? null : t;
   }
   const t = r.firesAt ? Date.parse(r.firesAt) : NaN;
   return t > after ? t : null;
@@ -113,9 +177,10 @@ export function untilText(iso: string, now: number): string | null {
   return `in ${plural(Math.round(mins / 1440), 'day')}`;
 }
 
-/** Under a reminder that went off: "Due today, 10:00 pm · in 1 hour", "Overdue: it was due today, 6:00 pm". */
-export function dueLine(due: string | null, now: number): string {
-  if (!due) return 'No due date';
+/** Under a reminder that went off: "Due today, 10:00 pm · in 1 hour", "Overdue: it was due today, 6:00 pm". With no due
+ * date: the time it was for (`at`), "Your reminder for 8:00 am". */
+export function dueLine(due: string | null, now: number, at: string | null = null): string {
+  if (!due) return at ? `Your reminder for ${clockTime(at)}` : 'No due date';
   const until = untilText(due, now);
   return until ? `Due ${dueWhen(due)} · ${until}` : `Overdue: it was due ${dueWhen(due)}`;
 }

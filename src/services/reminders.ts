@@ -24,8 +24,15 @@ function fail(error: { message: string; code?: string }, client: Client): never 
 export const REPEAT_MISSING =
   'Repeating reminders aren’t set up in the database yet. Run supabase/schema.sql again in Supabase’s SQL Editor.';
 
+/** …and daily ones later still. */
+export const DAILY_MISSING =
+  'Daily reminders aren’t set up in the database yet. Run supabase/schema.sql again in Supabase’s SQL Editor.';
+
 function failFor(when: ReminderWhen, error: { message: string; code?: string }, client: Client): never {
-  if ('every' in when && (error.code === 'PGRST202' || error.code === '42883')) throw new Error(REPEAT_MISSING);
+  if (error.code === 'PGRST202' || error.code === '42883') {
+    if ('daily' in when) throw new Error(DAILY_MISSING);
+    if ('every' in when) throw new Error(REPEAT_MISSING);
+  }
   return fail(error, client);
 }
 
@@ -39,6 +46,11 @@ interface ReminderRow {
   /** Missing until schema.sql is run again for repeating reminders. */
   repeat_every?: number | null;
   repeat_until?: string | null;
+  /** Missing until it's run again for daily ones. ("08:00:00") */
+  daily_at?: string | null;
+  daily_days?: number[] | null;
+  zone?: string | null;
+  repeat_from?: string | null;
 }
 
 // Postgres sends "2026-12-21T06:00:00.123456+00:00"; the app compares times as ISO strings, so normalise.
@@ -51,15 +63,19 @@ const fromRow = (r: ReminderRow): Reminder => ({
   beforeDue: r.before_due,
   firesAt: iso(r.fires_at),
   every: r.repeat_every ?? null,
+  daily: r.daily_at ? { clock: r.daily_at.slice(0, 5), days: r.daily_days ?? [], zone: r.zone ?? '' } : null,
+  from: iso(r.repeat_from ?? null),
   until: iso(r.repeat_until ?? null),
   createdAt: new Date(r.created_at).toISOString(),
 });
 
-/** The arguments the database takes for "when" (a repeating one only names its own, so the others work with a
- * database from before repeating reminders). */
+/** The arguments the database takes for "when" (a repeating or daily one only names its own, so the others work with a
+ * database from before those). */
 const whenArgs = (when: ReminderWhen) =>
   'every' in when
     ? { every_minutes: when.every }
+    : 'daily' in when
+    ? { at_clock: when.daily.clock, on_days: when.daily.days, in_zone: when.daily.zone }
     : 'at' in when
       ? { at_time: when.at, minutes_before: null }
       : { at_time: null, minutes_before: when.beforeDue };
@@ -94,9 +110,12 @@ function cloudReminders(client: Client) {
       if (error) fail(error, client);
       return new Date(data as string).toISOString();
     },
-    /** Stop, on a repeating reminder's box: the task's repeating reminders go. Returns how many stopped. */
-    async stopRepeating(taskId: string): Promise<number> {
-      const { data, error } = await client.rpc('stop_repeating_reminders', { task: taskId });
+    /**
+     * Stop, on a repeating reminder's box: the task's repeating reminders go. `daily`: only its daily ones, or only the
+     * others (null: all of them, which a database from before daily ones knows too). Returns how many stopped.
+     */
+    async stopRepeating(taskId: string, daily: boolean | null): Promise<number> {
+      const { data, error } = await client.rpc('stop_repeating_reminders', { task: taskId, ...(daily === null ? {} : { daily }) });
       if (error) failFor({ every: 0 }, error, client);
       return Number(data) || 0;
     },

@@ -354,8 +354,7 @@ a.btn:hover {
 }
 
 .input,
-.select,
-.title-input {
+.select {
   width: 100%;
   font: inherit;
   color: var(--text);
@@ -366,8 +365,7 @@ a.btn:hover {
   transition: border-color 0.15s, box-shadow 0.15s;
 }
 .input:focus,
-.select:focus,
-.title-input:focus {
+.select:focus {
   outline: none;
   border-color: var(--accent);
   box-shadow: 0 0 0 3px var(--accent-soft);
@@ -376,8 +374,7 @@ a.btn:hover {
 .select:hover {
   border-color: var(--border-strong);
 }
-.input::placeholder,
-.title-input::placeholder {
+.input::placeholder {
   color: var(--text-subtle);
 }
 textarea.input {
@@ -3407,7 +3404,7 @@ kbd {
 .modal-header h2 {
   font-size: 16px;
 }
-/* New-task heading: today's day and the live time. */
+/* A heading with a picture in front. */
 .modal-clock {
   display: flex;
   align-items: center;
@@ -3416,13 +3413,6 @@ kbd {
 .modal-clock svg {
   color: var(--accent);
 }
-.modal-clock-time {
-  padding: 2px 10px;
-  border-radius: 999px;
-  background: var(--accent-soft);
-  color: var(--accent-hover);
-  font-variant-numeric: tabular-nums;
-}
 .modal-body {
   display: flex;
   flex-direction: column;
@@ -3430,11 +3420,6 @@ kbd {
   padding: 16px 20px;
   overflow-y: auto;
   overscroll-behavior: contain; /* scrolling to the end of a long window doesn't carry on to the page */
-}
-.title-input {
-  font-size: 16px;
-  font-weight: 600;
-  padding: 11px 12px;
 }
 .field-grid {
   display: grid;
@@ -3543,10 +3528,423 @@ kbd {
 .spacer {
   flex: 1;
 }
-/* Three buttons ("Clear all", Cancel, Add task) on the narrowest phones: a little closer, or the last one sticks out. */
+/* Three buttons (Delete, Cancel, Save changes) on the narrowest phones: a little closer, or the last one sticks out. */
 @media (max-width: 380px) {
   .modal-footer { gap: 6px; padding-inline: 14px; }
   .modal-footer .btn { padding-inline: 12px; }
+}
+
+/* ───────── A task's window ─────────
+   The user's pick of three pictures (1 Jan 2027: "1 · Colour card"). On top is a card in the colour of the task's
+   priority, with its name and details; under it a row for each thing you can set, and the buttons stay in view. It
+   starts near the top of the screen and only grows downwards: what you're using stays where it is when a part opens. */
+@property --card-a { syntax: '<color>'; inherits: false; initial-value: transparent; }
+@property --card-b { syntax: '<color>'; inherits: false; initial-value: transparent; }
+.task-overlay {
+  --above: clamp(16px, 8dvh, 72px);
+  place-items: start center;
+  padding-top: var(--above);
+}
+.modal.task-form {
+  max-height: calc(100dvh - var(--above) - 16px);
+  border-radius: 26px;
+  overflow: hidden; /* (the card scrolls away under its round corners) */
+}
+.modal.task-form:focus {
+  outline: none;
+}
+.task-form > .modal-body {
+  gap: 0;
+  padding: 10px 10px 0;
+}
+
+.task-card {
+  --shade: rgba(255, 255, 255, 0.13);
+  --glass: rgba(0, 0, 0, 0.2); /* its buttons */
+  --glass-over: rgba(0, 0, 0, 0.34);
+  --on-ink: var(--c2); /* the words on the priority that's set */
+  --hint: color-mix(in srgb, var(--ink) 86%, transparent);
+  --card-a: var(--c1);
+  --card-b: var(--c2);
+  padding: 13px 14px 16px 18px;
+  border-radius: 19px;
+  background: radial-gradient(circle 92px at calc(100% - 34px) 12px, var(--shade) 98%, transparent),
+    radial-gradient(circle 50px at calc(100% - 142px) -12px, var(--shade) 98%, transparent), linear-gradient(145deg, var(--card-a), var(--card-b));
+  color: var(--ink);
+  transition: --card-a 0.35s ease, --card-b 0.35s ease, color 0.35s ease;
+}
+.task-card.big-medium {
+  --shade: rgba(255, 255, 255, 0.24);
+  --glass: rgba(67, 36, 0, 0.11);
+  --glass-over: rgba(67, 36, 0, 0.2);
+  --on-ink: #ffd596;
+  --hint: color-mix(in srgb, var(--ink) 80%, transparent);
+}
+.task-card-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+}
+.task-card-top h2 {
+  flex: 1;
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+}
+.task-card-x,
+.task-card-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  border-radius: 999px;
+  background: var(--glass);
+  color: inherit;
+  transition: background-color 0.15s;
+}
+.task-card-x {
+  width: 34px;
+  height: 34px;
+}
+.task-card-pill {
+  min-height: 32px;
+  padding: 5px 15px;
+  font-size: 13px;
+  font-weight: 700;
+}
+.task-card :is(.task-card-x, .task-card-pill):hover:not(.on) {
+  background: var(--glass-over);
+}
+.task-card-pill.on {
+  background: var(--ink);
+  color: var(--on-ink);
+}
+.task-card :is(.task-card-x, .task-card-pill):focus-visible {
+  outline-color: var(--ink); /* (the app's violet got lost on the card) */
+}
+.task-card :is(.title-input, .details-input) {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  overflow-wrap: anywhere;
+  resize: none;
+  field-sizing: content; /* as tall as its words (elsewhere: GrowingText) */
+}
+.task-card :is(.title-input, .details-input):focus {
+  outline: none; /* (the blinking line says where you type) */
+}
+.task-card :is(.title-input, .details-input)::placeholder {
+  color: var(--hint);
+  opacity: 1;
+}
+.task-card .title-input {
+  margin-top: 7px;
+  overflow: hidden;
+  font-size: 27px;
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  line-height: 1.2;
+}
+/* A long name: smaller, so the card doesn't fill the window. */
+.task-card .title-input.long {
+  font-size: 21px;
+  letter-spacing: -0.02em;
+}
+.task-card .title-input.longer {
+  font-size: 17px;
+  letter-spacing: -0.01em;
+  line-height: 1.3;
+}
+.task-card .details-input {
+  max-height: min(42dvh, 290px);
+  margin-top: 5px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  font-size: 14.5px;
+  font-weight: 500;
+  line-height: 1.45;
+}
+.task-card .field-hint {
+  display: block;
+  margin-top: 5px;
+  color: inherit;
+  font-weight: 600;
+}
+.task-card-error {
+  display: block;
+  width: fit-content;
+  margin: 7px 0 3px;
+  padding: 5px 11px;
+  border-radius: 9px;
+  background: var(--ink);
+  color: var(--on-ink);
+  font-size: 13px;
+  font-weight: 700;
+  animation: shake 0.4s ease;
+}
+.task-card-prio {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 16px;
+}
+
+/* The rows under the card: a sign in colour, its name, and what you set there. */
+.task-rows {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+  padding: 20px 10px;
+}
+.task-row {
+  display: grid;
+  grid-template-columns: 38px minmax(0, 1fr);
+  gap: 9px 14px;
+}
+.task-row-sign {
+  display: grid;
+  place-items: center;
+  grid-row: 1 / span 2;
+  grid-column: 1;
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  background: linear-gradient(145deg, var(--sign-a), var(--sign-b));
+  color: #ffffff;
+}
+.look-who { --sign-a: #14a39a; --sign-b: #0b7583; }
+.look-status { --sign-a: #27b07c; --sign-b: #0b8d66; }
+.look-when { --sign-a: #4b8dff; --sign-b: #2c5fe0; }
+.look-remind { --sign-a: #a24ce6; --sign-b: #e0488f; }
+.look-files { --sign-a: #f59b38; --sign-b: #dd6b20; }
+.task-row > h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+}
+.task-row > h3 em {
+  margin-left: 3px;
+  color: var(--text-subtle);
+  font-size: 13px;
+  font-style: normal;
+  font-weight: 400;
+}
+.task-row-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-column: 2;
+  gap: 10px;
+  min-width: 0;
+}
+/* Something's missing here. */
+.task-row.ask .task-row-sign {
+  box-shadow: 0 0 0 3px var(--surface), 0 0 0 5.5px var(--accent);
+  animation: task-ask 0.5s cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+@keyframes task-ask {
+  from { box-shadow: 0 0 0 0 var(--surface), 0 0 0 0 var(--accent); scale: 0.8; }
+}
+/* (The files' part has its own heading, with its button.) */
+.look-files .task-files-head .label {
+  margin: 0;
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 700;
+}
+.look-files .task-files-head .optional {
+  font-size: 13px;
+}
+.give-to {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+.task-rows .chips {
+  gap: 7px;
+}
+.task-rows .chip {
+  padding: 7px 4px;
+  border-color: var(--btn-edge, var(--border-strong));
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+}
+.task-rows .chip:hover {
+  border-color: var(--accent);
+}
+/* The one that's set is full, and "Pick dates" has an edge while its boxes are open. */
+.task-rows .chip.on {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-contrast);
+}
+.task-rows .chip.open {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.task-form .field-grid {
+  gap: 10px;
+}
+/* What's set, in words, with an ✕ that takes it off. */
+.picked-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+.picked-row .reminder-goes {
+  flex: 1;
+  padding-top: 4px;
+}
+.picked-x {
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+}
+/* A part that opens: it unfolds, and is fully there after that (focus rings show outside it). */
+.unfold {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  animation: unfold 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.unfold > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  min-height: 0;
+  animation: unfold-clip 0.28s;
+}
+@keyframes unfold {
+  from { grid-template-rows: 0fr; opacity: 0; }
+  to { grid-template-rows: 1fr; }
+}
+@keyframes unfold-clip {
+  from, to { overflow: hidden; }
+}
+.task-form .offline-note {
+  margin: 0;
+}
+.task-form-error {
+  margin: 0 20px 14px;
+  animation: shake 0.4s ease;
+}
+/* A new task's status, next to the buttons: most start at "To do", so it's small. */
+.task-status {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding-inline: 2px;
+  border-radius: var(--radius-sm);
+  color: var(--text-muted);
+  font-size: 13.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.task-status select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  font-size: 16px;
+  cursor: pointer;
+}
+.task-status:has(:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.task-status option {
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 500;
+}
+.task-status:hover {
+  color: var(--text);
+}
+@media (max-width: 560px) {
+  .task-overlay {
+    --above: 12px;
+    padding-inline: 12px;
+  }
+  .modal.task-form {
+    max-height: calc(100dvh - 24px);
+  }
+  .task-rows {
+    padding: 18px 6px;
+  }
+  /* A row's parts take the whole width, under its sign and name. */
+  .task-row {
+    align-items: center;
+    gap: 11px 12px;
+  }
+  .task-row-sign {
+    grid-row: 1;
+  }
+  .task-row-body {
+    grid-column: 1 / -1;
+  }
+  .look-files {
+    align-items: start;
+  }
+  .look-files .task-row-body {
+    grid-row: 1;
+  }
+  .look-files .task-files-head {
+    min-height: 38px;
+    padding-left: 50px;
+  }
+  .task-form .field-grid {
+    grid-template-columns: 1fr;
+  }
+  .task-form-error {
+    margin-inline: 14px;
+  }
+}
+@media (max-width: 380px) {
+  .task-rows .chips {
+    flex-wrap: wrap;
+  }
+  .task-rows .chip {
+    flex-basis: 40%;
+  }
+  .task-rows .segmented button {
+    padding-inline: 2px;
+  }
+  .task-status svg:first-child {
+    display: none;
+  }
+}
+@media (hover: none) {
+  /* Fingers: 16px at least in every box, or iPhones zoom in when you touch it. */
+  .task-form :is(.input, .select, .details-input) {
+    font-size: 16px;
+  }
+  .task-card-x,
+  .task-card-pill {
+    min-height: 36px;
+  }
+  .task-card-x {
+    width: 36px;
+  }
+  /* (Room for a finger, with the row as high as before.) */
+  .picked-x {
+    width: 38px;
+    height: 38px;
+    margin-block: -5px;
+  }
+  .task-form .picked-more .link-btn {
+    min-height: 38px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .task-card, .task-card *, .task-row-sign, .unfold, .unfold > div, .task-form-error { animation: none !important; transition: none !important; }
 }
 
 /* ───────── Responsive ───────── */
@@ -5508,7 +5906,7 @@ kbd {
   color: #0b2530;
 }
 
-/* The task window: "Team" and "Give to" at the top. */
+/* The task window: who it goes to. */
 .give-to .select {
   width: 100%;
 }
@@ -5517,10 +5915,6 @@ kbd {
   border-color: var(--red);
   box-shadow: 0 0 0 3px var(--red-soft);
   animation: shake 0.4s ease;
-}
-.give-to .field:only-child,
-.field-wide {
-  grid-column: 1 / -1;
 }
 
 /* The member's task window: what the owner wrote, and where it stands. */
@@ -9454,7 +9848,7 @@ button.notif-item:hover .notif-check {
 }
 
 /* ─────────────────────────────────────────────── Reminders (Personal mode) ─────
-   The next reminder on a card, the ⏰ button and its pop-over, the "Reminders" part of a task's window, the
+   The next reminder on a card, the ⏰ button and its pop-over, the "Remind me" part of a task's window, the
    "Add to all my tasks…" question, and the boxes in the corner when one goes off. */
 .meta.reminder-meta {
   color: var(--accent);
@@ -9570,31 +9964,159 @@ button.notif-item:hover .notif-check {
   background: var(--red-soft);
   color: var(--red-text);
 }
-.reminder-add-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 12px;
-  border-radius: 999px;
-  border: 1px dashed var(--border-strong);
+
+/* Picking one, in a task's window and in the add box on a card: the four kinds… */
+.window-reminders {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 11px;
+}
+.remind-kinds {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+.remind-kinds button {
+  flex: 1 1 auto;
+  padding: 7px 5px;
+  border-radius: 9px;
   color: var(--text-muted);
   font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
 }
-@media (hover: none) {
-  .reminder-add-btn {
-    min-height: 36px;
+.remind-kinds button:hover {
+  color: var(--text);
+}
+.remind-kinds button.active {
+  background: var(--accent);
+  color: var(--accent-contrast);
+}
+/* …and the boxes of the one that's picked. Every day: the time, big, and the seven days. */
+.remind-once,
+.remind-amount {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 9px;
+}
+.remind-daily {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.remind-clock {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 5px;
+  padding: 7px 9px 7px 13px;
+  border: 1px solid var(--btn-edge, var(--border-strong));
+  border-radius: 13px;
+  background: var(--btn-face, var(--surface));
+  font-size: 21px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+  white-space: nowrap;
+}
+.remind-clock:hover {
+  border-color: var(--accent);
+}
+.remind-clock:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.remind-clock small {
+  color: var(--text-muted);
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0;
+}
+.remind-clock svg {
+  color: var(--text-muted);
+}
+.remind-clock input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  font: inherit;
+  opacity: 0;
+  cursor: pointer;
+}
+/* (A browser without a list of times: there you see its own box, and type in it.) */
+@supports not selector(::-webkit-calendar-picker-indicator) {
+  .remind-clock > :is(span, svg) { display: none; }
+  .remind-clock input { position: static; background: none; color: inherit; opacity: 1; }
+}
+.remind-days {
+  display: grid;
+  flex: 1;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 5px;
+}
+.remind-days button {
+  height: 38px;
+  border: 1px solid var(--btn-edge, var(--border-strong));
+  border-radius: 11px;
+  color: var(--text-muted);
+  font-size: 12.5px;
+  font-weight: 600;
+  transition: scale 0.15s;
+}
+.remind-days button:hover {
+  border-color: var(--accent);
+  color: var(--text);
+}
+.remind-days button:active {
+  scale: 0.93;
+}
+.remind-days button.on {
+  border-color: transparent;
+  background: linear-gradient(145deg, #6457f0, #a24ce6) border-box;
+  color: #ffffff;
+}
+.picked-more {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+}
+.picked-more .link-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 26px;
+  font-size: 13px;
+}
+.reminder-goes.not-yet {
+  color: var(--amber-text);
+}
+@media (max-width: 560px) {
+  .remind-kinds {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .remind-daily {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+  .remind-clock {
+    align-self: flex-start;
+    font-size: 23px;
+  }
+  .remind-days button {
+    height: 42px;
   }
 }
-.reminder-add-btn:hover:not(:disabled) {
-  border-color: var(--accent);
-  color: var(--accent);
-}
-.reminder-add-btn:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
 
-/* The add box: the three kinds, quick choices, a number of your own, when it goes off, and the buttons. */
+/* The add box on a card: that, when it goes off, and the buttons. */
 .reminder-adder {
   display: grid;
   gap: 10px;
@@ -9603,18 +10125,16 @@ button.notif-item:hover .notif-check {
   border-radius: var(--radius);
   background: var(--surface-2);
 }
-.window-reminders .reminder-adder {
-  margin-top: 4px;
-}
-.reminder-adder .segmented {
+.reminder-adder .remind-kinds {
   background: var(--surface);
 }
-.reminder-adder .segmented button {
-  font-size: 13px;
-  padding: 6px 4px;
+.reminder-adder .remind-daily {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
 }
-.reminder-adder .segmented button.active {
-  background: var(--surface-2);
+.reminder-adder .remind-clock {
+  align-self: flex-start;
 }
 .reminder-adder .chip {
   padding: 4px 2px;
@@ -9814,6 +10334,18 @@ button.notif-item:hover .notif-check {
 .reminder-snooze-menu button:focus-visible {
   background: var(--surface-hover);
   color: var(--accent);
+}
+/* A daily one: no more of them. */
+.reminder-snooze-stop {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--border);
+}
+.reminder-snooze-stop button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
 }
 .reminder-done-btn,
 .reminder-stop-btn {
@@ -11236,10 +11768,7 @@ button.notif-item:hover .notif-check {
   --surface-2: var(--btn-over);
   --border-strong: color-mix(in srgb, var(--text) 62%, var(--surface));
 }
-:where([data-theme='dark']) .reminder-add-btn {
-  border-color: var(--btn-edge);
-}
-:where([data-theme='dark']) :is(.filter, .theme-toggle, .menu-btn, .chat-btn, .chat-files-btn, .reminder-add-btn),
+:where([data-theme='dark']) :is(.filter, .theme-toggle, .menu-btn, .chat-btn, .chat-files-btn),
 :where([data-theme='dark']) .btn-ghost:where(:not(.btn-danger-ghost)),
 :where([data-theme='dark']) .chip,
 :where([data-theme='dark']) .look-switch button,
@@ -11267,13 +11796,12 @@ button.notif-item:hover .notif-check {
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 50%, transparent);
 }
 /* One of several ("Low, Medium, High"): the one that's set lies on top, so it's the lighter one, as in light mode. */
-:where([data-theme='dark']) .segmented:where(:not(.chat-tabs, .chat-prio-filter)) button.active,
-:where([data-theme='dark']) .reminder-adder .segmented button.active {
+:where([data-theme='dark']) .segmented:where(:not(.chat-tabs, .chat-prio-filter)) button.active {
   background: var(--btn-over);
   box-shadow: inset 0 0 0 1px var(--btn-edge);
 }
 /* The fields, and the menus among them ("hours"): an edge you can see too, quieter than a button's. */
-:where([data-theme='dark']) :is(.input, .select, .title-input) {
+:where([data-theme='dark']) :is(.input, .select) {
   --border-strong: var(--btn-edge);
   border-color: color-mix(in srgb, var(--text) 26%, var(--surface));
 }

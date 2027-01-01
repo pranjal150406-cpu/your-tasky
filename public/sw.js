@@ -197,10 +197,11 @@ function formatDate(iso, now) {
   return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', ...(sameYear ? {} : { year: 'numeric' }) });
 }
 
+const clockTime = (iso) => new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+
 /** "today, 5:00 pm", "tomorrow, 9:00 am", "26 Dec, 9:00 am". */
 function dueWhen(iso, now) {
-  const time = new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
-  const s = `${formatDate(iso, now)}, ${time}`;
+  const s = `${formatDate(iso, now)}, ${clockTime(iso)}`;
   return /^(Today|Tomorrow|Yesterday)\b/.test(s) ? s[0].toLowerCase() + s.slice(1) : s;
 }
 
@@ -216,9 +217,9 @@ function untilText(iso, now) {
   return `in ${plural(Math.round(mins / 1440), 'day')}`;
 }
 
-/** "Due today, 10:00 pm · in 1 hour", "Overdue: it was due today, 6:00 pm", "No due date". */
-function dueLine(due, now) {
-  if (!due) return 'No due date';
+/** "Due today, 10:00 pm · in 1 hour", "Overdue: it was due today, 6:00 pm"; with no due date, the time the reminder was for. */
+function dueLine(due, now, at) {
+  if (!due) return at ? `Your reminder for ${clockTime(at)}` : 'No due date';
   const until = untilText(due, now);
   return until ? `Due ${dueWhen(due, now)} · ${until}` : `Overdue: it was due ${dueWhen(due, now)}`;
 }
@@ -265,7 +266,7 @@ function words(p, now) {
     case 'overdue':
       return line(p.actor ? `${task} (${p.actor})` : task, due ? `Overdue: it was due ${due}` : 'Overdue');
     case 'reminder':
-      return line(`⏰ ${task}`, dueLine(p.due || null, now));
+      return line(`⏰ ${task}`, dueLine(p.due || null, now, p.at));
     case 'member_joined':
       return line(team, `${who} joined`);
     case 'member_left':

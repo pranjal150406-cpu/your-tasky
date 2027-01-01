@@ -295,6 +295,18 @@ export interface AppNotification {
   dmOpen: boolean;
   /** A repeating reminder's line: how often it repeats, in minutes (null for every other one). */
   repeatEvery: number | null;
+  /** …and a daily one's days (1 Monday … 7 Sunday). */
+  repeatDays: number[] | null;
+}
+
+/** At a time on the clock, every day or on some days: "8:00 from Monday to Friday". */
+export interface Daily {
+  /** "08:00". */
+  clock: string;
+  /** 1 Monday … 7 Sunday: at least one, in order. */
+  days: number[];
+  /** The time zone it was set in ("Asia/Kolkata"): it's 8:00 there. */
+  zone: string;
 }
 
 /** A reminder on one of your own tasks (Personal mode; see "Reminders" in supabase/schema.sql). */
@@ -310,14 +322,18 @@ export interface Reminder {
   firesAt: string | null;
   /** A repeating one: again every this many minutes after `at` (its first time)… */
   every: number | null;
+  /** …or a daily one… */
+  daily: Daily | null;
+  /** …from the day its task starts (ISO; null: at once; daily ones only)… */
+  from: string | null;
   /** …up to the task's due date (ISO; null: no due date). */
   until: string | null;
   createdAt: string;
 }
 
-/** A new reminder: a set time, minutes before the due date, or every so many minutes (the first time that long after
- * it's added). */
-export type ReminderWhen = { at: string } | { beforeDue: number } | { every: number };
+/** A new reminder: a set time, minutes before the due date, every so many minutes (the first time that long after
+ * it's added), or at a time on the clock on some days. */
+export type ReminderWhen = { at: string } | { beforeDue: number } | { every: number } | { daily: Daily };
 
 /** A switch in Settings → Notifications (see notification_group() in supabase/schema.sql). */
 export type NotificationGroup = 'given' | 'progress' | 'checked' | 'changes' | 'chat' | 'dm' | 'due_soon' | 'overdue' | 'people' | 'teams';
