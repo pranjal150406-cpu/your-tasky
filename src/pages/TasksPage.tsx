@@ -1,6 +1,6 @@
 import {
   ArrowUpDown, Check, ClipboardList, Inbox, LayoutGrid, ListChecks, ListFilter, Menu, MessageCircle, Plus, Search, Send, Trash2, UserRound,
-  UsersRound, WifiOff, X, type LucideIcon,
+  UsersRound, WifiOff, X,
 } from 'lucide-react';
 import { startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useMatch, useNavigate, useNavigationType, useSearchParams } from 'react-router-dom';
@@ -26,7 +26,7 @@ import ReminderAlerts from '../components/ReminderAlerts';
 import { AddToAllDialog, ReminderPopover, type AddToAll, type ReminderChanges } from '../components/Reminders';
 import SaveAccountModal from '../components/SaveAccountModal';
 import SettingsPage from '../components/SettingsPage';
-import Sidebar, { VIEWS, type TeamTaskCounts } from '../components/Sidebar';
+import Sidebar, { VIEWS, type PageIcon, type TeamTaskCounts } from '../components/Sidebar';
 import { ButtonSoon, DaySkeleton, TasksSkeleton, TeamPageSkeleton, TeamTasksSkeleton, WordsSoon } from '../components/Skeletons';
 import TaskFiles from '../components/TaskFiles';
 import TaskItem from '../components/TaskItem';
@@ -474,7 +474,7 @@ export default function TasksPage({ user }: { user: User }) {
     },
   });
   // The pages in the order of the left bar.
-  const pages: { id: View | string; label: string; icon: LucideIcon }[] =
+  const pages: { id: View | string; label: string; icon: PageIcon }[] =
     mode === 'personal'
       ? VIEWS
       : [

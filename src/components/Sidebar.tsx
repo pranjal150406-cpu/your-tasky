@@ -1,5 +1,5 @@
-import { CalendarDays, CircleAlert, CircleCheckBig, Crown, Inbox, LayoutGrid, ListTodo, LogOut, MessageCircle, Plus, Send, Settings, SunMedium, UsersRound, type LucideIcon } from 'lucide-react';
-import { useRef, type MouseEvent, type ReactNode } from 'react';
+import { CalendarDays, CircleAlert, CircleCheckBig, Crown, Inbox, LayoutGrid, ListTodo, LogOut, MessageCircle, Plus, Send, Settings, UsersRound } from 'lucide-react';
+import { useRef, type ComponentType, type MouseEvent, type ReactNode } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import { useSteady } from '../hooks/useShapes';
 import type { TeamsBefore } from '../hooks/useTeams';
@@ -11,10 +11,14 @@ import Logo from './Logo';
 import MenuTip, { hint } from './MenuTip';
 import ModeSwitch, { type Mode } from './ModeSwitch';
 import { TeamRowsSkeleton } from './Skeletons';
+import TodayIcon from './TodayIcon';
 
-export const VIEWS: { id: View; label: string; icon: LucideIcon }[] = [
+/** A page’s icon: one of lucide’s, or one of our own (TodayIcon). */
+export type PageIcon = ComponentType<{ size: number }>;
+
+export const VIEWS: { id: View; label: string; icon: PageIcon }[] = [
   { id: 'all', label: 'All tasks', icon: ListTodo },
-  { id: 'today', label: 'Today', icon: SunMedium },
+  { id: 'today', label: 'Today', icon: TodayIcon },
   { id: 'upcoming', label: 'Upcoming', icon: CalendarDays },
   { id: 'overdue', label: 'Overdue', icon: CircleAlert },
   { id: 'completed', label: 'Completed', icon: CircleCheckBig },
