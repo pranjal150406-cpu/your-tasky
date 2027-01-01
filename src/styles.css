@@ -1999,6 +1999,18 @@ html.page-turning:not(.reveal-shrink)::view-transition-new(root) {
   background: transparent;
 }
 
+/* The small words on a card are a little stronger than elsewhere, as its lines or its glow are behind them: each at
+   least 4.5 to 1 against that (WCAG's number for small letters). In light mode --text-muted is that already. */
+[data-theme='dark'] .task:where(:not(.team-task)) {
+  --card-grey: color-mix(in srgb, var(--text) 22%, var(--text-muted));
+}
+/* (Its priority too, where the card itself has a colour.) */
+:root:not([data-theme='dark']) .task:is(.due-today, .due-tomorrow, .is-overdue) .badge {
+  --red-text: #a81a38;
+  --amber-text: #8b4a00;
+  --teal-text: #0a645d;
+}
+
 /* Overdue tasks slowly "breathe" in light red. */
 .task.is-overdue {
   --overdue-bg: #ffe9ee;
@@ -2134,6 +2146,7 @@ html.page-turning:not(.reveal-shrink)::view-transition-new(root) {
   margin-top: 3px;
   font-size: 13px;
   font-weight: 600;
+  color: var(--accent-hover);
 }
 /* The text keeps clear of the slanted lines: they start further right, and it stops before them. Where there's no
    room for that (phones), the lines are fainter behind it. */
@@ -2144,6 +2157,9 @@ html.page-turning:not(.reveal-shrink)::view-transition-new(root) {
   .task-name,
   .task-desc {
     max-width: calc(66cqw - 80px);
+  }
+  .task:where(:not(.team-task, .on-line)) .task-meta {
+    max-width: calc(66cqw - 50px); /* (up to where they start) */
   }
 }
 @container (max-width: 660px) {
@@ -2187,14 +2203,14 @@ html.page-turning:not(.reveal-shrink)::view-transition-new(root) {
   color: var(--card-grey, var(--text-muted));
 }
 .meta.overdue {
-  color: var(--red-text);
+  color: #a81a38;
   font-weight: 600;
+}
+[data-theme='dark'] .meta.overdue {
+  color: var(--red-text);
 }
 .meta.completed {
   color: var(--green-text);
-}
-.meta.subtle {
-  color: var(--card-grey, var(--text-subtle));
 }
 
 .badge {
@@ -5480,11 +5496,11 @@ kbd {
   font-weight: 700;
 }
 .due-today .meta.due-chip {
-  color: #b8500e;
+  color: #8f3c07;
   background: rgba(255, 138, 61, 0.2);
 }
 .due-tomorrow .meta.due-chip {
-  color: #8a6500;
+  color: #7a5900;
   background: rgba(245, 197, 66, 0.18);
 }
 [data-theme='dark'] .due-today .meta.due-chip {
@@ -10014,7 +10030,7 @@ button.notif-item:hover .notif-check {
    The next reminder on a card, the ⏰ button and its pop-over, the "Remind me" part of a task's window, the
    "Add to all my tasks…" question, and the boxes in the corner when one goes off. */
 .meta.reminder-meta {
-  color: var(--accent);
+  color: color-mix(in srgb, var(--accent-hover) 82%, var(--text)); /* (as strong as the other words on a card) */
 }
 .task-actions .reminders-btn.has {
   color: var(--accent);

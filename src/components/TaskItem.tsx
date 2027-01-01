@@ -131,7 +131,7 @@ function TaskItem({ task, now, beside, at = 0, showAdded = false, onToggle, onEd
               Completed {formatDateTime(task.completedAt)}
             </span>
           )}
-          {showAdded && <span className="meta subtle">Added {formatDate(task.createdAt)}</span>}
+          {showAdded && <span className="meta">Added {formatDate(task.createdAt)}</span>}
         </div>
       </div>
 
