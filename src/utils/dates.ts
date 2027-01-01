@@ -2,6 +2,38 @@ const pad = (n: number) => String(n).padStart(2, '0');
 const DAY_MS = 24 * 60 * 60 * 1000;
 const NEAR_DAYS = ['Yesterday', 'Today', 'Tomorrow'];
 
+// The ways a day or a time is written. (The browser writes them in the person's own language.)
+const TIME = { hour: 'numeric', minute: '2-digit' } as const;
+const DAY = { month: 'short', day: 'numeric' } as const;
+const DAY_YEAR = { ...DAY, year: 'numeric' } as const;
+const WEEKDAY = { weekday: 'long' } as const;
+const WEEKDAY_SHORT = { weekday: 'short' } as const;
+const WEEKDAY_DAY = { weekday: 'short', month: 'short', day: 'numeric' } as const;
+const WHOLE_DAY = { weekday: 'long', month: 'long', day: 'numeric' } as const;
+const WHOLE_DAY_YEAR = { ...WHOLE_DAY, year: 'numeric' } as const;
+
+const writers = new Map<Intl.DateTimeFormatOptions, Intl.DateTimeFormat>();
+let writersFrom = 0;
+/**
+ * A date or a time in one of these ways. What writes it takes the browser longer to make than all the rest of a task's
+ * card, so it's made once for all cards, not once for each (as toLocaleDateString does). After a minute it's made
+ * again: by then the phone may be in another time zone.
+ */
+function written(d: Date, how: Intl.DateTimeFormatOptions): string {
+  if (Number.isNaN(d.getTime())) return d.toLocaleDateString(); // ("Invalid Date", in the browser's own words)
+  const now = Date.now();
+  if (Math.abs(now - writersFrom) > 60_000) {
+    writers.clear();
+    writersFrom = now;
+  }
+  let writer = writers.get(how);
+  if (!writer) {
+    writer = new Intl.DateTimeFormat(undefined, how);
+    writers.set(how, writer);
+  }
+  return writer.format(d);
+}
+
 export function startOfDay(date: Date = new Date()): Date {
   const d = new Date(date);
   d.setHours(0, 0, 0, 0);
@@ -37,15 +69,11 @@ export function formatDate(iso: string): string {
   const days = daysAway(iso);
   if (days >= -1 && days <= 1) return NEAR_DAYS[days + 1];
   const sameYear = d.getFullYear() === new Date().getFullYear();
-  return d.toLocaleDateString(undefined, {
-    month: 'short',
-    day: 'numeric',
-    ...(sameYear ? {} : { year: 'numeric' }),
-  });
+  return written(d, sameYear ? DAY : DAY_YEAR);
 }
 
 /** "5:00 PM". */
-export const clockTime = (iso: string): string => new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+export const clockTime = (iso: string): string => written(new Date(iso), TIME);
 
 /** "5:00" and what stands after it ("PM") or, in some languages, before it ("下午"), to write that smaller. "17:00" has neither. */
 export function clockParts(iso: string): { before: string; time: string; after: string } {
@@ -83,9 +111,9 @@ export function timeAgo(iso: string, now: number = Date.now()): string {
   const days = Math.round((startOfDay(new Date(now)).getTime() - startOfDay(d).getTime()) / DAY_MS);
   if (days <= 0 || mins < 6 * 60) return `${Math.floor(mins / 60)} h ago`;
   if (days === 1) return 'Yesterday';
-  if (days < 7) return d.toLocaleDateString(undefined, { weekday: 'short' });
+  if (days < 7) return written(d, WEEKDAY_SHORT);
   const sameYear = d.getFullYear() === new Date(now).getFullYear();
-  return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', ...(sameYear ? {} : { year: 'numeric' }) });
+  return written(d, sameYear ? DAY : DAY_YEAR);
 }
 
 /** A day inside a sentence: "today", "yesterday", but "Friday" and "Dec 26". */
@@ -105,7 +133,7 @@ export function finishedWhen(iso: string, now: Date = new Date()): { long: strin
   const d = new Date(iso);
   // The year only where it needs saying: not for a day in December, a week ago.
   const year = days < -90 && d.getFullYear() !== now.getFullYear();
-  const day = d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', ...(year ? { year: 'numeric' } : {}) });
+  const day = written(d, year ? DAY_YEAR : DAY);
   return { long: day, short: day };
 }
 
@@ -123,7 +151,7 @@ export function dayHeading(iso: string, now: Date = new Date()): string {
   const d = new Date(iso);
   // The year only where it needs saying: not for a day in January, a week from now.
   const year = Math.abs(days) > 90 && d.getFullYear() !== now.getFullYear();
-  return d.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', ...(year ? { year: 'numeric' } : {}) });
+  return written(d, year ? WHOLE_DAY_YEAR : WHOLE_DAY);
 }
 
 /** The day on a big card, or beside the line: "Tomorrow", "Wednesday" (at most a week away), "Tue, Jan 12". */
@@ -131,9 +159,9 @@ export function dayShort(iso: string, now: Date = new Date()): string {
   const days = daysAway(iso, now);
   if (days >= -1 && days <= 1) return NEAR_DAYS[days + 1];
   const d = new Date(iso);
-  if (Math.abs(days) < 7) return d.toLocaleDateString(undefined, { weekday: 'long' });
+  if (Math.abs(days) < 7) return written(d, WEEKDAY);
   const sameYear = d.getFullYear() === now.getFullYear() || Math.abs(days) <= 90;
-  return d.toLocaleDateString(undefined, sameYear ? { weekday: 'short', month: 'short', day: 'numeric' } : { month: 'short', day: 'numeric', year: 'numeric' });
+  return written(d, sameYear ? WEEKDAY_DAY : DAY_YEAR);
 }
 
 /** How long: "20 min", "1 h 40 min", "7 h" (from 3 hours on, whole hours). */

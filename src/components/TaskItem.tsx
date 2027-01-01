@@ -1,11 +1,11 @@
 import { AlarmClock, CalendarClock, Check, CircleCheckBig, Flag, Pencil, Play, Repeat, Trash2 } from 'lucide-react';
-import { useRef, type CSSProperties, type ReactNode } from 'react';
+import { memo, useRef, type CSSProperties, type ReactNode } from 'react';
 import { PRIORITY_LABELS, STATUS_LABELS } from '../constants';
 import { useFlashCard } from '../hooks/useFlashCard';
 import { useFollows } from '../hooks/useShapes';
 import type { Reminder, Task } from '../types';
 import { dayFromToday, formatDate, formatDateTime } from '../utils/dates';
-import { DEALT, type Beside } from '../utils/dayPages';
+import type { Beside } from '../utils/dayPages';
 import { nextReminder, reminderText, repeats } from '../utils/reminders';
 import { isOverdue } from '../utils/taskFilters';
 import TaskText from './TaskText';
@@ -16,26 +16,27 @@ interface Props {
   now?: Date;
   /**
    * On the line of Today, Upcoming, Overdue and Completed (DayLine): the time that stands beside the card, so the card
-   * doesn't say it again (screen readers still hear it there). `at`: its place on the page.
+   * doesn't say it again (screen readers still hear it there). `at`: its place on the page (DEALT at most).
    */
   beside?: Beside;
   at?: number;
   /** Sorted by newest: when it was added shows on the card. */
   showAdded?: boolean;
-  onToggle: () => void;
-  onEdit: () => void;
-  onDelete: () => void;
+  /** What its buttons do. Always the same functions (`cardButtons` in TasksPage), or the card is drawn again for nothing. */
+  onToggle: (task: Task) => void;
+  onEdit: (task: Task) => void;
+  onDelete: (task: Task) => void;
   /** Pointed at from a notification: scroll to this card and make it glow (a new number each time; 0 = no). */
   flash?: number;
   /** Its reminders (without them: no ⏰ button, e.g. with no database). The next one to come shows on the card. */
   reminders?: Reminder[];
   /** The ⏰ button: opens or closes `remindersPanel`. */
-  onReminders?: () => void;
+  onReminders?: (task: Task) => void;
   /** The reminders pop-over, while it's open (it hangs from the card). It gets the button back to focus. */
   remindersPanel?: (button: HTMLButtonElement | null) => ReactNode;
 }
 
-export default function TaskItem({ task, now, beside, at = 0, showAdded = false, onToggle, onEdit, onDelete, flash = 0, reminders, onReminders, remindersPanel }: Props) {
+function TaskItem({ task, now, beside, at = 0, showAdded = false, onToggle, onEdit, onDelete, flash = 0, reminders, onReminders, remindersPanel }: Props) {
   const done = task.status === 'done';
   const overdue = isOverdue(task, now);
   // Due today: the card glows in its priority's colour; tomorrow: softer (like Team cards; late and done cards have their own looks).
@@ -51,7 +52,7 @@ export default function TaskItem({ task, now, beside, at = 0, showAdded = false,
       ref={ref}
       data-id={task.id} // (for moving the cards: useListMotion)
       className={`task ${follows ? 'from-shape' : ''} ${beside ? 'on-line' : ''} ${done ? 'is-done' : ''} ${overdue ? 'is-overdue' : ''} ${soon ? `due-${soon}` : ''} ${flash ? 'flash' : ''} ${panel ? 'reminders-open' : ''} priority-edge-${task.priority}`}
-      style={beside && ({ '--at': Math.min(at, DEALT) } as CSSProperties)}
+      style={beside && ({ '--at': at } as CSSProperties)}
     >
       {beside && (
         <span className={`when ${beside.late ? 'late' : ''}`} aria-hidden="true">
@@ -67,7 +68,7 @@ export default function TaskItem({ task, now, beside, at = 0, showAdded = false,
       )}
       <button
         className={`check ${done ? 'checked' : ''}`}
-        onClick={onToggle}
+        onClick={() => onToggle(task)}
         aria-label={done ? 'Mark as not done' : 'Mark as done'}
       >
         {done && <Check size={13} strokeWidth={3} />}
@@ -77,13 +78,13 @@ export default function TaskItem({ task, now, beside, at = 0, showAdded = false,
         className="task-body"
         role="button"
         tabIndex={0}
-        onClick={onEdit}
+        onClick={() => onEdit(task)}
         onKeyDown={(e) => {
           // Like a button: Enter or Space. preventDefault, or the rest of this key press reaches the window that
           // has just opened (its first box) and saves it at once.
           if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault();
-            onEdit();
+            onEdit(task);
           }
         }}
       >
@@ -141,7 +142,7 @@ export default function TaskItem({ task, now, beside, at = 0, showAdded = false,
             ref={bell}
             type="button"
             className={`icon-btn reminders-btn ${reminders.length ? 'has' : ''}`}
-            onClick={onReminders}
+            onClick={() => onReminders(task)}
             title={reminders.length ? `Reminders (${reminders.length})` : 'Add a reminder'}
             aria-label={reminders.length ? `Reminders (${reminders.length})` : 'Add a reminder'}
             aria-expanded={Boolean(panel)}
@@ -150,10 +151,10 @@ export default function TaskItem({ task, now, beside, at = 0, showAdded = false,
             <AlarmClock size={16} />
           </button>
         )}
-        <button className="icon-btn" onClick={onEdit} title="Edit">
+        <button className="icon-btn" onClick={() => onEdit(task)} title="Edit">
           <Pencil size={16} />
         </button>
-        <button className="icon-btn danger" onClick={onDelete} title="Delete">
+        <button className="icon-btn danger" onClick={() => onDelete(task)} title="Delete">
           <Trash2 size={16} />
         </button>
       </div>
@@ -161,3 +162,13 @@ export default function TaskItem({ task, now, beside, at = 0, showAdded = false,
     </li>
   );
 }
+
+const alike = <T extends object>(a: T, b: T) => {
+  const keys = Object.keys(a) as (keyof T)[];
+  return keys.length === Object.keys(b).length && keys.every((k) => Object.is(a[k], b[k]));
+};
+/**
+ * A card is only drawn again when something on it is different: at a tick that's one card, not the whole list (on a slow
+ * phone, drawing 50 took longer than all the rest). `beside` is made anew each time, so what's in it counts.
+ */
+export default memo(TaskItem, ({ beside: a, ...before }, { beside: b, ...after }) => alike(before, after) && (a === b || Boolean(a && b && alike(a, b))));

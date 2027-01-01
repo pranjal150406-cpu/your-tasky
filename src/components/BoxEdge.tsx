@@ -1,4 +1,4 @@
-import { useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 
 /** The arrow keys move the edge this far. */
 const STEP_PX = 16;
@@ -33,6 +33,13 @@ export default function BoxEdge({ className, label, title, width, min, max, gap,
   /** Where the mouse was pressed, how wide the box was then, and the width dragged to (null: it hasn't moved yet). */
   const drag = useRef<{ x: number; from: number; wanted: number | null } | null>(null);
   const [dragging, setDragging] = useState(false);
+  // (For the mouse's ↔, all over the page: see styles.css.)
+  useEffect(() => {
+    if (!dragging) return;
+    const page = document.documentElement.classList;
+    page.add('dragging-edge');
+    return () => page.remove('dragging-edge');
+  }, [dragging]);
 
   function onPointerDown(e: PointerEvent<HTMLDivElement>) {
     if (e.button !== 0) return;

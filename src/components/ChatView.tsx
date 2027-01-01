@@ -837,7 +837,7 @@ export default function ChatView<M extends ChatLine>({
       setDeletingFiles({ files: deletable, from: mine ? '' : m.senderName });
     };
     const time = (
-      <span className="chat-time" title={timeTitle(m)}>
+      <span className={`chat-time ${mine && !m.deleted && m.seen ? 'seen' : ''}`} title={timeTitle(m)}>
         {m.editedAt && !m.deleted && <span className="chat-edited">edited</span>}
         <time dateTime={m.createdAt}>{timeOf(m.createdAt)}</time>
         {/* Yours: ✓ sent, a blue ✓✓ once they've read it. */}

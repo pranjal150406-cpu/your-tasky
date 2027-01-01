@@ -485,7 +485,7 @@ export function ChatRowsSkeleton({ tasks = false, showTeam = false }: { tasks?: 
           ))}
         </div>
       )}
-      <ul className={`chat-list-items ${tasks ? 'sk-boxes' : ''}`}>
+      <ul className={`chat-list-items ${tasks ? 'boxes' : ''}`}>
         {times(12).map((i) => (
           <li key={i} style={pale(i, 0.085)}>
             <span className={`chat-row ${tasks ? 'sk-box' : 'person'}`}>

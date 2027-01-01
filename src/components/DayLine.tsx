@@ -2,7 +2,7 @@ import { useMemo, type ReactElement } from 'react';
 import { useFollows } from '../hooks/useShapes';
 import type { Task } from '../types';
 import { clockTime } from '../utils/dates';
-import { besideTask, byDay, type Beside, type DayView } from '../utils/dayPages';
+import { besideTask, byDay, DEALT, type Beside, type DayView } from '../utils/dayPages';
 import { isOverdue } from '../utils/taskFilters';
 
 interface Props {
@@ -12,7 +12,7 @@ interface Props {
   /** They're in the order of time. Then each day has its heading, and on Today there's "Now". */
   byTime: boolean;
   now: Date;
-  /** Draws a task's card. `at`: its place on the page (0 is the first). */
+  /** Draws a task's card. `at`: its place on the page (0 is the first; DEALT for all after that, so they stay as they are when one goes). */
   card: (task: Task, beside: Beside, at: number) => ReactElement;
 }
 
@@ -24,7 +24,7 @@ interface Props {
 export default function DayLine({ view, tasks, byTime, now, card }: Props) {
   const days = useMemo(() => (byTime && view !== 'today' ? byDay(tasks, view, now) : null), [byTime, view, tasks, now]);
   const from = useFollows() ? 'from-shape' : '';
-  const draw = (task: Task, at: number) => card(task, besideTask(task, view, now, days !== null), at);
+  const draw = (task: Task, at: number) => card(task, besideTask(task, view, now, days !== null), Math.min(at, DEALT));
 
   if (days) {
     return (

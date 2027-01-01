@@ -87,12 +87,23 @@ const orderOf = (cards: Iterable<string>, rows: Iterable<string>) => [...cards, 
 const TICK =
   '<svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>';
 
-/** A card moved in the page by React plays its CSS way in again: not wanted, it's moving here. */
-function noFadeIn(el: HTMLElement) {
-  for (const a of el.getAnimations()) {
-    if (['fade-in', 'big-in', 'line-in'].includes((a as CSSAnimation).animationName)) a.cancel();
+/** A card moved in the page by React plays its CSS way in again (one of these): not wanted, it's moving here. */
+const COME_IN = ['fade-in', 'big-in', 'line-in'];
+/**
+ * Stops the earlier moves that are still going, and the ways in. All of them are asked for at once: a browser takes as
+ * long for the animations of one card as for those of the whole list.
+ */
+function stopMoves(area: HTMLElement, movers: HTMLElement[]) {
+  const ours = new Set<Element | null>(movers);
+  for (const a of area.getAnimations({ subtree: true })) {
+    const effect = a.effect as KeyframeEffect | null;
+    if (!effect || effect.pseudoElement) continue;
+    if (a.id === MOVE ? effect.target === area || ours.has(effect.target) : COME_IN.includes((a as CSSAnimation).animationName) && ours.has(effect.target)) a.cancel();
   }
 }
+
+/** Is it on the screen, or at most `more` above or below it? */
+const inSight = (top: number, bottom: number, more = 0) => bottom >= -more && top <= window.innerHeight + more;
 
 /**
  * From where it was to where it is now (big cards lie side by side, so that can be sideways too). `from`, `to`: how far
@@ -212,25 +223,36 @@ function play(area: HTMLElement, ghosts: HTMLElement, b: Before, folded: Readonl
   const kind = b.change.kind;
   const inColour = [...b.cards.values()].some((c) => wayOf(c.el) !== 'slide');
   const t = (inColour && COLOUR_TIMES[kind]) || TIMES[kind];
-  // Earlier moves still going: stopped, so the new places are measured without them (`b` was measured where the
-  // cards showed, mid-move, so they carry on smoothly from there).
-  for (const a of area.getAnimations()) if (a.id === MOVE) a.cancel();
   const cards = [...area.querySelectorAll<HTMLElement>(CARDS)];
   const rows = [...area.querySelectorAll<HTMLElement>(ROWS)];
-  for (const el of [...cards, ...rows]) {
-    for (const a of el.getAnimations()) if (a.id === MOVE) a.cancel();
-    noFadeIn(el); // (its 4 px would be measured; a card new here gets its own way in, below)
-  }
+  // Earlier moves still going: stopped, so the new places are measured without them (`b` was measured where the
+  // cards showed, mid-move, so they carry on smoothly from there). The ways in too: their 4 px would be measured (a
+  // card new here gets its own, below).
+  stopMoves(area, [...cards, ...rows]);
   // All measured first, then moved (at the end of the page, a card that moves can already make the page scroll).
   const box = area.getBoundingClientRect();
   const room = ghosts.getBoundingClientRect();
   const now = new Map(cards.map((el) => [el.dataset.id!, el]));
-  const places = new Map([...cards, ...rows].map((el) => [el, inside(el.getBoundingClientRect(), box)]));
+  const places = new Map([...cards, ...rows].map((el) => [el, el.getBoundingClientRect()]));
   const ticked = b.change.kind === 'tick' ? b.change.id : null;
+  // A card far from the screen, before and after, is just in its new place: nobody sees it move, and every one that
+  // moves costs the browser time (on a slow phone, a tick on a long list took most of a second). "Far": more than a
+  // screen away, in case somebody scrolls meanwhile. (The page goes back to `b.scroll` after this.)
+  const top = box.top + window.scrollY - b.scroll;
+  const near = (place: DOMRect, list: DOMRect) => {
+    const y = top + place.top - list.top;
+    return inSight(y, y + place.height, window.innerHeight);
+  };
+  /** From where it was to where it is, if that can be seen. */
+  const moveIt = (el: HTMLElement, old: DOMRect) => {
+    const place = places.get(el)!;
+    if (near(old, b.area) || near(place, box)) glide(el, inside(old, b.area), inside(place, box), t);
+  };
 
   for (const [id, el] of now) {
     const old = b.cards.get(id);
     if (!old) {
+      if (!near(places.get(el)!, box)) continue;
       // New here: Undo brought it back (it comes from where it went), or it was just added; or it comes into sight
       // (on the team lists, the 4th card, when one of the 3 above "Show all" goes): it fades in.
       const coming = kind === 'restore' || kind === 'add' || kind === 'news';
@@ -245,7 +267,7 @@ function play(area: HTMLElement, ghosts: HTMLElement, b: Before, folded: Readonl
       continue;
     }
     if (id === ticked) markDone(el);
-    glide(el, inside(old.box, b.area), places.get(el)!, t);
+    moveIt(el, old.box);
   }
 
   // The rows glide with the cards; a new one fades in once the cards have made room.
@@ -254,6 +276,7 @@ function play(area: HTMLElement, ghosts: HTMLElement, b: Before, folded: Readonl
   for (const el of rows) {
     const old = b.rows.get(el.dataset.move!)?.box;
     if (!old) {
+      if (!near(places.get(el)!, box)) continue;
       el.animate(
         [
           { opacity: 0, transform: 'scale(0.97)' },
@@ -263,11 +286,11 @@ function play(area: HTMLElement, ghosts: HTMLElement, b: Before, folded: Readonl
       );
       continue;
     }
-    glide(el, inside(old, b.area), places.get(el)!, t);
+    moveIt(el, old);
   }
 
   // (Only the ones in sight get a copy: a long list can't show the rest.)
-  const outOfSight = (old: Card) => old.box.bottom < 0 || old.box.top > window.innerHeight;
+  const outOfSight = (old: Card) => !inSight(old.box.top, old.box.bottom);
   // A row that went (the "Done" row, its last task deleted): a copy fades where it was, with the cards going.
   for (const [name, old] of b.rows) {
     if (!rowsNow.has(name) && !outOfSight(old)) leave(old, false, atOld(old.box), ghosts, t.leave, 'fade');
@@ -281,8 +304,9 @@ function play(area: HTMLElement, ghosts: HTMLElement, b: Before, folded: Readonl
     else leave(old, id === ticked, atOld(old.box), ghosts, t.leave);
   }
 
-  // Shorter now: the space it took closes with the cards, so what's under the list doesn't jump up.
-  if (b.area.height - box.height > 1) {
+  // Shorter now: the space it took closes with the cards, so what's under the list doesn't jump up. (Not when the list
+  // ends far below the screen: this one makes the browser lay out the page for every frame.)
+  if (b.area.height - box.height > 1 && top + b.area.height < 2 * window.innerHeight) {
     area.animate([{ minHeight: `${b.area.height}px` }, { minHeight: `${box.height}px` }], {
       id: MOVE,
       duration: t.moveFor,
@@ -326,8 +350,10 @@ export function useListMotion(
       before.current = null; // (null: what was prepared isn't coming after all)
       if (!change || !el) return;
       const measure = (card: HTMLElement): Card => {
-        const style = getComputedStyle(card);
-        return { el: card, box: card.getBoundingClientRect(), background: style.backgroundColor, border: style.borderColor };
+        const box = card.getBoundingClientRect();
+        // (Its colours are for the copy that slides away, and only a card in sight gets one.)
+        const style = inSight(box.top, box.bottom) ? getComputedStyle(card) : null;
+        return { el: card, box, background: style?.backgroundColor ?? '', border: style?.borderColor ?? '' };
       };
       const cards = new Map<string, Card>();
       for (const card of el.querySelectorAll<HTMLElement>(CARDS)) cards.set(card.dataset.id!, measure(card));

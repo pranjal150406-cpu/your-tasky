@@ -7548,10 +7548,10 @@ kbd {
 .chat-ticks.seen {
   color: var(--chat-seen);
 }
-.chat-msg.mine .chat-time:has(> .chat-ticks.seen) {
+.chat-msg.mine .chat-time.seen {
   opacity: 1;
 }
-.chat-time:has(> .chat-ticks.seen) > :not(.chat-ticks) {
+.chat-time.seen > :not(.chat-ticks) {
   opacity: 0.85;
 }
 /* "typing…": three dots on their side that bounce one after another. */
@@ -9449,7 +9449,8 @@ button.notif-item:hover .notif-check {
 .chat-list .chat-list-items > li {
   border-radius: 14px;
 }
-.chat-list .chat-list-items:has(> li > [class*='prio-']) {
+/* The chats on tasks: each in a box of its own. */
+.chat-list .chat-list-items.boxes {
   gap: 8px;
 }
 .chat-list .chat-row {
@@ -9857,8 +9858,10 @@ button.notif-item:hover .notif-check {
     inset: 0 -8px;
   }
 }
-/* The mouse keeps its ↔ while you drag, also when it's ahead of the edge. */
-:root:has(.box-edge.dragging) * {
+/* The mouse keeps its ↔ while you drag, also when it's ahead of the edge. (BoxEdge puts the class on the page. Never
+   ":root:has(.box-edge.dragging) *": with a :has() rule that ends in "*", or in nothing but ":not(…)", Chrome works out
+   the looks of the whole page again whenever anything comes or goes, on every page of the app.) */
+:root.dragging-edge * {
   cursor: col-resize !important;
 }
 .menu-edge {
@@ -11822,9 +11825,6 @@ button.notif-item:hover .notif-check {
 }
 .sk-rows .chat-list-items {
   overflow: hidden;
-}
-.chat-list .chat-list-items.sk-boxes {
-  gap: 8px;
 }
 .chat-row.sk-box {
   background: color-mix(in srgb, var(--accent) 7%, var(--surface));

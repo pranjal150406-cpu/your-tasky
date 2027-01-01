@@ -127,12 +127,12 @@ function Count({ n, unread, ready = true, className = 'chat-row-count' }: { n: n
   );
 }
 
-/** The rows of one of the lists (`view`: the search and the filter they're shown with). */
-function Rows({ view, children }: { view: string; children: ReactNode }) {
+/** The rows of one of the lists (`view`: the search and the filter they're shown with; `boxes`: each in its own, the chats on tasks). */
+function Rows({ view, boxes = false, children }: { view: string; boxes?: boolean; children: ReactNode }) {
   const list = useRef<HTMLUListElement>(null);
   useRowMotion(list, view);
   return (
-    <ul ref={list} className="chat-list-items">
+    <ul ref={list} className={`chat-list-items ${boxes ? 'boxes' : ''}`}>
       {children}
     </ul>
   );
@@ -493,7 +493,7 @@ export default function ChatPage(props: Props) {
                   </button>
                 </div>
               ) : (
-                <Rows view={[where, prio, ...words].join(' ')}>
+                <Rows boxes view={[where, prio, ...words].join(' ')}>
                   {shownTaskRows.map((t) => {
                     const active = t.id === openTask?.id;
                     const other = chatPartner(t, user.id).name;

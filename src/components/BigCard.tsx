@@ -1,11 +1,11 @@
 import { AlarmClock, Check, CircleDashed, Flag, Text } from 'lucide-react';
-import type { CSSProperties } from 'react';
+import { memo, type CSSProperties } from 'react';
 import { PRIORITY_LABELS } from '../constants';
 import { useFlashCard } from '../hooks/useFlashCard';
 import { useFollows } from '../hooks/useShapes';
 import type { Reminder, Task } from '../types';
 import { clockTime, dayFromToday, dayShort, formatDateTime, inSentence, lateBy, timeLeft } from '../utils/dates';
-import { DEALT, type DayView } from '../utils/dayPages';
+import type { DayView } from '../utils/dayPages';
 import { nextReminder } from '../utils/reminders';
 import { isOverdue } from '../utils/taskFilters';
 
@@ -13,10 +13,11 @@ interface Props {
   task: Task;
   view: DayView;
   now: Date;
-  /** Its place on the page: the first ones come in one after the other as it opens. */
+  /** Its place on the page (DEALT at most): the first ones come in one after the other as it opens. */
   at: number;
-  onToggle: () => void;
-  onOpen: () => void;
+  /** Always the same functions, like TaskItem's. */
+  onToggle: (task: Task) => void;
+  onOpen: (task: Task) => void;
   /** Pointed at from a notification (a new number each time; 0 = no). */
   flash: number;
   reminders?: Reminder[];
@@ -34,7 +35,7 @@ function tiltOf(id: string): number {
  * Overdue and Completed; picked by the user 27 Dec 2026). Its plate lies a little crooked, like the Overview's boxes;
  * the words on it stay straight, so they stay sharp. Pressing it opens the task: edit, delete and reminders are there.
  */
-export default function BigCard({ task, view, now, at, onToggle, onOpen, flash, reminders }: Props) {
+function BigCard({ task, view, now, at, onToggle, onOpen, flash, reminders }: Props) {
   const ref = useFlashCard<HTMLLIElement>(flash);
   const follows = useFollows();
   const done = task.status === 'done';
@@ -50,19 +51,19 @@ export default function BigCard({ task, view, now, at, onToggle, onOpen, flash, 
       ref={ref}
       data-id={task.id} // (for moving the cards: useListMotion)
       className={`big-card ${follows ? 'from-shape' : ''} big-${task.priority} ${done ? 'is-done' : ''} ${flash ? 'flash' : ''}`}
-      style={{ '--tilt': `${tiltOf(task.id)}deg`, '--at': Math.min(at, DEALT) } as CSSProperties}
+      style={{ '--tilt': `${tiltOf(task.id)}deg`, '--at': at } as CSSProperties}
     >
       <span className="big-plate" aria-hidden="true" />
       <div
         className="task-body"
         role="button"
         tabIndex={0}
-        onClick={onOpen}
+        onClick={() => onOpen(task)}
         onKeyDown={(e) => {
           // (As on the other cards: or this key press reaches the window that has just opened.)
           if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault();
-            onOpen();
+            onOpen(task);
           }
         }}
       >
@@ -98,9 +99,12 @@ export default function BigCard({ task, view, now, at, onToggle, onOpen, flash, 
           )}
         </span>
       </div>
-      <button className={`check ${done ? 'checked' : ''}`} onClick={onToggle} aria-label={done ? 'Mark as not done' : 'Mark as done'}>
+      <button className={`check ${done ? 'checked' : ''}`} onClick={() => onToggle(task)} aria-label={done ? 'Mark as not done' : 'Mark as done'}>
         {done && <Check size={13} strokeWidth={3} />}
       </button>
     </li>
   );
 }
+
+/** (Drawn again only when something on it is different: see TaskItem.) */
+export default memo(BigCard);

@@ -80,12 +80,12 @@ import { closePopUps, onPopUpPressed, popUpsComeByPush, pushService } from '../s
 import { reminderService } from '../services/reminders';
 import type { TeamTaskChanges } from '../services/teamTasks';
 import { teamService } from '../services/teams';
-import type { AppNotification, DmChat, Priority, ReminderWhen, Task, TaskInput, TaskStatus, TeamTask, User } from '../types';
+import type { AppNotification, DmChat, Priority, Reminder, ReminderWhen, Task, TaskInput, TaskStatus, TeamTask, User } from '../types';
 import { noteBeforeDone, statusBeforeDone } from '../utils/beforeDone';
 import { firstTimeSeen, popUp } from '../utils/browserPopUps';
 import { confetti } from '../utils/confetti';
 import { agoOrWhen, dueWhen, greeting, pastWhen } from '../utils/dates';
-import { doneToday, pageLine, type Beside, type DayView, type Look } from '../utils/dayPages';
+import { DEALT, doneToday, pageLine, type Beside, type DayView, type Look } from '../utils/dayPages';
 import { targetOf, waitingText } from '../utils/notifications';
 import { dueLine, reminderAlertKey } from '../utils/reminders';
 import { filtersStatus, isActive, matchesView, shortName, sortOptions, sortTasks, type SortKey, type View } from '../utils/taskFilters';
@@ -143,6 +143,8 @@ const UNDO_MS = 6000;
 const ADDED_MS = 6000;
 /** As many cards as fit in a big window. */
 const FIRST_CARDS = 24;
+/** (The same empty list each time: see `cardButtons`.) */
+const NO_REMINDERS: Reminder[] = [];
 
 export default function TasksPage({ user }: { user: User }) {
   const { loading: checkingLogin, signOut, updateName } = useAuth();
@@ -1122,6 +1124,23 @@ export default function TasksPage({ user }: { user: User }) {
   // Under the page's name, over the big cards (the coloured top has its own words).
   const dayLine = dayPage && (waitingFor ?? pageLine(dayPage, tasks, now));
   const dayLate = view === 'today' ? counts.overdue : 0;
+  // What the buttons on a card do, as things are now. The cards themselves always get the same four functions, so a card
+  // is only drawn again when something on it is different (TaskItem, BigCard).
+  const onCard = useRef<Record<'toggle' | 'edit' | 'remove' | 'remind', (task: Task) => void>>(null);
+  const [cardButtons] = useState(() => ({
+    onToggle: (task: Task) => onCard.current?.toggle(task),
+    onEdit: (task: Task) => onCard.current?.edit(task),
+    onDelete: (task: Task) => onCard.current?.remove(task),
+    onReminders: (task: Task) => onCard.current?.remind(task),
+  }));
+  useLayoutEffect(() => {
+    onCard.current = {
+      toggle: (task) => setDone(task, task.status !== 'done'),
+      edit: setModalTask,
+      remove: handleDelete,
+      remind: (task) => void (locked('Setting a reminder') || setReminderFor((open) => (open === task.id ? null : task.id))),
+    };
+  });
   /** A task of yours on a list; `beside`, `at`: on the line of a page with a colour (DayLine). */
   const taskCard = (task: Task, beside?: Beside, at?: number) => (
     <TaskItem
@@ -1131,12 +1150,9 @@ export default function TasksPage({ user }: { user: User }) {
       beside={beside}
       at={at}
       showAdded={sort === 'created'}
-      onToggle={() => setDone(task, task.status !== 'done')}
-      onEdit={() => setModalTask(task)}
-      onDelete={() => handleDelete(task)}
+      {...cardButtons}
       flash={flash?.id === task.id ? flash.n : 0}
-      reminders={remindersKnown ? (reminders.byTask.get(task.id) ?? []) : undefined}
-      onReminders={() => locked('Setting a reminder') || setReminderFor((open) => (open === task.id ? null : task.id))}
+      reminders={remindersKnown ? (reminders.byTask.get(task.id) ?? NO_REMINDERS) : undefined}
       remindersPanel={
         reminderFor === task.id
           ? (button) => (
@@ -1651,9 +1667,9 @@ export default function TasksPage({ user }: { user: User }) {
                       task={task}
                       view={dayPage}
                       now={now}
-                      at={i}
-                      onToggle={() => setDone(task, task.status !== 'done')}
-                      onOpen={() => setModalTask(task)}
+                      at={Math.min(i, DEALT)}
+                      onToggle={cardButtons.onToggle}
+                      onOpen={cardButtons.onEdit}
                       flash={flash?.id === task.id ? flash.n : 0}
                       reminders={reminders.byTask.get(task.id)}
                     />
