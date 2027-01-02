@@ -3984,25 +3984,15 @@ kbd {
   width: 28px;
   height: 28px;
 }
-/* A part that opens: it unfolds, and is fully there after that (focus rings show outside it). */
+/* A part that opens: it fades in, while its row grows to make room for it (SmoothHeight). */
 .unfold {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
   animation: unfold 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
-.unfold > div {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 10px;
-  min-height: 0;
-  animation: unfold-clip 0.28s;
-}
 @keyframes unfold {
-  from { grid-template-rows: 0fr; opacity: 0; }
-  to { grid-template-rows: 1fr; }
-}
-@keyframes unfold-clip {
-  from, to { overflow: hidden; }
+  from { opacity: 0; }
 }
 .task-form .offline-note {
   margin: 0;
@@ -4121,7 +4111,7 @@ kbd {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .task-card, .task-card *, .task-row-sign, .unfold, .unfold > div, .task-form-error { animation: none !important; transition: none !important; }
+  .task-card, .task-card *, .task-row-sign, .unfold, .task-form-error { animation: none !important; transition: none !important; }
 }
 
 /* ───────── Responsive ───────── */

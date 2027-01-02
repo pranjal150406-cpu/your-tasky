@@ -12,6 +12,7 @@ import { dayShort, dueWhen, formatDateTime, inSentence, toInputValue } from '../
 import { askForPopUps } from '../utils/browserPopUps';
 import { noTap } from '../utils/dom';
 import { deviceZone } from '../utils/zones';
+import SmoothHeight from './SmoothHeight';
 import WeekDays from './WeekDays';
 import {
   clockText,
@@ -608,7 +609,7 @@ export function WindowReminders({ saved, missing, due, start, isNew, again, chan
   }
 
   return (
-    <div className="window-reminders" ref={part}>
+    <SmoothHeight className="window-reminders" boxRef={part}>
       {count > 0 && (
         <ul className="reminder-chips" aria-label="This task’s reminders">
           {kept.map((r) => (
@@ -642,54 +643,52 @@ export function WindowReminders({ saved, missing, due, start, isNew, again, chan
           <PickerKinds picker={picker} onChange={pick} />
           {picker.kind && (
             <div className="unfold">
-              <div>
-                <PickerBoxes picker={picker} onChange={pick} now={now} />
-                <div className="picked-row">
-                  <PickedText got={got} />
-                  <button
-                    type="button"
-                    className="icon-btn picked-x"
-                    onClick={() => {
-                      pick(newPicker());
-                      toKinds();
-                    }}
-                    title="Take this reminder off"
-                    aria-label="Take this reminder off"
-                  >
-                    <X size={15} />
+              <PickerBoxes picker={picker} onChange={pick} now={now} />
+              <div className="picked-row">
+                <PickedText got={got} />
+                <button
+                  type="button"
+                  className="icon-btn picked-x"
+                  onClick={() => {
+                    pick(newPicker());
+                    toKinds();
+                  }}
+                  title="Take this reminder off"
+                  aria-label="Take this reminder off"
+                >
+                  <X size={15} />
+                </button>
+              </div>
+              {w && (
+                <div className="picked-more">
+                  {count + 1 < REMINDERS_MAX && (
+                    <button
+                      type="button"
+                      className="link-btn"
+                      onClick={() => {
+                        // This one is put aside, and the boxes are free for the next.
+                        if (!kept.some((r) => sameWhen(w, r))) onChange({ ...changes, add: toAdd(changes, w) });
+                        pick(newPicker());
+                        toKinds();
+                      }}
+                    >
+                      <Plus size={14} aria-hidden="true" />
+                      Another reminder
+                    </button>
+                  )}
+                  <button type="button" className="link-btn" onClick={() => void addToAll()}>
+                    <Copy size={13} aria-hidden="true" />
+                    Add to all my tasks…
                   </button>
                 </div>
-                {w && (
-                  <div className="picked-more">
-                    {count + 1 < REMINDERS_MAX && (
-                      <button
-                        type="button"
-                        className="link-btn"
-                        onClick={() => {
-                          // This one is put aside, and the boxes are free for the next.
-                          if (!kept.some((r) => sameWhen(w, r))) onChange({ ...changes, add: toAdd(changes, w) });
-                          pick(newPicker());
-                          toKinds();
-                        }}
-                      >
-                        <Plus size={14} aria-hidden="true" />
-                        Another reminder
-                      </button>
-                    )}
-                    <button type="button" className="link-btn" onClick={() => void addToAll()}>
-                      <Copy size={13} aria-hidden="true" />
-                      Add to all my tasks…
-                    </button>
-                  </div>
-                )}
-              </div>
+              )}
             </div>
           )}
         </>
       )}
       {done && <p className="reminder-done" role="status">{done}</p>}
       {error && <p className="field-error">{error}</p>}
-    </div>
+    </SmoothHeight>
   );
 }
 

@@ -6,6 +6,7 @@ import { useNow } from '../hooks/useNow';
 import type { Repeat, RepeatRule, RepeatUnit, Task } from '../types';
 import { dayShort, inSentence } from '../utils/dates';
 import { dayParts, EVERY_MOST, nextDue, nth, repeatFor, repeatRuleText } from '../utils/repeat';
+import SmoothHeight from './SmoothHeight';
 import WeekDays from './WeekDays';
 
 const KINDS = [
@@ -75,7 +76,7 @@ export default function RepeatPicker({ pick, onPick, due, task }: Props) {
   const next = rule && nextDue(due!, repeatFor(rule, due!, task), now.getTime());
 
   return (
-    <div className="window-reminders" ref={part}>
+    <SmoothHeight className="window-reminders" boxRef={part}>
       <div className="remind-kinds" role="group" aria-label="How often it repeats">
         {KINDS.map((k) => (
           <button key={k.key} type="button" className={pick.kind === k.key ? 'active' : ''} aria-pressed={pick.kind === k.key} onClick={() => set({ kind: k.key })}>
@@ -85,74 +86,72 @@ export default function RepeatPicker({ pick, onPick, due, task }: Props) {
       </div>
       {pick.kind && (
         <div className="unfold">
-          <div>
-            {pick.kind === 'custom' && (
-              <div className="reminder-custom">
-                <span>Every</span>
-                <input
-                  type="number"
-                  className="input"
-                  min={1}
-                  max={EVERY_MOST}
-                  inputMode="numeric"
-                  value={pick.every}
-                  onChange={(e) => set({ every: e.target.value })}
-                  aria-label="Every how many"
-                />
-                <select
-                  className="select"
-                  value={pick.unit}
-                  onChange={(e) => {
-                    const unit = e.target.value as RepeatUnit;
-                    set(unit === 'year' ? { unit, day: null } : { unit }); // (a year: on its due date)
-                  }}
-                  aria-label="Days, weeks, months or years"
-                >
-                  {UNITS.map((u) => (
-                    <option key={u} value={u}>{pick.every.trim() === '1' ? u : `${u}s`}</option>
-                  ))}
-                </select>
-              </div>
-            )}
-            {unit === 'week' && <WeekDays days={pick.days ?? (its ? [its.weekday] : [])} onChange={(days) => set({ days })} />}
-            {unit === 'month' && its && (
-              <label className="reminder-custom">
-                <span>On the</span>
-                <select className="select" value={pick.day ?? its.day} onChange={(e) => set({ day: Number(e.target.value) })} aria-label="On which day of the month">
-                  {DAYS.map((d) => (
-                    <option key={d} value={d}>{d === 31 ? 'last day' : nth(d)}</option>
-                  ))}
-                </select>
-                <span>of the month</span>
-              </label>
-            )}
-            <div className="picked-row">
-              <p className={`reminder-goes ${rule ? '' : 'not-yet'}`} aria-live="polite">
-                {rule ? (
-                  <>
-                    <b>{repeatRuleText(rule, due!)}</b>. Next one: {inSentence(dayShort(next!, now))}
-                  </>
-                ) : (
-                  problem
-                )}
-              </p>
-              <button
-                type="button"
-                className="icon-btn picked-x"
-                onClick={() => {
-                  onPick(NO_REPEAT);
-                  // (This button goes with it: the keyboard goes to the four above.)
-                  part.current?.querySelector<HTMLElement>('.remind-kinds button')?.focus();
+          {pick.kind === 'custom' && (
+            <div className="reminder-custom">
+              <span>Every</span>
+              <input
+                type="number"
+                className="input"
+                min={1}
+                max={EVERY_MOST}
+                inputMode="numeric"
+                value={pick.every}
+                onChange={(e) => set({ every: e.target.value })}
+                aria-label="Every how many"
+              />
+              <select
+                className="select"
+                value={pick.unit}
+                onChange={(e) => {
+                  const unit = e.target.value as RepeatUnit;
+                  set(unit === 'year' ? { unit, day: null } : { unit }); // (a year: on its due date)
                 }}
-                title="Don’t repeat it"
-                aria-label="Don’t repeat it"
+                aria-label="Days, weeks, months or years"
               >
-                <X size={15} />
-              </button>
+                {UNITS.map((u) => (
+                  <option key={u} value={u}>{pick.every.trim() === '1' ? u : `${u}s`}</option>
+                ))}
+              </select>
             </div>
+          )}
+          {unit === 'week' && <WeekDays days={pick.days ?? (its ? [its.weekday] : [])} onChange={(days) => set({ days })} />}
+          {unit === 'month' && its && (
+            <label className="reminder-custom">
+              <span>On the</span>
+              <select className="select" value={pick.day ?? its.day} onChange={(e) => set({ day: Number(e.target.value) })} aria-label="On which day of the month">
+                {DAYS.map((d) => (
+                  <option key={d} value={d}>{d === 31 ? 'last day' : nth(d)}</option>
+                ))}
+              </select>
+              <span>of the month</span>
+            </label>
+          )}
+          <div className="picked-row">
+            <p className={`reminder-goes ${rule ? '' : 'not-yet'}`} aria-live="polite">
+              {rule ? (
+                <>
+                  <b>{repeatRuleText(rule, due!)}</b>. Next one: {inSentence(dayShort(next!, now))}
+                </>
+              ) : (
+                problem
+              )}
+            </p>
+            <button
+              type="button"
+              className="icon-btn picked-x"
+              onClick={() => {
+                onPick(NO_REPEAT);
+                // (This button goes with it: the keyboard goes to the four above.)
+                part.current?.querySelector<HTMLElement>('.remind-kinds button')?.focus();
+              }}
+              title="Don’t repeat it"
+              aria-label="Don’t repeat it"
+            >
+              <X size={15} />
+            </button>
           </div>
         </div>
       )}
-    </div>
+    </SmoothHeight>
   );
 }

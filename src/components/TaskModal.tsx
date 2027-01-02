@@ -14,6 +14,7 @@ import { useClosing } from '../hooks/useClosing';
 import { useScrollLock } from '../hooks/useScrollLock';
 import { newPicker, NO_CHANGES, readPicker, toAdd, WindowReminders, type AddToAll, type ReminderChanges } from './Reminders';
 import RepeatPicker, { pickOf, readRepeat, type RepeatPick } from './RepeatPicker';
+import SmoothHeight from './SmoothHeight';
 import { StagedFiles } from './TaskFiles';
 
 /** Team mode (the owner): the task goes to someone in one of your teams. */
@@ -197,6 +198,7 @@ interface RowProps {
 /** A part of the window under the card: its sign in colour, its name, and what you set there. */
 function Row({ look, icon, title, note, ask, children }: RowProps) {
   const id = `task-row-${look}`;
+  const Body = look === 'when' ? SmoothHeight : 'div'; // (Repeat and Remind me do that themselves)
   return (
     <section className={`task-row look-${look} ${ask ? 'ask' : ''}`} aria-labelledby={title ? id : undefined}>
       <span className="task-row-sign" aria-hidden="true">{icon}</span>
@@ -206,7 +208,7 @@ function Row({ look, icon, title, note, ask, children }: RowProps) {
           {note && <em> {note}</em>}
         </h3>
       )}
-      <div className="task-row-body">{children}</div>
+      <Body className="task-row-body">{children}</Body>
     </section>
   );
 }
@@ -645,17 +647,15 @@ export default function TaskModal({ task, giveTo, reminders, onClose, onSave, on
               </div>
               {picking && (
                 <div className="unfold">
-                  <div>
-                    <div className="field-grid">
-                      <label className="field">
-                        <span className="label">Starts</span>
-                        <input type="datetime-local" className="input" value={start} onChange={(e) => setStart(e.target.value)} />
-                      </label>
-                      <label className="field">
-                        <span className="label">Due</span>
-                        <input type="datetime-local" className="input" value={due} onChange={(e) => setDue(e.target.value)} />
-                      </label>
-                    </div>
+                  <div className="field-grid">
+                    <label className="field">
+                      <span className="label">Starts</span>
+                      <input type="datetime-local" className="input" value={start} onChange={(e) => setStart(e.target.value)} />
+                    </label>
+                    <label className="field">
+                      <span className="label">Due</span>
+                      <input type="datetime-local" className="input" value={due} onChange={(e) => setDue(e.target.value)} />
+                    </label>
                   </div>
                 </div>
               )}
