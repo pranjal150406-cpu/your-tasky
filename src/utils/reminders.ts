@@ -143,13 +143,13 @@ export const repeats = (r: Pick<Reminder, 'every' | 'daily'>): boolean => Boolea
  * When a reminder goes off next after `after` (ms), or null when it won't any more (or can't yet). A repeating one
  * goes off at its first time, then every so often, up to the task's due date.
  */
-export function nextFire(r: Pick<Reminder, 'at' | 'firesAt' | 'every' | 'daily' | 'from' | 'until'>, after: number): number | null {
+export function nextFire(r: Pick<Reminder, 'at' | 'firesAt' | 'every' | 'daily' | 'from' | 'until' | 'createdAt'>, after: number): number | null {
   if (r.at && (r.every || r.daily)) {
     const start = Date.parse(r.at);
     const step = (r.every ?? 0) * 60_000;
     const told = r.firesAt ? Date.parse(r.firesAt) : 0; // (a daily one's next time as the database worked it out)
     const t = r.daily
-      ? told > after ? told : dailyNext(r.daily, after, r.from)
+      ? told > after ? told : dailyNext(r.daily, Math.max(after, Date.parse(r.createdAt)), r.from) // (of a repeating task: from its last one on)
       : start > after ? start : start + (Math.floor((after - start) / step) + 1) * step;
     return t === null || (r.until && t > Date.parse(r.until)) ? null : t;
   }

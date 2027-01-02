@@ -4,7 +4,8 @@ import { GLIDE, reducedMotion } from '../utils/motion';
 /**
  * What's about to happen to the list (asked by the user 24 Dec 2026, ideas A and B of the animation preview):
  * - tick: its circle pops and a line crosses out its name; then it glides down to the finished ones (or, on a list
- *   it isn't on any more, like Today, it slides away and the cards under it close the gap)
+ *   it isn't on any more, like Today, it slides away and the cards under it close the gap). A task that repeats: it
+ *   slides away too, and the next one comes in at its place
  * - untick, reorder (another order, or a task saved with new dates): the cards glide to their new places
  * - delete: the cards slide away, and the ones under them move up into the gap
  * - restore (Undo), add: the cards under make room, and it comes in
@@ -41,8 +42,9 @@ interface Before {
   until: number;
 }
 
-/** The task cards (each has its task's id in data-id). */
+/** The task cards (each has its task's id in data-id; of a task that repeats, data-turn says which one of them it is). */
 const CARDS = '.task-list > li[data-id]';
+const nameOf = ({ dataset }: HTMLElement) => (dataset.turn ? `${dataset.id} ${dataset.turn}` : dataset.id!);
 /**
  * Rows in the list that aren't cards ("Show all 5 tasks", the "Done" row, on the team lists; the days on Upcoming; the
  * finished tasks on All tasks): they move with the cards (or they'd jump to their new place at once, over the cards still
@@ -235,6 +237,8 @@ function play(area: HTMLElement, ghosts: HTMLElement, b: Before, folded: Readonl
   const now = new Map(cards.map((el) => [el.dataset.id!, el]));
   const places = new Map([...cards, ...rows].map((el) => [el, el.getBoundingClientRect()]));
   const ticked = b.change.kind === 'tick' ? b.change.id : null;
+  /** Ticked, and here is the next one already (a task that repeats). */
+  const isNext = (id: string) => id === ticked && b.cards.has(id) && now.has(id) && nameOf(b.cards.get(id)!.el) !== nameOf(now.get(id)!);
   // A card far from the screen, before and after, is just in its new place: nobody sees it move, and every one that
   // moves costs the browser time (on a slow phone, a tick on a long list took most of a second). "Far": more than a
   // screen away, in case somebody scrolls meanwhile. (The page goes back to `b.scroll` after this.)
@@ -251,7 +255,7 @@ function play(area: HTMLElement, ghosts: HTMLElement, b: Before, folded: Readonl
 
   for (const [id, el] of now) {
     const old = b.cards.get(id);
-    if (!old) {
+    if (!old || isNext(id)) {
       if (!near(places.get(el)!, box)) continue;
       // New here: Undo brought it back (it comes from where it went), or it was just added; or it comes into sight
       // (on the team lists, the 4th card, when one of the 3 above "Show all" goes): it fades in.
@@ -299,7 +303,7 @@ function play(area: HTMLElement, ghosts: HTMLElement, b: Before, folded: Readonl
   // Gone from the list: a copy slides away where it was. Folded away (still on the list): it sinks and fades. A ticked one
   // going to the folded "Done" slides away, ticked.
   for (const [id, old] of b.cards) {
-    if (now.has(id) || outOfSight(old)) continue;
+    if ((now.has(id) && !isNext(id)) || outOfSight(old)) continue;
     if (folded.has(id) && id !== ticked) leave(old, false, atOld(old.box), ghosts, t.move, 'sink');
     else leave(old, id === ticked, atOld(old.box), ghosts, t.leave);
   }
@@ -366,7 +370,7 @@ export function useListMotion(
         scroll: window.scrollY,
         cards,
         rows,
-        order: orderOf(cards.keys(), rows.keys()),
+        order: orderOf([...cards.values()].map((c) => nameOf(c.el)), rows.keys()),
         until: performance.now() + (change.kind === 'add' ? 10_000 : 1500),
       };
     },
@@ -396,7 +400,7 @@ export function useListMotion(
     const rows = [...el.querySelectorAll<HTMLElement>(ROWS)];
     const c = b.change;
     const came =
-      orderOf(cards.map((x) => x.dataset.id!), rows.map((x) => x.dataset.move!)) !== b.order ||
+      orderOf(cards.map(nameOf), rows.map((x) => x.dataset.move!)) !== b.order ||
       ((c.kind === 'tick' || c.kind === 'untick') &&
         cards.find((x) => x.dataset.id === c.id)?.classList.contains('is-done') === (c.kind === 'tick'));
     if (!came) return;

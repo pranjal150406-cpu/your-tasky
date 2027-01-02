@@ -2,7 +2,7 @@
 // - cloud: the `tasks` table in Supabase (see supabase/schema.sql)
 // - local: this browser's localStorage (the fallback when no keys are set)
 import { TASK_DETAILS_MAX, TASK_TITLE_MAX } from '../constants';
-import type { Priority, Task, TaskInput, TaskStatus } from '../types';
+import type { Priority, Repeat, Task, TaskInput, TaskStatus } from '../types';
 import { signOutDeletedAccount } from './auth';
 import { gotNoAnswer, unreachable, UnreachableError } from './internet';
 import { read, write } from './storage';
@@ -45,7 +45,7 @@ const localTasks: TaskService = {
       createdAt: now,
       updatedAt: now,
     };
-    write(TASKS_KEY, [...readAll(), task]);
+    write(TASKS_KEY, [...readAll().filter((t) => t.id !== id), task]);
     return task;
   },
 
@@ -88,6 +88,8 @@ interface TaskRow {
   priority: Priority;
   start_date: string | null;
   due_date: string | null;
+  /** Missing until schema.sql is run again for tasks that repeat. */
+  repeat?: Repeat | null;
   completed_at: string | null;
   created_at: string;
   updated_at: string;
@@ -96,7 +98,11 @@ interface TaskRow {
 // Postgres sends "2026-12-05T06:00:00+00:00"; the app compares dates as ISO strings, so normalise.
 const iso = (v: string | null) => (v ? new Date(v).toISOString() : null);
 
+/** The database has tasks that repeat (known from the first task it sends). Without, "doesn't repeat" isn't sent to it. */
+let canRepeat = false;
+
 function fromRow(r: TaskRow): Task {
+  canRepeat = r.repeat !== undefined;
   return {
     id: r.id,
     userId: r.user_id,
@@ -106,6 +112,7 @@ function fromRow(r: TaskRow): Task {
     priority: r.priority,
     startDate: iso(r.start_date),
     dueDate: iso(r.due_date),
+    repeat: r.repeat ?? null,
     completedAt: iso(r.completed_at),
     createdAt: iso(r.created_at)!,
     updatedAt: iso(r.updated_at)!,
@@ -120,6 +127,7 @@ function toRow(input: Partial<TaskInput>): Partial<TaskRow> {
   if (input.priority !== undefined) row.priority = input.priority;
   if (input.startDate !== undefined) row.start_date = input.startDate;
   if (input.dueDate !== undefined) row.due_date = input.dueDate;
+  if (input.repeat || (input.repeat === null && canRepeat)) row.repeat = input.repeat;
   return row;
 }
 
@@ -141,6 +149,10 @@ function fail(error: { message: string; code?: string }, what = 'save to the clo
   if (error.code === 'P0001') throw new Error(error.message);
   const long = tooLong(error);
   if (long) throw new Error(long);
+  // PGRST204 = there's no such column.
+  if (error.code === 'PGRST204' && error.message.includes('repeat')) {
+    throw new Error('Tasks that repeat aren’t set up in the database yet. Run supabase/schema.sql again in Supabase’s SQL Editor.');
+  }
   // 23503 = the task points at a user that no longer exists: the account was deleted while still logged in here.
   if (error.code === '23503' && supabase) {
     void signOutDeletedAccount(supabase);
@@ -149,6 +161,9 @@ function fail(error: { message: string; code?: string }, what = 'save to the clo
   if (gotNoAnswer(error.message)) throw unreachable();
   throw new Error(`Couldn’t ${what}: ${error.message}`);
 }
+
+/** Supabase sends at most this many rows at a time: with more tasks, the newest would be missing. So a full page is asked on. */
+const PAGE = 1000;
 
 // completed_at and updated_at are set by a database trigger, so every device agrees on them.
 function cloudTasks(client: NonNullable<typeof supabase>): TaskService {
@@ -160,9 +175,13 @@ function cloudTasks(client: NonNullable<typeof supabase>): TaskService {
       // Row-level security already limits this to the logged-in user's tasks, plus the team tasks they gave
       // or were given. Those belong to Team mode, so they're left out here (filtered in the browser, which
       // also works on a database from before Team tasks, where the team_id column doesn't exist yet).
-      const { data, error } = await client.from('tasks').select('*').order('created_at');
-      if (error) fail(error, 'load your tasks');
-      return (data as TaskRow[]).filter((r) => !r.team_id).map(fromRow);
+      const rows: TaskRow[] = [];
+      for (;;) {
+        const { data, error } = await client.from('tasks').select('*').order('created_at').order('id').range(rows.length, rows.length + PAGE - 1);
+        if (error) fail(error, 'load your tasks');
+        rows.push(...(data as TaskRow[]));
+        if (data.length !== PAGE) return rows.filter((r) => !r.team_id).map(fromRow);
+      }
     },
 
     async create(_userId, input, id) {

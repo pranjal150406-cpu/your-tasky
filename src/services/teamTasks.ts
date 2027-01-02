@@ -81,6 +81,7 @@ function fromRow(r: TeamTaskRow): TeamTask {
     priority: r.priority,
     startDate: iso(r.start_date),
     dueDate: iso(r.due_date),
+    repeat: null, // (only your own tasks repeat)
     submittedAt: iso(r.submitted_at),
     completedAt: iso(r.completed_at),
     createdAt: iso(r.created_at)!,

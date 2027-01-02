@@ -1,4 +1,4 @@
-import { AlarmClock, Check, CircleDashed, Flag, Text } from 'lucide-react';
+import { AlarmClock, Check, CircleDashed, Flag, Repeat, Text } from 'lucide-react';
 import { memo, type CSSProperties } from 'react';
 import { PRIORITY_LABELS } from '../constants';
 import { useFlashCard } from '../hooks/useFlashCard';
@@ -7,6 +7,7 @@ import type { Reminder, Task } from '../types';
 import { clockTime, dayFromToday, dayShort, formatDateTime, inSentence, lateBy, timeLeft } from '../utils/dates';
 import type { DayView } from '../utils/dayPages';
 import { nextReminder } from '../utils/reminders';
+import { repeatText } from '../utils/repeat';
 import { isOverdue } from '../utils/taskFilters';
 
 interface Props {
@@ -50,6 +51,7 @@ function BigCard({ task, view, now, at, onToggle, onOpen, flash, reminders }: Pr
     <li
       ref={ref}
       data-id={task.id} // (for moving the cards: useListMotion)
+      data-turn={task.repeat?.times || undefined}
       className={`big-card ${follows ? 'from-shape' : ''} big-${task.priority} ${done ? 'is-done' : ''} ${flash ? 'flash' : ''}`}
       style={{ '--tilt': `${tiltOf(task.id)}deg`, '--at': at } as CSSProperties}
     >
@@ -84,6 +86,12 @@ function BigCard({ task, view, now, at, onToggle, onOpen, flash, reminders }: Pr
             <span>
               <CircleDashed size={12} strokeWidth={2.4} />
               In progress
+            </span>
+          )}
+          {task.repeat && task.dueDate && (
+            <span title="It repeats: ticked, it comes again">
+              <Repeat size={12} strokeWidth={2.4} />
+              {repeatText(task.repeat, task.dueDate)}
             </span>
           )}
           {next && (

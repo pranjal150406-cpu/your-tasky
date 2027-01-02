@@ -7,6 +7,7 @@ import type { Reminder, Task } from '../types';
 import { dayFromToday, formatDate, formatDateTime } from '../utils/dates';
 import type { Beside } from '../utils/dayPages';
 import { nextReminder, reminderText, repeats } from '../utils/reminders';
+import { repeatText } from '../utils/repeat';
 import { isOverdue } from '../utils/taskFilters';
 import TaskText from './TaskText';
 
@@ -51,6 +52,7 @@ function TaskItem({ task, now, beside, at = 0, showAdded = false, onToggle, onEd
     <li
       ref={ref}
       data-id={task.id} // (for moving the cards: useListMotion)
+      data-turn={task.repeat?.times || undefined}
       className={`task ${follows ? 'from-shape' : ''} ${beside ? 'on-line' : ''} ${done ? 'is-done' : ''} ${overdue ? 'is-overdue' : ''} ${soon ? `due-${soon}` : ''} ${flash ? 'flash' : ''} ${panel ? 'reminders-open' : ''} priority-edge-${task.priority}`}
       style={beside && ({ '--at': at } as CSSProperties)}
     >
@@ -116,12 +118,19 @@ function TaskItem({ task, now, beside, at = 0, showAdded = false, onToggle, onEd
               {formatDateTime(task.dueDate)}
             </span>
           )}
+          {/* (Only a task that repeats has this sign; every reminder has the clock.) */}
+          {task.repeat && task.dueDate && (
+            <span className="meta" title="It repeats: ticked, it comes again">
+              <Repeat size={12} />
+              {repeatText(task.repeat, task.dueDate)}
+            </span>
+          )}
           {next && (
             <span
               className="meta reminder-meta"
               title={`Next reminder: ${formatDateTime(next.at)}${repeats(next.reminder) ? ` (${reminderText(next.reminder).replace(/^Every/, 'every')})` : ''}`}
             >
-              {repeats(next.reminder) ? <Repeat size={12} /> : <AlarmClock size={12} />}
+              <AlarmClock size={12} />
               {formatDateTime(next.at)}
             </span>
           )}

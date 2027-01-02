@@ -3897,6 +3897,7 @@ kbd {
 .look-who { --sign-a: #14a39a; --sign-b: #0b7583; }
 .look-status { --sign-a: #27b07c; --sign-b: #0b8d66; }
 .look-when { --sign-a: #4b8dff; --sign-b: #2c5fe0; }
+.look-repeat { --sign-a: #f59b38; --sign-b: #dd6b20; }
 .look-remind { --sign-a: #a24ce6; --sign-b: #e0488f; }
 .look-files { --sign-a: #f59b38; --sign-b: #dd6b20; }
 .task-row > h3 {

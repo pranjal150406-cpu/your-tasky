@@ -17,6 +17,8 @@ create table if not exists public.tasks (
 );
 
 create index if not exists tasks_user_id_idx on public.tasks (user_id);
+-- How it repeats (your own tasks): see "Tasks that repeat" further down.
+alter table public.tasks add column if not exists repeat jsonb;
 
 -- Row-level security: you see and change your own tasks. Team tasks (given by a team owner to a member)
 -- add a few columns and rules: they're further down, after the teams tables ("Team tasks").
@@ -2043,7 +2045,8 @@ alter table public.notifications add column if not exists cleared_at timestamptz
 alter table public.notifications add column if not exists repeat_every int; -- a repeating reminder's line: how often
 alter table public.notifications add column if not exists repeat_days int[]; -- …and a daily one's days (1 Monday … 7 Sunday)
 -- The reminders the bell makes by itself, for one person: "due soon" (within a day) for the tasks they do, their
--- own ones too, and "overdue" (up to a week late) for those and for the tasks they gave, each once per due date; then
+-- own ones too (not for a task that comes every day: it would say so every day), and "overdue" (up to a week late) for
+-- those and for the tasks they gave, each once per due date; then
 -- the reminders they set themselves that have gone off (see "Reminders" at the end): a repeating one is one line a
 -- task, which comes back to the top and counts each time it goes off. my_notifications() (below) calls it when the
 -- list loads; for people with pop-ups on, a job also calls it every minute, so they pop up on time with the app
@@ -2070,6 +2073,7 @@ begin
     left join public.teams tm on tm.id = t.team_id
     where t.status in ('todo', 'in_progress')
       and t.due_date > now() and t.due_date <= now() + interval '1 day'
+      and not public.repeats_daily(t.repeat, t.due_date)
       and ((t.team_id is null and t.user_id = person)
            or (t.team_id is not null and t.assignee_id = person
                and exists (select 1 from public.team_members m where m.team_id = t.team_id and m.user_id = person)))
@@ -2108,20 +2112,22 @@ begin
   on conflict (user_id, task_id, remind_for) where kind = 'reminder' do nothing;
 
   -- Your repeating reminders, daily ones too: the last time each went off (in the last week, up to the task's due
-  -- date, while the task isn't finished; least() leaves out a missing due date; a daily one not before it was set).
+  -- date, while the task isn't finished; least() leaves out a missing due date; not before it was set). A daily one on a
+  -- task that repeats goes on after the due date: until you've done it, and then for the next one.
   -- One line a task: the one it has comes back to the top, unread, counting one more ("· 3 times"); with none (or
   -- after you cleared it), a new one. A time that's been told already is skipped.
   for rep in
     select distinct on (t.id) t.id as task, t.title, f.at, coalesce(r.repeat_every, 1440) as every, r.daily_days as days
     from public.task_reminders r
     join public.tasks t on t.id = r.task_id
-    cross join lateral (select least(now() + interval '30 seconds', t.due_date) as upto) u
+    cross join lateral (select least(now() + interval '30 seconds',
+                                     case when r.daily_at is null or t.repeat is null then t.due_date end) as upto) u
     cross join lateral (select case
       when r.repeat_every is not null then public.reminder_last(r.remind_at, r.repeat_every, u.upto)
       when r.daily_at is not null then public.reminder_day_time(r.daily_at, r.daily_days, r.zone, t.start_date, u.upto, false)
     end as at) f
     where r.user_id = person and t.user_id = person and t.team_id is null and t.status <> 'done'
-      and f.at > now() - interval '7 days' and (r.daily_at is null or f.at >= r.created_at)
+      and f.at > now() - interval '7 days' and f.at >= r.created_at
     order by t.id, f.at desc, coalesce(r.repeat_every, 1440)
   loop
     continue when exists (select 1 from public.notifications x
@@ -3717,6 +3723,8 @@ select public.erase_dm_chat_if_empty(c.id) from public.dm_chats c where c.user_a
 -- A daily one (asked for by the user, 1 Jan 2027: "if I have to start studying at 8 am") repeats too, but by the clock:
 -- at 8:00 on the days you pick (daily_at, daily_days), in the time zone it was set in. So it stays at 8:00 when the
 -- clocks change, which "every 24 hours" wouldn't. It doesn't come before the day the task starts.
+-- On a task that repeats (see "Tasks that repeat", below), each next one has the same reminders again: they stay as long
+-- as the task, and move along with its dates.
 
 create table if not exists public.task_reminders (
   id         uuid primary key default gen_random_uuid(),
@@ -3739,6 +3747,8 @@ alter table public.task_reminders add constraint task_reminders_repeat_check
 alter table public.task_reminders add column if not exists daily_at time;
 alter table public.task_reminders add column if not exists daily_days int[];
 alter table public.task_reminders add column if not exists zone text;
+-- A snoozed one, on a task that repeats: only for this one (the reminder it comes from stays, for the next ones).
+alter table public.task_reminders add column if not exists snoozed boolean not null default false;
 alter table public.task_reminders drop constraint if exists task_reminders_daily_check;
 alter table public.task_reminders add constraint task_reminders_daily_check check (
   case when daily_at is null then daily_days is null and zone is null
@@ -3902,9 +3912,10 @@ $$;
 
 -- Your reminders, on your own tasks, with when each goes off (fires_at; null: "before it's due" on a task with
 -- no due date, or a repeating one past its task's due date), the soonest first. A repeating one: its next time,
--- how often (repeat_every) or on which days (daily_at, daily_days, zone), the due date it stops at (repeat_until), and
--- for a daily one the day it starts (repeat_from). Set times more than a week old are cleared away first, and repeating
--- ones a week after their task's due date.
+-- how often (repeat_every) or on which days (daily_at, daily_days, zone), the due date it stops at (repeat_until; none for
+-- a daily one on a task that repeats), and for a daily one the day it starts (repeat_from). Set times more than a week old
+-- are cleared away first, and repeating ones a week after their task's due date (not on a task that repeats: its next one
+-- has them again).
 drop function if exists public.my_reminders();
 create function public.my_reminders()
 returns table (id uuid, task_id uuid, remind_at timestamptz, before_due int, fires_at timestamptz, created_at timestamptz,
@@ -3920,34 +3931,41 @@ begin
   if me is null then
     raise exception 'Please log in first.';
   end if;
-  delete from public.task_reminders r
-  where r.user_id = me and r.repeat_every is null and r.daily_at is null and r.remind_at < now() - interval '7 days';
+  delete from public.task_reminders r using public.tasks t
+  where r.user_id = me and r.repeat_every is null and r.daily_at is null and r.remind_at < now() - interval '7 days'
+    and t.id = r.task_id and (t.repeat is null or r.snoozed);
   delete from public.task_reminders r using public.tasks t
   where r.user_id = me and (r.repeat_every is not null or r.daily_at is not null)
-    and t.id = r.task_id and t.due_date < now() - interval '7 days';
+    and t.id = r.task_id and t.repeat is null and t.due_date < now() - interval '7 days';
   return query
     select r.id, r.task_id, r.remind_at, r.before_due,
            case
              when again.at is null and r.repeat_every is null and r.daily_at is null
                then coalesce(r.remind_at, t.due_date - make_interval(mins => r.before_due))
-             when t.due_date is null or again.at <= t.due_date then again.at
+             when stops.at is null or again.at <= stops.at then again.at
            end,
-           r.created_at, r.repeat_every, case when r.repeat_every is not null or r.daily_at is not null then t.due_date end,
+           r.created_at, r.repeat_every, stops.at,
            r.daily_at, r.daily_days, r.zone, case when r.daily_at is not null then t.start_date end
     from public.task_reminders r
     join public.tasks t on t.id = r.task_id
     cross join lateral (select case
       when r.repeat_every is not null then public.reminder_next(r.remind_at, r.repeat_every, now())
-      when r.daily_at is not null then public.reminder_day_time(r.daily_at, r.daily_days, r.zone, t.start_date, now(), true)
+      -- (created_at: on a task that repeats, from when on it's about this one.)
+      when r.daily_at is not null
+        then public.reminder_day_time(r.daily_at, r.daily_days, r.zone, t.start_date, greatest(now(), r.created_at), true)
     end as at) again
+    cross join lateral (select case
+      when r.repeat_every is not null or (r.daily_at is not null and t.repeat is null) then t.due_date
+    end as at) stops
     where r.user_id = me and t.user_id = me and t.team_id is null
+      and not (r.snoozed and r.remind_at <= now()) -- (went off: done with)
     order by 5 nulls last, r.created_at, r.id;
 end;
 $$;
 
 -- Adds a reminder to one of your own tasks: at a set time, minutes before it's due, every so many minutes (the
 -- first time that long from now), or at a time on the clock on some days (neither if the first time is after the task is
--- due). One it already has: nothing changes. Returns the reminder's id.
+-- due; the latter does go on a task that repeats). One it already has: nothing changes. Returns the reminder's id.
 drop function if exists public.add_reminder(uuid, timestamptz, int);
 drop function if exists public.add_reminder(uuid, timestamptz, int, int);
 drop function if exists public.add_reminder(uuid, timestamptz, int, int, time, int[], text);
@@ -3990,7 +4008,7 @@ begin
     if found_id is not null then
       return found_id; -- it has that one already
     end if;
-    if num_nonnulls(every_minutes, at_clock) > 0 and its.due_date < first_at then
+    if (every_minutes is not null or (at_clock is not null and its.repeat is null)) and its.due_date < first_at then
       raise exception 'It would first go off after the task is due: pick %.',
         case when at_clock is null then 'a shorter time' else 'another time or day' end;
     end if;
@@ -4031,7 +4049,8 @@ $$;
 
 -- "Add to all my tasks": the reminder goes on each of your unfinished tasks that has room for it (fewer than 10);
 -- one "before it's due" only on those with a due date still ahead, and a repeating or daily one only where it first
--- goes off by the due date. Tasks that have it already stay as they are. Returns how many tasks got it.
+-- goes off by the due date. (On a task that repeats, a daily one and one "before it's due" always have a next time.)
+-- Tasks that have it already stay as they are. Returns how many tasks got it.
 drop function if exists public.apply_reminder_to_all(timestamptz, int);
 drop function if exists public.apply_reminder_to_all(timestamptz, int, int);
 drop function if exists public.apply_reminder_to_all(timestamptz, int, int, time, int[], text);
@@ -4065,8 +4084,9 @@ begin
       when at_clock is not null then public.reminder_day_time(at_clock, its_days, its_zone, t.start_date, now(), true)
       else first_at end as at) f
     where t.user_id = me and t.team_id is null and t.status <> 'done'
-      and (minutes_before is null or t.due_date > now())
-      and (num_nonnulls(every_minutes, at_clock) = 0 or t.due_date is null or t.due_date >= f.at)
+      and (minutes_before is null or t.due_date > now() or t.repeat is not null)
+      and (num_nonnulls(every_minutes, at_clock) = 0 or t.due_date is null or t.due_date >= f.at
+           or (at_clock is not null and t.repeat is not null))
       and (select count(*) from public.task_reminders r where r.task_id = t.id) < 10
     on conflict do nothing
     returning 1
@@ -4080,7 +4100,8 @@ end;
 $$;
 
 -- Snooze: the reminder (its notification) goes off again in a while. It's marked read; a set time that just went
--- off moves (a "before it's due" one stays: it belongs to the due date). Returns when it goes off again.
+-- off moves (a "before it's due" one stays: it belongs to the due date; and on a task that repeats, a set time stays too,
+-- for the next ones). Returns when it goes off again.
 drop function if exists public.snooze_reminder(uuid, int);
 create function public.snooze_reminder(notification uuid, minutes int)
 returns timestamptz
@@ -4093,6 +4114,7 @@ declare
   task uuid;
   fired timestamptz;
   again timestamptz := date_trunc('second', now()) + make_interval(mins => minutes);
+  repeating boolean;
 begin
   if me is null then
     raise exception 'Please log in first.';
@@ -4103,17 +4125,19 @@ begin
   select n.task_id, n.remind_for into task, fired
   from public.notifications n
   where n.id = notification and n.user_id = me and n.kind = 'reminder';
-  if task is null
-     or not exists (select 1 from public.tasks t where t.id = task and t.user_id = me and t.team_id is null) then
+  select t.repeat is not null into repeating from public.tasks t where t.id = task and t.user_id = me and t.team_id is null;
+  if repeating is null then
     raise exception 'That task isn’t there any more.';
   end if;
   update public.notifications n set read_at = now() where n.id = notification and n.read_at is null;
   delete from public.task_reminders r
-  where r.task_id = task and r.remind_at = fired and r.repeat_every is null and r.daily_at is null;
-  if (select count(*) from public.task_reminders r where r.task_id = task) >= 10 then
+  where r.task_id = task and r.remind_at = fired and r.repeat_every is null and r.daily_at is null
+    and (r.snoozed or not repeating);
+  if not repeating and (select count(*) from public.task_reminders r where r.task_id = task) >= 10 then
     raise exception 'A task can have up to 10 reminders.';
   end if;
-  insert into public.task_reminders (task_id, user_id, remind_at) values (task, me, again) on conflict do nothing;
+  insert into public.task_reminders (task_id, user_id, remind_at, snoozed) values (task, me, again, repeating)
+  on conflict do nothing;
   perform public.tell_about_reminders(me);
   begin
     perform realtime.send(jsonb_build_object('read', true), 'notification', 'tasks:' || me::text, true);
@@ -4160,8 +4184,8 @@ begin
 end;
 $$;
 
--- A task with reminders gets a new due or start date, or is finished (or not any more): your other open apps set their
--- timers again.
+-- A task with reminders gets a new due or start date, is finished (or not any more), or starts or stops repeating: your
+-- other open apps set their timers again.
 create or replace function public.tasks_tell_reminders()
 returns trigger
 language plpgsql
@@ -4171,7 +4195,7 @@ as $$
 begin
   if new.team_id is null
      and (new.due_date is distinct from old.due_date or new.status is distinct from old.status
-          or new.start_date is distinct from old.start_date)
+          or new.start_date is distinct from old.start_date or new.repeat is distinct from old.repeat)
      and exists (select 1 from public.task_reminders r where r.task_id = new.id) then
     perform public.tell_about_reminders(new.user_id);
   end if;
@@ -4181,7 +4205,7 @@ $$;
 
 drop trigger if exists tasks_tell_reminders on public.tasks;
 create trigger tasks_tell_reminders
-  after update of due_date, start_date, status on public.tasks
+  after update of due_date, start_date, status, repeat on public.tasks
   for each row execute function public.tasks_tell_reminders();
 
 revoke execute on function public.tell_about_reminders(uuid), public.reminder_zone(text),
@@ -4197,6 +4221,137 @@ grant execute on function public.my_reminders(), public.add_reminder(uuid, times
   public.remove_reminder(uuid), public.apply_reminder_to_all(timestamptz, int, int, time, int[], text),
   public.snooze_reminder(uuid, int), public.stop_repeating_reminders(uuid, boolean)
   to authenticated;
+
+-- ───────────────────────────────────────────── Tasks that repeat (Personal mode) ─────
+-- "Every Saturday" (asked for by the user, 2 Jan 2027). It's one task all the time, with how it repeats in `repeat`:
+--   unit ('day', 'week', 'month', 'year') and every (1 to 365): every 2 weeks;
+--   days (weeks: [1, 4], 1 Monday … 7 Sunday) or day (months and years: the 31st is a shorter month's last day);
+--   zone: whose clock and calendar count; times: how often it was ticked;
+--   on: the day it was planned for, while you've moved this one to another day; last: the dates of the one ticked last.
+-- Ticked, the app (src/utils/repeat.ts) gives it its next dates, and adds a finished copy of it with the dates it had. The
+-- copy's id is the task's own, with the due date in place of its last part: sent twice, it's still one copy.
+
+create or replace function public.task_repeat_ok(rule jsonb)
+returns boolean
+language plpgsql
+immutable
+set search_path = ''
+as $$
+begin
+  return coalesce(
+    jsonb_typeof(rule) = 'object' and length(rule::text) < 1000
+    and rule->>'unit' in ('day', 'week', 'month', 'year')
+    and (rule->>'every')::int between 1 and 365
+    and (rule->>'times')::int >= 0
+    and rule->>'zone' ~ '^[A-Za-z][A-Za-z0-9_+/-]{1,63}$'
+    and case rule->>'unit'
+      when 'day' then true
+      when 'week' then jsonb_array_length(rule->'days') between 1 and 7 and rule->'days' <@ '[1, 2, 3, 4, 5, 6, 7]'
+      else (rule->>'day')::int between 1 and 31 end
+    and (rule->>'on' is null or (rule->>'on' ~ '^\d{4}-\d\d-\d\d$' and (rule->>'on')::date is not null)),
+    false);
+exception when others then
+  return false; -- (something in it isn't a number, or a date)
+end;
+$$;
+alter table public.tasks drop constraint if exists tasks_repeat_check;
+alter table public.tasks add constraint tasks_repeat_check
+  check (repeat is null or (team_id is null and due_date is not null and public.task_repeat_ok(repeat)));
+
+-- The day one of them is planned for: its due date's, by the clock where it was set, unless you moved this one.
+create or replace function public.repeat_day(rule jsonb, due timestamptz)
+returns date
+language sql
+stable
+set search_path = ''
+as $$
+  select coalesce((rule->>'on')::date, (due at time zone coalesce(public.reminder_zone(rule->>'zone'), 'UTC'))::date);
+$$;
+
+-- It comes on the day before too: every day, or from Monday to Friday (but on a Monday). Then "due soon" says nothing new.
+create or replace function public.repeats_daily(rule jsonb, due timestamptz)
+returns boolean
+language sql
+stable
+set search_path = ''
+as $$
+  select case rule->>'unit'
+    when 'day' then rule->>'every' = '1'
+    when 'week' then rule->'days' @> to_jsonb((extract(isodow from public.repeat_day(rule, due))::int + 5) % 7 + 1)
+    else false end;
+$$;
+
+-- One is ticked, or that's taken back: `times` goes up or down, and its dates change with it. Its reminders go along, by as
+-- many days, at the same time on the clock. (The ones "before it's due" do that by themselves, and daily ones have no date.)
+-- From now on they count for this one (created_at): a time that has passed doesn't go off, nor one for the one you've just
+-- done. What the bell said about that one is read, and its snoozed reminders go. Of its finished copies, the newest 60 stay.
+create or replace function public.tasks_next_turn()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  forward boolean;
+  days int;
+  its_zone text;
+  moving public.task_reminders[];
+begin
+  if old.repeat is null or new.repeat is null or old.due_date is null or new.due_date is null
+     or old.repeat->>'times' = new.repeat->>'times' then
+    return null;
+  end if;
+  forward := (new.repeat->>'times')::int > (old.repeat->>'times')::int;
+  days := public.repeat_day(new.repeat, new.due_date) - public.repeat_day(old.repeat, old.due_date);
+  its_zone := coalesce(public.reminder_zone(new.repeat->>'zone'), 'UTC');
+
+  -- (Taken out, and put in again with the new times: one by one, one could land on the time of another that's still to move.)
+  with gone as (
+    delete from public.task_reminders r where r.task_id = new.id and r.remind_at is not null and r.daily_at is null returning r
+  )
+  select array_agg(gone.r) into moving from gone;
+  insert into public.task_reminders (id, task_id, user_id, remind_at, repeat_every)
+  select m.id, m.task_id, m.user_id, (m.remind_at at time zone its_zone + make_interval(days => days)) at time zone its_zone, m.repeat_every
+  from unnest(moving) m
+  where not m.snoozed
+  on conflict do nothing;
+  update public.task_reminders r
+  set created_at = case when forward then greatest(now(), old.due_date) else now() end
+  where r.task_id = new.id;
+
+  if forward then
+    update public.notifications n set read_at = now()
+    where n.user_id = new.user_id and n.task_id = new.id and n.read_at is null and n.kind in ('reminder', 'due_soon', 'overdue');
+    if found then
+      begin
+        perform realtime.send(jsonb_build_object('read', true), 'notification', 'tasks:' || new.user_id::text, true);
+      exception when others then
+        null; -- Realtime isn't there: the app loads them again when you come back to it
+      end;
+    end if;
+    delete from public.tasks t where t.id in (
+      select x.id from public.tasks x
+      where x.user_id = new.user_id and x.team_id is null and x.status = 'done' and x.repeat is null
+        and x.id <> new.id and left(x.id::text, 24) = left(new.id::text, 24)
+      order by x.completed_at desc, x.id desc offset 60
+    );
+  end if;
+  return null;
+exception when others then
+  raise warning 'tasks_next_turn: %', sqlerrm; -- (its reminders stay as they were; the tick itself counts)
+  return null;
+end;
+$$;
+
+drop trigger if exists tasks_next_turn on public.tasks;
+create trigger tasks_next_turn
+  after update of repeat on public.tasks
+  for each row execute function public.tasks_next_turn();
+
+revoke execute on function public.repeat_day(jsonb, timestamptz), public.repeats_daily(jsonb, timestamptz),
+  public.tasks_next_turn() from public, anon, authenticated;
+revoke execute on function public.task_repeat_ok(jsonb) from public, anon;
+grant execute on function public.task_repeat_ok(jsonb) to authenticated; -- (the check on the table runs as whoever saves)
 
 -- ───────────────────────────────────────────── Chat extras (Team mode, step 8) ─────
 -- In task chats and personal chats alike (asked for by the user, 22 Dec 2026):

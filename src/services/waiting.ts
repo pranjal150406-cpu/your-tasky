@@ -26,6 +26,8 @@ export interface Waiting {
   deleted: boolean;
   /** A new task that was sent, but no answer came: the server may have it. */
   tried?: boolean;
+  /** The finished copy of a repeating task: it's part of that task's tick, so it doesn't count as a change of its own. */
+  copy?: boolean;
   /** When the last change was made (ISO), and when it was ticked. */
   at: string;
   doneAt?: string;
@@ -79,22 +81,31 @@ export function changed(task: Task, change: Partial<TaskInput>, doneAt = new Dat
   return next;
 }
 
-const inputOf = ({ title, description, status, priority, startDate, dueDate }: Task): TaskInput => ({
+const inputOf = ({ title, description, status, priority, startDate, dueDate, repeat = null }: Task): TaskInput => ({
   title,
   description,
   status,
   priority,
   startDate,
   dueDate,
+  repeat,
 });
+
+/** How many changes wait, as you'd count them. */
+export const countOf = (waiting: Waiting[]): number => waiting.filter((w) => !w.copy).length;
 
 // ------------------------------------------------------------ to the list ----
 
-/** `tried`: it was sent, but no answer came. */
-export function addMade(userId: string, id: string, input: TaskInput, tried: boolean): Task {
+/** `tried`: it was sent, but no answer came. `copy`: the finished copy of a repeating task. */
+export function addMade(userId: string, id: string, input: TaskInput, tried: boolean, copy = false): Task {
   const at = new Date().toISOString();
   const made: Task = { ...input, id, userId, completedAt: input.status === 'done' ? at : null, createdAt: at, updatedAt: at };
-  save(userId, [...loadWaiting(userId), { id, n: newId(), title: made.title, made, change: {}, deleted: false, tried, at }]);
+  const list = loadWaiting(userId);
+  const others = list.filter((w) => w.id !== id); // (a copy has the same id each time: taken back and ticked again, the server may have it)
+  save(userId, [
+    ...others,
+    { id, n: newId(), title: made.title, made, change: {}, deleted: false, tried: tried || others.length < list.length, at, ...(copy && { copy }) },
+  ]);
   return made;
 }
 
@@ -118,11 +129,13 @@ export function addChange(userId: string, task: Task, change: Partial<TaskInput>
     tried: old?.tried,
     at,
     doneAt: fields.status === 'done' ? at : old?.doneAt,
+    ...(old?.copy && { copy: true }),
   };
   save(userId, old ? list.map((w) => (w === old ? next : w)) : [...list, next]);
 }
 
-export function addDeleted(userId: string, tasks: Pick<Task, 'id' | 'title'>[]): void {
+/** `copy`: a repeating task's tick is taken back, and its finished copy goes. */
+export function addDeleted(userId: string, tasks: Pick<Task, 'id' | 'title'>[], copy = false): void {
   const list = loadWaiting(userId);
   const ids = new Set(tasks.map((t) => t.id));
   const at = new Date().toISOString();
@@ -131,7 +144,7 @@ export function addDeleted(userId: string, tasks: Pick<Task, 'id' | 'title'>[]):
     ...list.filter((w) => !ids.has(w.id)),
     ...tasks
       .filter((t) => !never.has(t.id))
-      .map(({ id, title }): Waiting => ({ id, n: newId(), title, made: null, change: {}, deleted: true, at })),
+      .map(({ id, title }): Waiting => ({ id, n: newId(), title, made: null, change: {}, deleted: true, at, ...(copy && { copy }) })),
   ]);
 }
 
@@ -194,7 +207,7 @@ async function sendAll(userId: string, onSent: (id: string, task: Task | null) =
         onSent(w.id, task);
         arrived(userId, w);
       }
-      result.sent += batch.length;
+      result.sent += countOf(batch);
     } catch (err) {
       if (err instanceof UnreachableError) return result; // the internet went again: the rest waits on
       if (err instanceof TaskGoneError) {
@@ -231,7 +244,8 @@ export async function mayLogOut(userId: string): Promise<boolean> {
       messages() ? Promise.race([sendMessages(userId), new Promise((late) => setTimeout(late, MESSAGES_MS))]) : null,
     ]);
   }
-  const n = loadWaiting(userId).length;
+  const left = loadWaiting(userId);
+  const n = countOf(left) || left.length;
   const m = messages();
   if (!n && !m) return true;
   const what = [n === 1 ? 'a change you made' : n > 1 ? `${n} changes you made` : '', m === 1 ? 'a message you wrote' : m > 1 ? `${m} messages you wrote` : '']

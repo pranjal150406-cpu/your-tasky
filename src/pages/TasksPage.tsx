@@ -80,14 +80,15 @@ import { closePopUps, onPopUpPressed, popUpsComeByPush, pushService } from '../s
 import { reminderService } from '../services/reminders';
 import type { TeamTaskChanges } from '../services/teamTasks';
 import { teamService } from '../services/teams';
-import type { AppNotification, DmChat, Priority, Reminder, ReminderWhen, Task, TaskInput, TaskStatus, TeamTask, User } from '../types';
+import type { AppNotification, DmChat, NotificationKind, Priority, Reminder, ReminderWhen, Task, TaskInput, TaskStatus, TeamTask, User } from '../types';
 import { noteBeforeDone, statusBeforeDone } from '../utils/beforeDone';
 import { firstTimeSeen, popUp } from '../utils/browserPopUps';
 import { confetti } from '../utils/confetti';
-import { agoOrWhen, dueWhen, greeting, pastWhen } from '../utils/dates';
+import { agoOrWhen, dayShort, dueWhen, greeting, inSentence, pastWhen } from '../utils/dates';
 import { DEALT, doneToday, pageLine, type Beside, type DayView, type Look } from '../utils/dayPages';
 import { targetOf, waitingText } from '../utils/notifications';
 import { dueLine, reminderAlertKey } from '../utils/reminders';
+import { repeatingOf, tickRepeating, untickRepeating } from '../utils/repeat';
 import { filtersStatus, isActive, matchesView, shortName, sortOptions, sortTasks, type SortKey, type View } from '../utils/taskFilters';
 import { teamTaskState } from '../utils/teamTasks';
 import type { TourNote } from '../utils/tourNotes';
@@ -141,10 +142,16 @@ const statusMove = (id: string, from: TaskStatus, to?: TaskStatus): ListChange =
 const UNDO_MS = 6000;
 /** How long "Added to Upcoming · Show" stays. */
 const ADDED_MS = 6000;
+/** A task that repeats, ticked twice this quickly: that's a double click, and not the next one too. */
+const DOUBLE_MS = 700;
 /** As many cards as fit in a big window. */
 const FIRST_CARDS = 24;
 /** (The same empty list each time: see `cardButtons`.) */
 const NO_REMINDERS: Reminder[] = [];
+/** Notifications about a task's date, and not about the task: with the next one, they're over. */
+const ABOUT_ITS_DATE: NotificationKind[] = ['reminder', 'due_soon', 'overdue'];
+/** A card's key. The next one of a task that repeats is a new card: the ticked one leaves the list, and it comes. */
+const cardKey = (t: Task) => `${t.id} ${t.repeat?.times || ''}`;
 
 export default function TasksPage({ user }: { user: User }) {
   const { loading: checkingLogin, signOut, updateName } = useAuth();
@@ -173,10 +180,21 @@ export default function TasksPage({ user }: { user: User }) {
   const moveCards = useListMotion(listArea, listGhosts);
   // (The newest tasks came, and some are different: they only move while you're at the top of the page. Further down
   // you're reading, and the browser keeps your place.)
-  const { tasks: allTasks, loading, onlyCopy, old, error, setError, savedAt, waiting: waitingChanges, sent, createTask, updateTask, deleteTasks } = useTasks(
-    user.id,
-    () => moveCards(window.scrollY < 60 ? { kind: 'news' } : null),
-  );
+  const {
+    tasks: allTasks,
+    loading,
+    onlyCopy,
+    old,
+    error,
+    setError,
+    savedAt,
+    waiting: waitingChanges,
+    sent,
+    createTask,
+    updateTask,
+    addFinished,
+    deleteTasks,
+  } = useTasks(user.id, () => moveCards(window.scrollY < 60 ? { kind: 'news' } : null));
   // No internet (asked by the user 27 and 28 Dec 2026): Personal shows the tasks kept on this device, and what you change
   // waits there to be sent (useTasks). What does need internet (reminders, the bell) says so in the note at the bottom
   // instead (`locked`). In Team only the chats are there without it: see `teamAway`.
@@ -215,25 +233,78 @@ export default function TasksPage({ user }: { user: User }) {
   const [newTeamOpen, setNewTeamOpen] = useState(false);
   // Shows a failed toggle/delete (e.g. offline) in the banner instead of failing silently.
   const report = (p: Promise<unknown>) => p.catch(showError);
+  /** The last task due today is ticked: a small burst of confetti from its card (asked by the user 24 Dec 2026, idea E). */
+  const celebrate = (task: Task) => {
+    if (counts.today !== 1 || !matchesView(task, 'today', now)) return;
+    const box = document.querySelector(`.task-list > li[data-id="${task.id}"]`)?.getBoundingClientRect();
+    confetti(box ? box.left + box.width / 2 : window.innerWidth / 2, box ? box.top + box.height / 2 : window.innerHeight / 3);
+  };
   // The tick on a card (and Done on a reminder): unticking puts back what it was (In progress stays In progress).
   const setDone = (task: Task, done: boolean) => {
-    if (done) noteBeforeDone(task.id, task.status);
-    // The last task due today: a small burst of confetti from its card (asked by the user 24 Dec 2026, idea E).
-    if (done && counts.today === 1 && matchesView(task, 'today', now)) {
-      const box = document.querySelector(`.task-list > li[data-id="${task.id}"]`)?.getBoundingClientRect();
-      confetti(box ? box.left + box.width / 2 : window.innerWidth / 2, box ? box.top + box.height / 2 : window.innerHeight / 3);
+    if (done && task.repeat && task.dueDate) return tickRepeat(task);
+    const repeating = done ? undefined : repeatingOf(tasks, task);
+    if (repeating) return void report(takeBack(repeating, task, { ...untickRepeating(repeating), status: statusBeforeDone(task.id) }));
+    if (done) {
+      noteBeforeDone(task.id, task.status);
+      celebrate(task);
     }
     moveCards({ kind: done ? 'tick' : 'untick', id: task.id });
     void report(updateTask(task.id, { status: done ? 'done' : statusBeforeDone(task.id) }));
     // Its daily reminder ("Start studying", 8:00) stops with it: said at the bottom, in case you only meant today.
-    setStopped(null);
+    setTicked(null);
     if (done && reminders.byTask.get(task.id)?.some((r) => r.daily)) {
       oneNote();
-      setStopped({ task, n: ++stoppedCount.current });
+      setTicked({ task, next: null, n: ++tickedCount.current });
     }
   };
-  const [stopped, setStopped] = useState<{ task: Task; n: number } | null>(null);
-  const stoppedCount = useRef(0);
+  /** Ticked, and the note at the bottom says something about it: its daily reminder stops, or (`next`) it repeats. */
+  const [ticked, setTicked] = useState<{ task: Task; next: { due: string; copy: Task } | null; n: number } | null>(null);
+  const tickedCount = useRef(0);
+  const lastRepeat = useRef({ id: '', at: 0 });
+  // A task that repeats is ticked (utils/repeat.ts): it moves on to its next date, and a finished copy of it stays. The
+  // note says when the next one is.
+  const tickRepeat = (task: Task) => {
+    const pressed = performance.now();
+    if (lastRepeat.current.id === task.id && pressed - lastRepeat.current.at < DOUBLE_MS) return;
+    lastRepeat.current = { id: task.id, at: pressed };
+    const { change, finished } = tickRepeating(task);
+    const copy: Task = { ...task, ...finished.input, id: finished.id };
+    noteBeforeDone(copy.id, task.status);
+    celebrate(task);
+    moveCards({ kind: 'tick', id: task.id });
+    const moved = updateTask(task.id, change);
+    void report(addFinished(copy.id, finished.input));
+    void report(
+      moved.catch(async (err: unknown) => {
+        await deleteTasks([copy], true).catch(() => undefined); // (it isn't ticked after all)
+        throw err;
+      }),
+    );
+    remindersFollow(task, moved);
+    // What the bell and the box in the corner said about this one is done.
+    const about = (notes.items ?? []).filter((n) => n.taskId === task.id && !n.read && ABOUT_ITS_DATE.includes(n.kind));
+    about.forEach(handle);
+    if (about.length && hasInternet()) notes.markRead(about.map((n) => n.id));
+    oneNote();
+    setTicked({ task, next: { due: change.dueDate!, copy }, n: ++tickedCount.current });
+  };
+  /** That tick is taken back: the task gets `change` (its dates from before), and its finished copy goes. */
+  const takeBack = (task: Task, copy: Task, change: Partial<TaskInput>): Promise<unknown> => {
+    setTicked(null);
+    lastRepeat.current.id = ''; // (ticked again right away, it's meant)
+    moveCards({ kind: 'untick', id: task.id });
+    const back = updateTask(task.id, change);
+    remindersFollow(task, back);
+    return Promise.all([back, deleteTasks([copy], true)]);
+  };
+  /** A task that repeats got other dates: the database moves its reminders along, so they're loaded again after that. */
+  const remindersFollow = (task: Task, change: Promise<unknown>) => {
+    if (!reminders.byTask.has(task.id)) return;
+    void change.then(
+      () => (hasInternet() ? reminders.reload() : undefined),
+      () => undefined,
+    );
+  };
 
   // Team tasks: the ones you gave and the ones given to you, from all your teams (kept up to date live).
   const {
@@ -360,7 +431,7 @@ export default function TasksPage({ user }: { user: User }) {
   /** The note at the bottom is for one thing at a time: what still waits there for its Undo is deleted for real now. */
   const oneNote = () => {
     setAdded(null);
-    setStopped(null);
+    setTicked(null);
     void finishDeletes();
   };
 
@@ -716,10 +787,11 @@ export default function TasksPage({ user }: { user: User }) {
   };
   const finishReminded = (n: AppNotification) => {
     if (locked()) return;
+    const task = tasks.find((t) => t.id === n.taskId && t.status !== 'done');
+    if (task?.repeat) return setDone(task, true); // (that handles all that was said about this one)
     handle(n);
     notes.markRead([n.id]);
-    const task = tasks.find((t) => t.id === n.taskId);
-    if (task && task.status !== 'done') setDone(task, true);
+    if (task) setDone(task, true);
   };
   // While you're in another tab or app, the browser's own pop-up too (if you allowed them). Once per reminder.
   // Not with pop-ups with the app closed on here: that one comes anyway (the same pop-up, from the service worker).
@@ -980,7 +1052,7 @@ export default function TasksPage({ user }: { user: User }) {
   const handleDelete = (task: Task) => {
     oneNote();
     moveCards({ kind: 'delete' });
-    deleting.remove([task], `Deleted “${shortName(task.title)}”`);
+    deleting.remove([task], `Deleted “${shortName(task.title)}”${task.repeat ? '. It won’t come again' : ''}`);
   };
   const handleDeleteCompleted = () => {
     const done = tasks.filter((task) => task.status === 'done');
@@ -1065,6 +1137,15 @@ export default function TasksPage({ user }: { user: User }) {
     teamMotion.forEach((prepare) => prepare({ kind: 'restore' }));
     undoTeam();
   }, [teamPending, undoTeam, teamMotion]);
+  const undoTick = () => {
+    if (!ticked) return;
+    const { task, next } = ticked;
+    const { status, startDate, dueDate, repeat } = task; // (as it was before the tick)
+    if (next) void report(takeBack(task, next.copy, { status, startDate, dueDate, repeat }));
+    else setDone(task, false);
+  };
+  const tickedText = (task: Task, next?: string) =>
+    `“${shortName(task.title)}” is done${next ? `. Next one: ${inSentence(dayShort(next, now))}` : ', so its daily reminder stops'}`;
   // The note at the bottom: Undo for a delete, or where a new task went (the Toast keeps its time by `key`).
   const pending = deleting.pending;
   const note: ToastNote | null = pending
@@ -1079,8 +1160,8 @@ export default function TasksPage({ user }: { user: User }) {
       ? { key: `offline-${lockedNote.n}`, text: lockedNote.text, action: 'OK', onAction: () => setLockedNote(null), time: ADDED_MS, onTimeUp: () => setLockedNote(null), near: '.notif-panel' }
       : added
       ? { key: `added-${added.n}`, text: added.text, action: 'Show', onAction: showAdded, time: ADDED_MS, onTimeUp: () => setAdded(null) }
-      : stopped
-      ? { key: `stopped-${stopped.n}`, text: `“${shortName(stopped.task.title)}” is done, so its daily reminder stops`, action: 'Undo', onAction: () => setDone(stopped.task, false), time: ADDED_MS, onTimeUp: () => setStopped(null), undoKey: true }
+      : ticked
+      ? { key: `ticked-${ticked.n}`, text: tickedText(ticked.task, ticked.next?.due), action: 'Undo', onAction: undoTick, time: ADDED_MS, onTimeUp: () => setTicked(null), undoKey: true }
       : refusedNote() ??
         (sent && sent.n !== sentSeen
       ? { key: `sent-${sent.n}`, text: `Back online: ${sent.count} change${sent.count === 1 ? '' : 's'} sent`, action: 'OK', onAction: () => setSentSeen(sent.n), time: ADDED_MS, onTimeUp: () => setSentSeen(sent.n) }
@@ -1144,7 +1225,7 @@ export default function TasksPage({ user }: { user: User }) {
   /** A task of yours on a list; `beside`, `at`: on the line of a page with a colour (DayLine). */
   const taskCard = (task: Task, beside?: Beside, at?: number) => (
     <TaskItem
-      key={task.id}
+      key={cardKey(task)}
       now={now}
       task={task}
       beside={beside}
@@ -1663,7 +1744,7 @@ export default function TasksPage({ user }: { user: User }) {
                 <ul className="task-list big-cards">
                   {listed.map((task, i) => (
                     <BigCard
-                      key={task.id}
+                      key={cardKey(task)}
                       task={task}
                       view={dayPage}
                       now={now}
@@ -1754,13 +1835,19 @@ export default function TasksPage({ user }: { user: User }) {
               await saveReminders(made.id, reminderChanges);
               afterClose.current = () => landed(made); // where it went: said once the window has closed
             } else {
-              // Only what was changed in the window: the rest may be newer by now, changed on another device.
-              const changes = Object.fromEntries(Object.entries(input).filter(([field, value]) => value !== modalTask[field as keyof TaskInput]));
-              if (Object.keys(changes).length) {
+              // Only what was changed in the window: the rest may be newer by now, changed on another device. (`?? null`:
+              // this device's copy of the tasks can be from before they could repeat.)
+              const changes: Partial<TaskInput> = Object.fromEntries(
+                Object.entries(input).filter(([field, value]) => value !== (modalTask[field as keyof TaskInput] ?? null)),
+              );
+              // Not done after all, and it's the last one of a task that repeats: that one goes back to it.
+              const repeating = changes.status ? repeatingOf(tasks, modalTask) : undefined;
+              if (repeating) await takeBack(repeating, modalTask, { ...untickRepeating(repeating), ...changes });
+              else if (Object.keys(changes).length) {
                 moveCards({ kind: 'reorder' }); // new dates or priority: it moves to its new place
                 await updateTask(modalTask.id, changes);
               }
-              await saveReminders(modalTask.id, reminderChanges);
+              await saveReminders((repeating ?? modalTask).id, reminderChanges);
             }
           }}
           onDelete={

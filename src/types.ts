@@ -26,6 +26,8 @@ export interface Task {
   startDate: string | null;
   /** When the task should be finished (ISO string). */
   dueDate: string | null;
+  /** It repeats: "every Saturday" (your own tasks only, and only with a due date). */
+  repeat: Repeat | null;
   /** When the task was actually marked done (ISO string). */
   completedAt: string | null;
   /** When the task was given / added (ISO string). */
@@ -34,7 +36,35 @@ export interface Task {
 }
 
 /** The fields a user can edit on a task. */
-export type TaskInput = Pick<Task, 'title' | 'description' | 'status' | 'priority' | 'startDate' | 'dueDate'>;
+export type TaskInput = Pick<Task, 'title' | 'description' | 'status' | 'priority' | 'startDate' | 'dueDate' | 'repeat'>;
+
+export type RepeatUnit = 'day' | 'week' | 'month' | 'year';
+
+/** When a task comes again: "every Saturday", "every 2 months on the 5th". */
+export interface RepeatRule {
+  unit: RepeatUnit;
+  /** Every how many of them (1 to 365). */
+  every: number;
+  /** Weeks: on which days (1 Monday … 7 Sunday), in order. */
+  days?: number[];
+  /** Months and years: on which day of the month. A month without it: its last day (so 31 is always the last one). */
+  day?: number;
+}
+
+/**
+ * How a task repeats. It's one task all the time: ticked, it moves on to its next date, and a finished copy of it stays
+ * (utils/repeat.ts). Saved with the task (see "Tasks that repeat" in supabase/schema.sql).
+ */
+export interface Repeat extends RepeatRule {
+  /** The time zone whose clock and calendar count ("Asia/Kolkata"). */
+  zone: string;
+  /** How many times it was ticked. When this changes, the database moves the task's reminders along. */
+  times: number;
+  /** The day it was planned for ("2027-01-09"), while this one is on another day (you moved it). */
+  on?: string;
+  /** The dates of the one that was ticked last: it can go back to them. */
+  last?: { start: string | null; due: string; on?: string };
+}
 
 /**
  * Team mode: a task a team owner gave to a member. `userId` is the owner (who gave it).
@@ -326,8 +356,9 @@ export interface Reminder {
   daily: Daily | null;
   /** …from the day its task starts (ISO; null: at once; daily ones only)… */
   from: string | null;
-  /** …up to the task's due date (ISO; null: no due date). */
+  /** …up to the task's due date (ISO; null: no due date, or a daily one on a task that repeats: that one goes on). */
   until: string | null;
+  /** From when on it counts: when it was set, or the last one of a repeating task was due. */
   createdAt: string;
 }
 

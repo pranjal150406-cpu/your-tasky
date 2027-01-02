@@ -1,16 +1,19 @@
-import { AlarmClock, CalendarDays, Check, ChevronDown, Circle, CircleDashed, ListChecks, Paperclip, Undo2, UserRound, WifiOff, X } from 'lucide-react';
+import { AlarmClock, CalendarDays, Check, ChevronDown, Circle, CircleDashed, ListChecks, Paperclip, Repeat, Undo2, UserRound, WifiOff, X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { PRIORITIES, PRIORITY_LABELS, STATUSES, STATUS_LABELS, TASK_DETAILS_MAX, TASK_TITLE_MAX } from '../constants';
 import { useInternet } from '../hooks/useInternet';
 import { teamService } from '../services/teams';
-import type { Priority, Reminder, Task, TaskInput, TaskStatus, Team, TeamMember } from '../types';
+import type { Priority, Reminder, RepeatRule, Task, TaskInput, TaskStatus, Team, TeamMember } from '../types';
 import { askForPopUps } from '../utils/browserPopUps';
 import { atHour, dueWhen, formatDateTime, fromInputValue, toInputValue } from '../utils/dates';
 import { reducedMotion } from '../utils/motion';
+import { firstDue, repeatFor } from '../utils/repeat';
+import { DAY_MS } from '../utils/zones';
 import { useCloseRef, type CloseRef } from '../hooks/useBackCloses';
 import { useClosing } from '../hooks/useClosing';
 import { useScrollLock } from '../hooks/useScrollLock';
 import { newPicker, NO_CHANGES, readPicker, toAdd, WindowReminders, type AddToAll, type ReminderChanges } from './Reminders';
+import RepeatPicker, { pickOf, readRepeat, type RepeatPick } from './RepeatPicker';
 import { StagedFiles } from './TaskFiles';
 
 /** Team mode (the owner): the task goes to someone in one of your teams. */
@@ -132,6 +135,21 @@ function quickRange(option: Quick): { start: string; due: string } {
   return { start: toInputValue(now.toISOString()), due: toInputValue(due.toISOString()) };
 }
 
+/** The two date boxes. */
+interface Dates {
+  start: string;
+  due: string;
+}
+const sameDates = (a: Dates, b: Dates) => a.start === b.start && a.due === b.due;
+/** These dates, or as many days later that it's due on one of the days it repeats on. */
+function onItsDays(dates: Dates, rule: RepeatRule): Dates {
+  const due = toInputValue(firstDue(fromInputValue(dates.due)!, rule));
+  if (due === dates.due || !dates.start) return { ...dates, due };
+  const start = new Date(dates.start);
+  start.setDate(start.getDate() + Math.round((Date.parse(due) - Date.parse(dates.due)) / DAY_MS));
+  return { start: toInputValue(start.toISOString()), due };
+}
+
 /** The dates in a sentence: "Due tomorrow, 9:00 AM", and then ", starts now". */
 function datesText(start: string, due: string): { says: string; then: string } {
   const from = fromInputValue(start);
@@ -165,7 +183,7 @@ function GrowingText({ ref, value, ...props }: ComponentProps<'textarea'> & { re
 }
 
 interface RowProps {
-  look: 'who' | 'status' | 'when' | 'remind' | 'files';
+  look: 'who' | 'status' | 'when' | 'repeat' | 'remind' | 'files';
   icon: ReactNode;
   /** Without one: what's in it has its own. */
   title?: ReactNode;
@@ -195,7 +213,7 @@ function Row({ look, icon, title, note, ask, children }: RowProps) {
 
 /** What keeps the task from being saved, found when you press the button: it's said, and goes once it's put right. */
 interface Problem {
-  at: 'title' | 'who' | 'when' | 'remind' | 'more';
+  at: 'title' | 'who' | 'when' | 'repeat' | 'remind' | 'more';
   text: string;
 }
 
@@ -216,7 +234,13 @@ export default function TaskModal({ task, giveTo, reminders, onClose, onSave, on
   const [due, setDue] = useState(toInputValue(task?.dueDate ?? null));
   // The date boxes ("Pick dates"): open on a task that has dates. The quick button that set them stays lit meanwhile.
   const [picking, setPicking] = useState(Boolean(start || due));
-  const [quick, setQuick] = useState<{ key: Quick; start: string; due: string } | null>(null);
+  const [quick, setQuick] = useState<({ key: Quick } & Dates) | null>(null);
+  // Whether it repeats (your own tasks, not a finished one). It can move the dates ("every Monday", on a task due today):
+  // `moved` is how you had set them, for when it's changed or taken off again.
+  const [repeat, setRepeat] = useState(() => pickOf(task?.repeat));
+  const [moved, setMoved] = useState<{ from: Dates; to: Dates } | null>(null);
+  const mayRepeat = !giveTo && task?.status !== 'done';
+  const repeating = mayRepeat && repeat.kind !== null;
   const [error, setError] = useState('');
   const [told, setTold] = useState<Problem['at'] | null>(null);
   const [saving, setSaving] = useState(false);
@@ -256,7 +280,7 @@ export default function TaskModal({ task, giveTo, reminders, onClose, onSave, on
 
   // Something typed or picked that isn't saved yet: closing the window asks first (Esc, a tap outside it, ✕, Cancel,
   // Back), so it isn't lost by accident (asked by the user 24 Dec 2026). Saving doesn't ask.
-  const typed = { title, description, status, priority, start, due, picking, teamId, assigneeId, staged, reminderChanges, picker };
+  const typed = { title, description, status, priority, start, due, picking, repeat, moved, teamId, assigneeId, staged, reminderChanges, picker };
   const [opened] = useState(typed);
   const changed =
     title !== opened.title ||
@@ -265,6 +289,7 @@ export default function TaskModal({ task, giveTo, reminders, onClose, onSave, on
     priority !== opened.priority ||
     start !== opened.start ||
     due !== opened.due ||
+    (mayRepeat && JSON.stringify(repeat) !== JSON.stringify(opened.repeat)) ||
     teamId !== opened.teamId ||
     assigneeId !== opened.assigneeId ||
     shareChat ||
@@ -301,6 +326,8 @@ export default function TaskModal({ task, giveTo, reminders, onClose, onSave, on
     setStart(next.start);
     setDue(next.due);
     setPicking(next.picking);
+    setRepeat(next.repeat);
+    setMoved(next.moved);
     setTeamId(next.teamId);
     setAssigneeId(next.assigneeId);
     setStaged(next.staged);
@@ -345,15 +372,18 @@ export default function TaskModal({ task, giveTo, reminders, onClose, onSave, on
   }, []); // (once, as it opens)
 
   const dates = { start: fromInputValue(start), due: fromInputValue(due) };
+  const { rule, problem: noRule } = readRepeat(repeat, dates.due);
   /** What keeps it from being saved just now (the first thing, from top to bottom), and the reminders that go with it. */
   function check(): { problem: Problem | null; changes: ReminderChanges } {
     // (Offline the reminders' part is away. One picked before that still counts: the page says it wasn't saved.)
-    const picked = !giveTo && !reminders?.missing && picker.kind ? readPicker(picker, dates.due, dates.start, Date.now()) : null;
+    const picked = !giveTo && !reminders?.missing && picker.kind ? readPicker(picker, dates.due, dates.start, Date.now(), repeating) : null;
     const changes = { ...reminderChanges, add: toAdd(reminderChanges, picked?.when ?? null) };
     const problem = (at: Problem['at'], text: string) => ({ problem: { at, text }, changes });
     if (!title.trim()) return problem('title', 'Type a name for your task here.');
     if (giveTo && !assigneeId) return problem('who', 'Pick who should do this task.');
     if (dates.start && dates.due && dates.due < dates.start) return problem('when', 'The due date can’t be before the start date.');
+    if (repeating && !dates.due) return problem('when', 'A task that repeats needs a due date: pick when the first one is due.');
+    if (repeating && !rule) return problem('repeat', noRule);
     if (reminders && picked && !picked.when) return problem('remind', `The reminder isn’t ready. ${picked.problem}`);
     if (reminders && changes.add.some((w) => 'at' in w && Date.parse(w.at) <= Date.now())) {
       return problem('remind', 'A new reminder’s time has passed: remove it, or pick another time.');
@@ -382,8 +412,17 @@ export default function TaskModal({ task, giveTo, reminders, onClose, onSave, on
     if (changes.add.length) void askForPopUps(); // the first time: may the browser show reminders while you're in another tab?
     setSaving(true);
     try {
+      const again = repeating && rule && dates.due ? repeatFor(rule, dates.due, task) : null;
       await onSave(
-        { title: title.trim(), description: description.trim(), status, priority, startDate: dates.start, dueDate: dates.due },
+        {
+          title: title.trim(),
+          description: description.trim(),
+          status,
+          priority,
+          startDate: dates.start,
+          dueDate: dates.due,
+          repeat: mayRepeat ? again : (task?.repeat ?? null),
+        },
         giveTo && teamId ? { teamId, assigneeId, shareChat: offerShare && shareChat, files: task ? undefined : staged } : undefined,
         giveTo ? undefined : changes,
       );
@@ -395,10 +434,39 @@ export default function TaskModal({ task, giveTo, reminders, onClose, onSave, on
   }
 
   const when = datesText(start, due);
-  const setDates = (from: string, to: string) => {
-    setStart(from);
-    setDue(to);
+  const setDates = (next: Dates) => {
+    setStart(next.start);
+    setDue(next.due);
   };
+  /** One of the quick dates. (For a task that repeats without "starts now": the next ones start on other days.) */
+  function pickQuick(key: Quick) {
+    const range = quickRange(key);
+    const to = repeating ? { ...range, start: '' } : range;
+    setDates(to);
+    setQuick({ key, ...range });
+    setMoved(repeating ? { from: range, to } : null);
+  }
+  /**
+   * The repeat is picked, changed or taken off. The first one goes on one of its days: "every Monday" on a task due today
+   * makes that Monday; with no date yet, it's today. Dates you set after that stay as you set them.
+   */
+  function pickRepeat(next: RepeatPick) {
+    setRepeat(next);
+    const from = moved && sameDates(moved.to, { start, due }) ? moved.from : { start, due };
+    let to = from;
+    if (next.kind) {
+      if (!to.start && !to.due) {
+        const today = quickRange('today');
+        setQuick({ key: 'today', ...today });
+        to = { start: '', due: today.due };
+      } else if (!to.due) to = { ...to, due: `${to.start.slice(0, 10)}T23:59` };
+      else if (quick && sameDates(quick, to)) to = { ...to, start: '' }; // (not "now": see pickQuick)
+      const { rule: first } = readRepeat(next, fromInputValue(to.due));
+      if (first) to = onItsDays(to, first);
+    }
+    setDates(to);
+    setMoved(sameDates(from, to) ? null : { from, to });
+  }
 
   return (
     <div className={`modal-overlay task-overlay ${closing ? 'closing' : ''}`} onMouseDown={(e) => e.target === e.currentTarget && requestClose()}>
@@ -557,7 +625,7 @@ export default function TaskModal({ task, giveTo, reminders, onClose, onSave, on
             >
               <div className="chips">
                 {QUICK.map((q) => {
-                  const on = quick?.key === q.key && quick.start === start && quick.due === due;
+                  const on = quick?.key === q.key && quick.due === due && (quick.start === start || (repeating && !start));
                   return (
                     <button
                       key={q.key}
@@ -565,11 +633,7 @@ export default function TaskModal({ task, giveTo, reminders, onClose, onSave, on
                       className={`chip ${on ? 'on' : ''}`}
                       aria-pressed={on}
                       title={q.hint}
-                      onClick={() => {
-                        const range = quickRange(q.key);
-                        setDates(range.start, range.due);
-                        setQuick({ key: q.key, ...range });
-                      }}
+                      onClick={() => pickQuick(q.key)}
                     >
                       {q.label}
                     </button>
@@ -603,7 +667,7 @@ export default function TaskModal({ task, giveTo, reminders, onClose, onSave, on
                     type="button"
                     className="icon-btn picked-x"
                     onClick={() => {
-                      setDates('', '');
+                      setDates({ start: '', due: '' });
                       formRef.current?.querySelector<HTMLElement>('.look-when .chip')?.focus();
                     }}
                     title="No date"
@@ -615,6 +679,12 @@ export default function TaskModal({ task, giveTo, reminders, onClose, onSave, on
               )}
             </Row>
 
+            {mayRepeat && (
+              <Row look="repeat" icon={<Repeat size={19} />} title="Repeat" ask={problem?.at === 'repeat'}>
+                <RepeatPicker pick={repeat} onPick={pickRepeat} due={dates.due} task={task} />
+              </Row>
+            )}
+
             {reminders && (
               <Row look="remind" icon={<AlarmClock size={19} />} title="Remind me" ask={problem?.at === 'remind' || problem?.at === 'more'}>
                 <WindowReminders
@@ -624,6 +694,7 @@ export default function TaskModal({ task, giveTo, reminders, onClose, onSave, on
                   due={dates.due}
                   start={dates.start}
                   isNew={!task}
+                  again={repeating}
                   changes={reminderChanges}
                   onChange={setReminderChanges}
                   picker={picker}

@@ -57,11 +57,11 @@ There's one extra case. If no kitchen is connected (no Supabase keys in .env.loc
 - [types.ts](src/types.ts) describes the shape of the data (Task, Team, User…). [constants.ts](src/constants.ts) holds fixed values like labels and the 500-character name limit.
 
 **[src/pages/](src/pages/): whole screens**
-- [TasksPage.tsx](src/pages/TasksPage.tsx) is **the most important file** (about 1,900 lines). After login, almost everything is drawn here: Personal tasks, Team pages, Chats and Settings. It's one page on purpose: switching between Personal and Team keeps the sidebar and the loaded tasks.
+- [TasksPage.tsx](src/pages/TasksPage.tsx) is **the most important file** (about 2,000 lines). After login, almost everything is drawn here: Personal tasks, Team pages, Chats and Settings. It's one page on purpose: switching between Personal and Team keeps the sidebar and the loaded tasks.
 - The other pages: [AuthPage.tsx](src/pages/AuthPage.tsx) (log in / sign up), [JoinPage.tsx](src/pages/JoinPage.tsx) (invite links), and the forgot-password and reset-password pages.
 
 **[src/components/](src/components/): the pieces screens are made of**
-- [TaskModal.tsx](src/components/TaskModal.tsx) is the "New task / Edit task" window: a card in the priority's colour, where you type the name and the details, and under it who, when and the reminders ([Reminders.tsx](src/components/Reminders.tsx)). [TaskItem.tsx](src/components/TaskItem.tsx) is one personal task card. TeamTaskItem and TeamTaskList are the Team versions. [TaskText.tsx](src/components/TaskText.tsx) is the name and details on both kinds of card ("Show more"), and [TeamTaskDetails.tsx](src/components/TeamTaskDetails.tsx) is the window with all of a team task and its files. [FilterMenu.tsx](src/components/FilterMenu.tsx) is the frosted-glass filter menu over both lists ([PriorityFilter.tsx](src/components/PriorityFilter.tsx) is the priority one).
+- [TaskModal.tsx](src/components/TaskModal.tsx) is the "New task / Edit task" window: a card in the priority's colour, where you type the name and the details, and under it who, when, whether it comes again ([RepeatPicker.tsx](src/components/RepeatPicker.tsx), section 11) and the reminders ([Reminders.tsx](src/components/Reminders.tsx)). [TaskItem.tsx](src/components/TaskItem.tsx) is one personal task card. TeamTaskItem and TeamTaskList are the Team versions. [TaskText.tsx](src/components/TaskText.tsx) is the name and details on both kinds of card ("Show more"), and [TeamTaskDetails.tsx](src/components/TeamTaskDetails.tsx) is the window with all of a team task and its files. [FilterMenu.tsx](src/components/FilterMenu.tsx) is the frosted-glass filter menu over both lists ([PriorityFilter.tsx](src/components/PriorityFilter.tsx) is the priority one).
 - Also: Sidebar (its icon for Today, a calendar with the day’s number, is drawn by us: [TodayIcon.tsx](src/components/TodayIcon.tsx)), ModeSwitch (the Personal/Team switch), TeamPage, ChatPage + ChatView, NotificationBell with [NotificationList.tsx](src/components/NotificationList.tsx) (its coloured boxes), SettingsPage, Reminders, and Toast (the Undo note at the bottom).
 - On All tasks the finished ones are in a green box of their own under the open ones: [DoneBox.tsx](src/components/DoneBox.tsx). It shows the newest three, and "Show all" opens the rest.
 - Two things keep long lists quick. A card is only drawn again when something on it changed (`memo` in TaskItem and BigCard), so its buttons always get the same functions (`cardButtons` in TasksPage). And in [styles.css](src/styles.css) a rule with `:has()` never ends in `*` or only in `:not(…)`: with one of those, Chrome works out the whole page again whenever anything comes or goes.
@@ -102,7 +102,7 @@ A hook is a reusable bundle of "remember this, and here's how to change it."
   - storage.ts: a tiny wrapper around localStorage
 
 **[src/utils/](src/utils/): small helper functions that remember nothing**
-- [taskFilters.ts](src/utils/taskFilters.ts) decides which list a task belongs to (Today, Upcoming, Overdue…) and sorts tasks. [dayPages.ts](src/utils/dayPages.ts) puts them under their days, says what stands beside each one on the line, and counts them for the coloured tops. dates.ts writes dates in friendly words. reminders.ts works out when a reminder goes off and says it in words, and zones.ts knows what the clock on the wall shows in any time zone (section 10). Fun ones: confetti.ts, circleReveal.ts (the theme-switch animation) and taskyHop.ts (how Tasky hops; tourPlace.ts finds him a place where he covers nothing you should see).
+- [taskFilters.ts](src/utils/taskFilters.ts) decides which list a task belongs to (Today, Upcoming, Overdue…) and sorts tasks. [dayPages.ts](src/utils/dayPages.ts) puts them under their days, says what stands beside each one on the line, and counts them for the coloured tops. dates.ts writes dates in friendly words. reminders.ts works out when a reminder goes off and says it in words, repeat.ts works out when a task that repeats comes again (section 11), and zones.ts knows what the clock on the wall shows in any time zone (section 10). Fun ones: confetti.ts, circleReveal.ts (the theme-switch animation) and taskyHop.ts (how Tasky hops; tourPlace.ts finds him a place where he covers nothing you should see).
 
 **[api/push.ts](api/push.ts)**: the only server code in the project. It's a Vercel Function: the database tells it "send this pop-up", and it passes the message to Google, Apple and the others.
 
@@ -132,6 +132,7 @@ auth.users                 every account (made by Supabase itself, not by schema
 │  └─ team_invites         the team's one invite code
 │
 ├─ tasks                   user_id → owner;  team_id → teams (empty = personal)
+│  │                       repeat → when it comes again (personal tasks only)
 │  │                       assignee_id → who must do it (team tasks only)
 │  ├─ task_messages        the task's chat
 │  │  └─ task_message_reactions
@@ -171,8 +172,8 @@ Its other columns are:
 - automatic times: `created_at`, `completed_at`, `submitted_at`, `updated_at`
 
 Besides tables, schema.sql holds four other kinds of thing:
-1. **Rules (Row Level Security).** Each row has its own bouncer. For tasks the rule is: "you can read a task if you own it, or if it was given to you and you're still in that team" ([schema.sql:650](supabase/schema.sql#L650)). The database checks this itself, so even someone who edits the app's code in their browser gets refused.
-2. **Triggers.** These run by themselves whenever a row changes. For example, `tasks_set_timestamps` ([schema.sql:30](supabase/schema.sql#L30)) stamps the times so every device agrees. Others create bell notifications or send live updates.
+1. **Rules (Row Level Security).** Each row has its own bouncer. For tasks the rule is: "you can read a task if you own it, or if it was given to you and you're still in that team" ([schema.sql:652](supabase/schema.sql#L652)). The database checks this itself, so even someone who edits the app's code in their browser gets refused.
+2. **Triggers.** These run by themselves whenever a row changes. For example, `tasks_set_timestamps` ([schema.sql:32](supabase/schema.sql#L32)) stamps the times so every device agrees. Others create bell notifications or send live updates.
 3. **Functions the app calls by name**, called RPCs. They work like ready-made orders: `create_team`, `join_team`, `team_tasks`, `send_task_message`, `my_notifications`… Most team and chat features use these instead of reading tables directly, so all the checks stay in one place.
 4. **Storage and timed jobs.** The `task-files` bucket holds the actual files, and pg_cron runs a job every minute.
 
@@ -181,16 +182,16 @@ Besides tables, schema.sql holds four other kinds of thing:
 Let's follow "Buy milk, due tomorrow" from the click back to the screen.
 
 **On the screen**
-1. On All tasks you click **+ New task** ([TasksPage.tsx:1371](src/pages/TasksPage.tsx#L1371)) or you press **N** on any of your lists ([TasksPage.tsx:942](src/pages/TasksPage.tsx#L942)). That sets `modalTask` to `'new'`. React notices the change and draws the TaskModal window ([TasksPage.tsx:1714](src/pages/TasksPage.tsx#L1714)).
+1. On All tasks you click **+ New task** ([TasksPage.tsx:1468](src/pages/TasksPage.tsx#L1468)) or you press **N** on any of your lists ([TasksPage.tsx:1016](src/pages/TasksPage.tsx#L1016)). That sets `modalTask` to `'new'`. React notices the change and draws the TaskModal window ([TasksPage.tsx:1811](src/pages/TasksPage.tsx#L1811)).
 2. You type. The window keeps your text in its own memory (`useState`). Nothing has gone to the database yet.
-3. You press **Add task**, and `submit()` runs ([TaskModal.tsx:370](src/components/TaskModal.tsx#L370)). First `check()` looks for the first thing that's wrong, from top to bottom: no name, a due date before the start date, a reminder that can't go off, or only a name and nothing else. If there's one, the window says it, and that place stands out until you've put it right. If all is well, the button greys out so you can't save twice. Then it calls `onSave` with a tidy object: `{ title: 'Buy milk', status: 'todo', priority: 'medium', dueDate: … }`.
+3. You press **Add task**, and `submit()` runs ([TaskModal.tsx:400](src/components/TaskModal.tsx#L400)). First `check()` looks for the first thing that's wrong, from top to bottom: no name, a due date before the start date, a reminder that can't go off, or only a name and nothing else. If there's one, the window says it, and that place stands out until you've put it right. If all is well, the button greys out so you can't save twice. Then it calls `onSave` with a tidy object: `{ title: 'Buy milk', status: 'todo', priority: 'medium', dueDate: … }`.
 
 **In the memory layer**
-4. TasksPage gave the window that `onSave` function ([TasksPage.tsx:1734](src/pages/TasksPage.tsx#L1734)). For a new task, it gets the card animation ready, then calls `createTask(input)`.
+4. TasksPage gave the window that `onSave` function ([TasksPage.tsx:1831](src/pages/TasksPage.tsx#L1831)). For a new task, it gets the card animation ready, then calls `createTask(input)`.
 5. `createTask` lives in [useTasks.ts:249](src/hooks/useTasks.ts#L249). It notes "a save is on its way", so a background reload can't hide your new task for a moment. Then it asks the service to save it.
 
 **The waiter walks to the kitchen**
-6. `taskService.create` runs ([tasks.ts:168](src/services/tasks.ts#L168)). It's the cloud version because your Supabase keys exist; that choice is made once, at [tasks.ts:193](src/services/tasks.ts#L193). It renames the fields to the database's style (`dueDate` becomes `due_date`), then runs:
+6. `taskService.create` runs ([tasks.ts:187](src/services/tasks.ts#L187)). It's the cloud version because your Supabase keys exist; that choice is made once, at [tasks.ts:212](src/services/tasks.ts#L212). It renames the fields to the database's style (`dueDate` becomes `due_date`), then runs:
    ```ts
    client.from('tasks').insert(row).select().single()
    ```
@@ -200,19 +201,19 @@ Let's follow "Buy milk, due tomorrow" from the click back to the screen.
 **In the kitchen (Supabase)**
 8. Supabase reads the token and knows it's you. Then the database:
    - gives the task a new random `id`, and sets `user_id` to you (`default auth.uid()`)
-   - checks the house rules: the title is 1–500 characters, the status and priority are allowed values, and you may only add tasks for yourself (team tasks only in a team you own; [schema.sql:658](supabase/schema.sql#L658))
+   - checks the house rules: the title is 1–500 characters, the status and priority are allowed values, and you may only add tasks for yourself (team tasks only in a team you own; [schema.sql:660](supabase/schema.sql#L660))
    - runs the trigger that stamps `created_at` and `updated_at`
    - saves the row and sends it back
 
 **Back to the screen**
-9. The service turns the row back into the app's shape (`fromRow`, [tasks.ts:99](src/services/tasks.ts#L99)). The hook adds it to the list: `setTasks(prev => [...prev, task])`.
+9. The service turns the row back into the app's shape (`fromRow`, [tasks.ts:104](src/services/tasks.ts#L104)). The hook adds it to the list: `setTasks(prev => [...prev, task])`.
 10. Any reminders you set are saved next. Then the window fades out.
-11. The list changed, so React redraws the page. TasksPage keeps only the tasks for the list you're on (Today, Upcoming…), sorts them ([TasksPage.tsx:908](src/pages/TasksPage.tsx#L908)), and draws one TaskItem card for each.
-12. `landed()` ([TasksPage.tsx:1006](src/pages/TasksPage.tsx#L1006)) finishes the job:
+11. The list changed, so React redraws the page. TasksPage keeps only the tasks for the list you're on (Today, Upcoming…), sorts them ([TasksPage.tsx:983](src/pages/TasksPage.tsx#L983)), and draws one TaskItem card for each.
+12. `landed()` ([TasksPage.tsx:1080](src/pages/TasksPage.tsx#L1080)) finishes the job:
     - If the task shows on this list, its card glows and the page scrolls to it.
     - If it doesn't (you're on Today and it's due tomorrow), a note says "Added to Upcoming (due …)" with a **Show** button.
 
-**If something goes wrong:** `fail()` ([tasks.ts:139](src/services/tasks.ts#L139)) turns database error codes into plain words, like "Can't reach the server…". The error travels back up to the window, which shows it and turns Save back on. Your typed text is still there.
+**If something goes wrong:** `fail()` ([tasks.ts:147](src/services/tasks.ts#L147)) turns database error codes into plain words, like "Can't reach the server…". The error travels back up to the window, which shows it and turns Save back on. Your typed text is still there.
 
 **Your other devices:** personal tasks aren't sent live. Your phone sees the new task the next time it reloads the list, when you switch back to the app or once a minute. Team tasks and chats are different: the database announces changes over Realtime, so other people see them right away.
 
@@ -352,4 +353,15 @@ Take "Start studying", Monday to Friday at 8:00. The database keeps only that: t
 2. If that's newer than the last time it did, a line goes into `notifications`. That one line is the bell, the box in the corner and the pop-up on your phone.
 3. The next day the same line comes back, unread, instead of a second one. So the bell doesn't fill up.
 4. The app works out the next time too, to write "Next: tomorrow" ([reminders.ts](src/utils/reminders.ts)). Both count by the clock on the wall, not in hours: "every 24 hours" would be an hour off once the clocks change in summer.
-5. It's quiet before the day the task starts, after it's due, and while it's ticked done.
+5. It's quiet before the day the task starts, after it's due, and while it's ticked done. (On a task that repeats it goes on until you tick it, and after the tick it's there for the next one.)
+
+## 11. A task that comes again
+
+Take "Gym", every Saturday at 18:00. There is **one** row in `tasks` that lives on, and its column `repeat` holds the rule: the days, and your time zone. (The 18:00 is simply its due date's.) The next ones aren't saved anywhere; the next date is worked out at the tick.
+
+1. You tick it. `tickRepeat` in [TasksPage.tsx](src/pages/TasksPage.tsx) asks [repeat.ts](src/utils/repeat.ts) for the next date: the first of its days after this one that's still to come. Two weeks late gives one next date, not two.
+2. The row gets the new dates and stays open. A **finished copy** of this one, without the rule, goes into the green box and Completed.
+3. In the database a trigger (`tasks_next_turn`) notices that the row moved on: its reminders start again for the new date, what the bell said about the old one counts as read, and of each such task only the newest 60 finished copies stay.
+4. Undo, or unticking the newest copy, puts back the dates from before (the rule remembers them in `last`) and takes the copy away.
+
+Why the tick makes the next one, and not the clock: nothing piles up while you're away (you'd come back to ten times "Gym"), and it works without internet. What's sent are the new dates themselves, never "one further", and the copy's id is made from the task's id and the date (`finishedId`). So a tick that is sent twice, or on two devices, still counts once: it's **idempotent** (doing it again changes nothing).

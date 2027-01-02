@@ -3,7 +3,7 @@ import { answerOrOffline, checkInternet, hasInternet, UnreachableError } from '.
 import { loadSavedTasks, saveTasks } from '../services/savedTasks';
 import { newId } from '../services/storage';
 import { TaskGoneError, taskService } from '../services/tasks';
-import { addChange, addDeleted, addMade, changed, loadWaiting, onWaitingChange, sendWaiting, withWaiting } from '../services/waiting';
+import { addChange, addDeleted, addMade, changed, countOf, loadWaiting, onWaitingChange, sendWaiting, withWaiting } from '../services/waiting';
 import type { Task, TaskInput } from '../types';
 import { useInternet } from './useInternet';
 import { useSteady } from './useShapes';
@@ -303,13 +303,51 @@ export function useTasks(userId: string, beforeNews: () => void) {
     [userId, mustWait, flush, arrived],
   );
 
+  // A repeating task is ticked: its finished copy (utils/repeat.ts) shows at once, like the task's own change. If the
+  // server refuses, it goes again, and the error is thrown. No answer: it waits, as part of that change.
+  const making = useRef(new Map<string, Promise<unknown>>()); // (the ones on their way)
+  const addFinished = useCallback(
+    async (id: string, input: TaskInput) => {
+      if (mustWait(id)) {
+        addMade(userId, id, input, false, true);
+        void flush();
+        return;
+      }
+      const at = new Date().toISOString();
+      changes.current++;
+      setTasks((prev) => [...prev.filter((t) => t.id !== id), { ...input, id, userId, completedAt: at, createdAt: at, updatedAt: at }]);
+      sending.current++;
+      const answer = answerOrOffline(taskService.create(userId, input, id));
+      making.current.set(id, answer.catch(() => undefined));
+      try {
+        const task = await answer;
+        setTasks((prev) => prev.map((t) => (t.id === id ? task : t)));
+      } catch (err) {
+        setTasks((prev) => prev.filter((t) => t.id !== id));
+        if (!(err instanceof UnreachableError)) throw err;
+        addMade(userId, id, input, true, true);
+      } finally {
+        making.current.delete(id);
+        arrived();
+      }
+    },
+    [userId, mustWait, flush, arrived],
+  );
+
   // Gone from the list at once (the page has already said "Deleted", with Undo); if the server refuses, they come
   // back, and the error is thrown (the page shows it). No answer: they stay gone, and that's sent later.
+  // `copy`: the finished copy of a repeating task whose tick is taken back.
   const deleteTasks = useCallback(
-    async (list: Task[]) => {
+    async (list: Task[], copy = false) => {
+      // Taken back at once, while the copy is still on its way: that has to arrive first, or it would come after this.
+      const coming = list.flatMap((t) => making.current.get(t.id) ?? []);
+      if (coming.length) {
+        setTasks((prev) => prev.filter((t) => !list.some((x) => x.id === t.id)));
+        await Promise.all(coming);
+      }
       const later = list.filter((t) => mustWait(t.id));
       if (later.length) {
-        addDeleted(userId, later);
+        addDeleted(userId, later, copy);
         void flush();
       }
       const direct = list.filter((t) => !later.includes(t));
@@ -322,7 +360,7 @@ export function useTasks(userId: string, beforeNews: () => void) {
       try {
         await answerOrOffline(taskService.removeMany([...gone]));
       } catch (err) {
-        if (err instanceof UnreachableError) return addDeleted(userId, direct);
+        if (err instanceof UnreachableError) return addDeleted(userId, direct, copy);
         setTasks((prev) => [...prev, ...before.filter((t) => !prev.some((p) => p.id === t.id))]);
         throw err;
       } finally {
@@ -335,7 +373,7 @@ export function useTasks(userId: string, beforeNews: () => void) {
 
   return {
     tasks: shown,
-    waiting: waiting.length,
+    waiting: countOf(waiting),
     sent,
     loading: !useSteady(loading ? null : true),
     onlyCopy: online && onlyCopy,
@@ -345,6 +383,7 @@ export function useTasks(userId: string, beforeNews: () => void) {
     savedAt: online ? null : savedAt,
     createTask,
     updateTask,
+    addFinished,
     deleteTasks,
   };
 }

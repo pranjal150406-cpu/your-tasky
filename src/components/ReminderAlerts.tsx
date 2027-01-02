@@ -2,7 +2,8 @@
 // close it, open the task, snooze it (one every few hours: stop it), or mark the task done. They're the bell's 'reminder'
 // notifications that you haven't read yet, so closing one here (or opening the bell) clears it on all your devices.
 // A repeating one comes back each time it goes off, until it's stopped. A daily one ("Start studying", 8:00) hasn't got
-// "Done": that would finish the task, and tomorrow there'd be no reminder. It has "Got it".
+// "Done": that would finish the task, and tomorrow there'd be no reminder. It has "Got it". (On a task that repeats it
+// has "Done": the next one gets its reminder too.)
 import { AlarmClock, BellOff, Check, ChevronDown, Repeat, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { AppNotification, Task } from '../types';
@@ -70,6 +71,7 @@ function Alert({ n, task, now, onOpen, onSnooze, onStop, onDone, onClose }: Aler
   const at = n.remindFor ? new Date(n.remindFor).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) : '';
   const again = repeatText(n); // "every hour", "every day"
   const daily = n.repeatDays !== null;
+  const gotIt = daily && !task?.repeat;
   const due = task?.dueDate ?? null;
 
   // The snooze list closes with Esc or a press outside it.
@@ -157,11 +159,11 @@ function Alert({ n, task, now, onOpen, onSnooze, onStop, onDone, onClose }: Aler
         <button
           type="button"
           className="btn btn-ghost reminder-done-btn"
-          onClick={daily ? onClose : onDone}
-          title={daily ? 'Close it: it comes back on its next day' : undefined}
+          onClick={gotIt ? onClose : onDone}
+          title={gotIt ? 'Close it: it comes back on its next day' : undefined}
         >
           <Check size={14} />
-          {daily ? 'Got it' : 'Done'}
+          {gotIt ? 'Got it' : 'Done'}
         </button>
       </div>
     </section>
